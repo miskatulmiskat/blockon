@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '.github/workflows/extract.yml'
+      - .github/workflows/extract.yml
 permissions:
   contents: write
 jobs:
@@ -14,9 +14,10 @@ jobs:
       - name: Unzip to root and commit
         run: |
           unzip -o blockon.zip
+          mv .github/workflows/build-apk.yml build-apk.yml.txt
           rm -f blockon.zip .github/workflows/extract.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name github-actions
+          git config user.email actions@github.com
           git add -A
-          git commit -m "Add BlockOn project files"
+          git commit -m Add-BlockOn-project-files
           git push
