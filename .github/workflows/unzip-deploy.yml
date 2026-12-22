@@ -1,11 +1,8 @@
 name: Unzip Deploy v1.1.0
 on:
-  push:
-    paths: ['blockon-v1.1.0.zip']
   workflow_dispatch:
 permissions:
   contents: write
-  actions: write
 jobs:
   unzip:
     runs-on: ubuntu-latest
@@ -16,8 +13,6 @@ jobs:
           set -e
           mkdir -p /tmp/extract
           unzip -q blockon-v1.1.0.zip -d /tmp/extract
-          echo "Zip contents:"
-          find /tmp/extract -maxdepth 2 | head -100
           SRC=/tmp/extract
           count=$(find /tmp/extract -mindepth 1 -maxdepth 1 | wc -l)
           if [ "$count" -eq 1 ]; then
@@ -26,13 +21,15 @@ jobs:
           fi
           echo "Source dir: $SRC"
           ls -la "$SRC"
+          echo "Zip build workflow version lines:"
+          grep -n "v1" "$SRC/.github/workflows/build-apk.yml" || true
+          cp -a .github/workflows /tmp/workflows-backup
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name blockon-v1.1.0.zip -exec rm -rf {} +
           cp -a "$SRC"/. ./
-          rm -f blockon-v1.1.0.zip .github/workflows/unzip-deploy.yml
-          if [ -f .github/workflows/build-apk.yml ]; then
-            sed -i 's/v1\.0\.0/v1.1.0/g' .github/workflows/build-apk.yml
-            grep -n "v1" .github/workflows/build-apk.yml || true
-          fi
+          rm -rf .github/workflows
+          mkdir -p .github
+          cp -a /tmp/workflows-backup .github/workflows
+          rm -f blockon-v1.1.0.zip
           ls -la
       - name: Commit and push
         run: |
@@ -42,7 +39,3 @@ jobs:
           git status --short
           git commit -m "Deploy BlockOn v1.1.0"
           git push
-      - name: Trigger APK build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run build-apk.yml --ref main
