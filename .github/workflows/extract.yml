@@ -1,0 +1,22 @@
+name: Extract zip
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/extract.yml'
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip to root and commit
+        run: |
+          unzip -o blockon.zip
+          rm -f blockon.zip .github/workflows/extract.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add BlockOn project files"
+          git push
