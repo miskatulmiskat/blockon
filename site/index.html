@@ -4,61 +4,62 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BlockOn — Break your addiction</title>
-<meta name="description" content="BlockOn is a free Android app blocker. Timer, Pomodoro, 3-app bag, website block, routines and stats.">
+<meta name="description" content="BlockOn v1.1.0 is a free Android app blocker. Timer, Pomodoro, bag apps, daily limits, website blocking, routines and stats.">
 <meta property="og:title" content="BlockOn — Break your addiction">
-<meta property="og:description" content="Free app blocker for Android. Only 3 apps stay open.">
+<meta property="og:description" content="Free app blocker for Android. Phone + Messages stay open, plus up to 5 apps you choose.">
 <meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20108%20108%27%3E%3Crect%20width%3D%27108%27%20height%3D%27108%27%20rx%3D%2724%27%20fill%3D%27%23241610%27%2F%3E%3Cpath%20d%3D%27M54%2012%20L86%2022%20V50%20C86%2071%2072%2086%2054%2096%20C36%2086%2022%2071%2022%2050%20V22%20Z%27%20fill%3D%27%23FF7A1A%27%2F%3E%3Cpath%20fill-rule%3D%27evenodd%27%20d%3D%27M42%2034h13c7%200%2012%204%2012%2010%200%203.5-1.8%206.2-4.8%207.8C66%2053.2%2069%2056.6%2069%2061c0%207-5.5%2011-13%2011H42Z%20M50%2041h5c2.5%200%204%201.4%204%203.5S57.5%2048%2055%2048h-5Z%20M50%2055h6c3%200%205%201.8%205%204.2%200%202.6-2%204.3-5%204.3h-6Z%27%20fill%3D%27%23241610%27%2F%3E%3Ccircle%20cx%3D%2774%27%20cy%3D%2774%27%20r%3D%2713%27%20fill%3D%27%23FFF3E6%27%2F%3E%3Cpath%20d%3D%27M74%2065.5V74M67.8%2068.8a8.5%208.5%200%201%200%2012.4%200%27%20fill%3D%27none%27%20stroke%3D%27%23FF7A1A%27%20stroke-width%3D%273.5%27%20stroke-linecap%3D%27round%27%2F%3E%3C%2Fsvg%3E">
+<link rel="icon" href="logo.png">
 <style>
   *{box-sizing:border-box;margin:0}
-  body{background:#17100B;color:#FFF3E6;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:24px}
+  body{background:#1D1917;color:#FCEBDD;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:24px}
   main{max-width:440px;width:100%;text-align:center}
-  .logo{width:112px;height:112px;border-radius:28px;background:#241610;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;box-shadow:0 18px 50px rgba(255,122,26,.18)}
+  .logo{width:112px;height:112px;border-radius:28px;background:#322925;object-fit:contain;display:block;margin:0 auto 20px;box-shadow:0 18px 50px rgba(255,138,42,.18)}
   h1{font-size:44px;letter-spacing:-.5px}
-  .tag{color:#FFB26B;font-size:18px;margin:6px 0 26px}
-  .dl{display:block;background:#FF7A1A;color:#1D1208;font-weight:800;font-size:19px;text-decoration:none;padding:17px 24px;border-radius:999px}
+  .tag{color:#FF8A2A;font-size:18px;margin:6px 0 26px}
+  .dl{display:block;background:#FF8A2A;color:#1D1917;font-weight:800;font-size:19px;text-decoration:none;padding:17px 24px;border-radius:999px}
   .dl:active{transform:scale(.98)}
-  .ver{color:#C9A98C;font-size:13px;margin-top:12px}
+  .ver{color:#B9A89C;font-size:13px;margin-top:12px}
+  .tabs{color:#B9A89C;font-size:14px;margin-top:6px}
   .feats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:30px;text-align:left}
-  .feat{background:#2A1D13;border-radius:16px;padding:14px;font-size:14px;line-height:1.35}
+  .feat{background:#322925;border-radius:16px;padding:14px;font-size:14px;line-height:1.35}
   .feat b{display:block;font-size:15px;margin-bottom:2px}
-  .steps{color:#C9A98C;font-size:14px;line-height:1.7;margin-top:28px;text-align:left;background:#2A1D13;border-radius:16px;padding:16px 18px}
-  footer{color:#8a715c;font-size:12px;margin-top:26px}
+  .steps{color:#B9A89C;font-size:14px;line-height:1.7;margin-top:28px;text-align:left;background:#322925;border-radius:16px;padding:16px 18px}
+  .steps b{color:#FCEBDD}
+  .note{color:#B9A89C;font-size:13px;line-height:1.5;margin-top:18px;text-align:left}
+  footer{color:#B9A89C;font-size:12px;margin-top:26px}
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   main{animation:rise .5s ease both}
 </style>
 </head>
 <body>
 <main>
-  <div class="logo">
-    <svg width="76" height="76" viewBox="0 0 108 108" aria-label="BlockOn logo">
-      <path d="M54 12 L86 22 V50 C86 71 72 86 54 96 C36 86 22 71 22 50 V22 Z" fill="#FF7A1A"/>
-      <path d="M54 18 L80 26 V50 C80 67 69 80 54 89 C39 80 28 67 28 50 V26 Z" fill="none" stroke="#FFB26B" stroke-width="2"/>
-      <path fill-rule="evenodd" d="M42 34h13c7 0 12 4 12 10 0 3.5-1.8 6.2-4.8 7.8C66 53.2 69 56.6 69 61c0 7-5.5 11-13 11H42Z M50 41h5c2.5 0 4 1.4 4 3.5S57.5 48 55 48h-5Z M50 55h6c3 0 5 1.8 5 4.2 0 2.6-2 4.3-5 4.3h-6Z" fill="#241610"/>
-      <circle cx="74" cy="74" r="13" fill="#FFF3E6"/>
-      <path d="M74 65.5V74M67.8 68.8a8.5 8.5 0 1 0 12.4 0" fill="none" stroke="#FF7A1A" stroke-width="3.5" stroke-linecap="round"/>
-    </svg>
-  </div>
+  <img class="logo" src="logo.png" alt="BlockOn logo">
   <h1>BlockOn</h1>
   <p class="tag">Break your addiction</p>
-  <a class="dl" href="https://github.com/miskatulmiskat/blockon/releases/download/v1.0.0/blockon.apk">⬇ Download APK</a>
-  <p class="ver">v1.0.0 · Android · Free forever</p>
+  <a class="dl" href="https://github.com/miskatulmiskat/blockon/releases/download/v1.1.0/blockon.apk">⬇ Download APK</a>
+  <p class="ver">v1.1.0 · Android · Free forever</p>
+  <p class="tabs">Home · Limit · Routine · Stats</p>
 
   <div class="feats">
-    <div class="feat"><b>⏱ Timer</b>15 / 45 min, 3 hours, custom</div>
-    <div class="feat"><b>🎒 Bag</b>Only 3 apps stay open</div>
-    <div class="feat"><b>🍅 Pomodoro</b>25 + 5, up to 8 cycles</div>
-    <div class="feat"><b>🌐 Website block</b>Block sites in browser</div>
-    <div class="feat"><b>🔁 Routine</b>Auto start, every day</div>
-    <div class="feat"><b>🗼 Tower</b>Streak &amp; stats</div>
+    <div class="feat"><b>⏱ Timer</b>15 / 25 / 45 min, 3 hours, or custom up to 8 hours</div>
+    <div class="feat"><b>🎒 Bag</b>Phone + Messages always open, plus up to 5 apps you choose</div>
+    <div class="feat"><b>🍅 Pomodoro</b>25 min focus + 5 min break, 2–8 cycles</div>
+    <div class="feat"><b>🔁 Routines</b>Up to 5 routines that auto-start, even across midnight</div>
+    <div class="feat"><b>📵 Daily limits</b>Set a daily time limit for each app</div>
+    <div class="feat"><b>🌐 Website blocking</b>Block distracting sites in your browser</div>
+    <div class="feat"><b>📊 Stats</b>Streak, stats &amp; your most-blocked apps</div>
+    <div class="feat"><b>🔒 Lock screen</b>Full lock screen during a session — no pause, no end button</div>
   </div>
 
   <div class="steps">
-    <b style="color:#FFF3E6">Setup</b><br>
+    <b>Setup</b><br>
     1. Install the APK<br>
-    2. Open BlockOn → turn on Accessibility (greyed out? Settings → Apps → BlockOn → ⋮ → Allow restricted settings)<br>
-    3. Pick 3 bag apps → slide to start
+    2. Open BlockOn and allow each permission it asks for: Accessibility, Usage access, Display over apps, Notifications, Alarms &amp; reminders, and Battery set to Unrestricted<br>
+    3. Accessibility greyed out as a “Restricted setting”? Go to Settings → Apps → BlockOn → ⋮ (top right) → Allow restricted settings, then come back to BlockOn and turn Accessibility on<br>
+    4. Pick your bag apps, choose a time, and start
   </div>
+
+  <p class="note">BlockOn puts a firm lock screen between you and your apps during a session. Like any Android blocker, it can still be turned off by changing permissions in Settings — it helps you stick to your decision, it doesn’t make bypassing impossible.</p>
 
   <footer>By Miskatul Miskat · No account · Nothing collected</footer>
 </main>

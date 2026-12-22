@@ -9,6 +9,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     private var lastBlockAt = 0L
     private var lastUrlCheckAt = 0L
+    private var lastLimitCheckAt = 0L
     private var foregroundPkg = ""
 
     private val browsers = setOf(
@@ -19,19 +20,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         "org.torproject.torbrowser", "com.kiwibrowser.browser"
     )
 
-    private val alwaysAllowed = setOf(
-        "com.android.systemui",
-        "com.google.android.permissioncontroller",
-        "com.android.permissioncontroller",
-        "com.android.incallui",
-        "com.google.android.dialer",
-        "com.android.dialer",
-        "com.samsung.android.dialer",
-        "com.android.server.telecom"
-    )
-
     override fun onServiceConnected() {
         Prefs.scheduleAlarms(this)
+        FocusService.startIfNeeded(this)
     }
 
     override fun onInterrupt() {}
@@ -46,38 +37,70 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 checkApp(pkg)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (foregroundPkg in browsers) checkWebsite(foregroundPkg)
+                if (foregroundPkg in browsers) checkWebsite()
+                checkLimitForeground()
             }
         }
     }
 
-    private fun isLauncher(pkg: String): Boolean {
-        return try {
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val resolve = packageManager.resolveActivity(intent, 0)
-            resolve?.activityInfo?.packageName == pkg
-        } catch (_: Exception) { false }
-    }
-
     private fun checkApp(pkg: String) {
-        if (!Prefs.isBlocking(this)) return
-        if (pkg in alwaysAllowed) return
-        if (isLauncher(pkg)) return
-        if (pkg in Prefs.bag(this)) {
-            if (pkg in browsers) checkWebsite(pkg)
+        // Calls / system UI always work.
+        if (pkg in Prefs.alwaysAllowed(this)) return
+        FocusService.handleEvents(this, Prefs.tick(this))
+
+        if (Prefs.isBlocking(this)) {
+            FocusService.startIfNeeded(this)
+            if (pkg in Prefs.bag(this)) {
+                if (pkg in browsers) checkWebsite()
+                return
+            }
+            // Blocked app, launcher (Home) or Settings: back to lock screen.
+            Prefs.recordBlocked(this, pkg)
+            showBlock(limitPkg = null)
             return
         }
-        showBlock()
+
+        // Daily limit (outside sessions): blocked until midnight.
+        if (Prefs.limitReached(this, pkg)) {
+            Prefs.recordBlocked(this, pkg)
+            showBlock(limitPkg = pkg)
+            return
+        }
+        checkLimitForeground()
     }
 
-    private fun checkWebsite(browserPkg: String) {
+    /** Warn at ~5 minutes left of a daily limit, once per app per day. */
+    private fun checkLimitForeground() {
+        val pkg = foregroundPkg
+        if (pkg.isEmpty() || pkg == packageName) return
+        if (Prefs.limitFor(this, pkg) <= 0) return
+        val now = System.currentTimeMillis()
+        if (now - lastLimitCheckAt < 30_000) return
+        lastLimitCheckAt = now
+        if (Prefs.isBlocking(this)) return
+        if (Prefs.limitReached(this, pkg)) {
+            Prefs.recordBlocked(this, pkg)
+            showBlock(limitPkg = pkg)
+            return
+        }
+        val left = Prefs.limitLeftMin(this, pkg)
+        if (left in 1..5 && !Prefs.notifiedToday(this, "limit5_$pkg")) {
+            Prefs.markNotified(this, "limit5_$pkg")
+            Notify.limitFiveLeft(this, Apps.label(this, pkg))
+        }
+    }
+
+    private fun checkWebsite() {
         val now = System.currentTimeMillis()
         if (now - lastUrlCheckAt < 600) return
         lastUrlCheckAt = now
         if (!Prefs.isBlocking(this)) return
         if (Prefs.websites(this).isEmpty()) return
         val host = readAddressBarHost() ?: return
-        if (Prefs.isBlockedSite(this, host)) showBlock()
+        if (Prefs.isBlockedSite(this, host)) {
+            Prefs.recordBlocked(this, foregroundPkg)
+            showBlock(limitPkg = null)
+        }
     }
 
     private fun readAddressBarHost(): String? {
@@ -106,12 +129,17 @@ class BlockOnAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun showBlock() {
+    private fun showBlock(limitPkg: String?) {
         val now = System.currentTimeMillis()
         if (now - lastBlockAt < 800) return
         lastBlockAt = now
         val intent = Intent(this, BlockActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            if (limitPkg != null) putExtra(BlockActivity.EXTRA_LIMIT_PKG, limitPkg)
         }
         try { startActivity(intent) } catch (_: Exception) { }
     }

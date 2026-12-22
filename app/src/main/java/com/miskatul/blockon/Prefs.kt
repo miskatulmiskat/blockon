@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -19,14 +20,44 @@ data class Routine(
 )
 
 object Prefs {
+    const val MAX_BAG = 5
+    const val MAX_ROUTINES = 5
+    const val MAX_CUSTOM_MIN = 480
+
+    // tick() event flags
+    const val EV_NONE = 0
+    const val EV_COMPLETED = 1
+    const val EV_BREAK_START = 2
+    const val EV_BLOCK_START = 4
+
     private fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
 
-    // ---------- Bag (max 3 allowed apps) ----------
+    // ---------- Bag: Phone + Messages always, plus up to 5 chosen ----------
     fun bag(c: Context): MutableSet<String> =
         (p(c).getStringSet("bag", emptySet()) ?: emptySet()).toMutableSet()
 
     fun setBag(c: Context, s: Set<String>) =
-        p(c).edit().putStringSet("bag", s.take(3).toSet()).apply()
+        p(c).edit().putStringSet("bag", s.take(MAX_BAG).toSet()).apply()
+
+    /** Packages that stay open during a session besides the chosen bag. */
+    fun alwaysAllowed(c: Context): Set<String> {
+        val out = mutableSetOf(
+            "com.android.systemui",
+            "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller",
+            "com.android.incallui",
+            "com.android.server.telecom",
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.samsung.android.dialer"
+        )
+        Apps.defaultPhonePackage(c)?.let { out.add(it) }
+        Apps.defaultSmsPackage(c)?.let { out.add(it) }
+        return out
+    }
+
+    fun isAllowedDuringSession(c: Context, pkg: String): Boolean =
+        pkg == c.packageName || pkg in bag(c) || pkg in alwaysAllowed(c)
 
     // ---------- Blocked websites ----------
     fun websites(c: Context): MutableList<String> =
@@ -45,6 +76,49 @@ object Prefs {
         return websites(c).any { h == it || h.endsWith(".$it") }
     }
 
+    // ---------- Daily limits: pkg -> minutes per day ----------
+    fun limits(c: Context): MutableMap<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        try {
+            val o = JSONObject(p(c).getString("limits", "{}") ?: "{}")
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = o.optInt(k, 0)
+            }
+        } catch (_: Exception) { }
+        return out
+    }
+
+    fun setLimit(c: Context, pkg: String, minutes: Int) {
+        val map = limits(c)
+        if (minutes <= 0) map.remove(pkg) else map[pkg] = minutes
+        val o = JSONObject()
+        for ((k, v) in map) o.put(k, v)
+        p(c).edit().putString("limits", o.toString()).apply()
+    }
+
+    fun limitFor(c: Context, pkg: String): Int = limits(c)[pkg] ?: 0
+
+    /** Minutes used today for pkg (UsageStats). -1 if usage access missing. */
+    fun usedTodayMin(c: Context, pkg: String): Long = Apps.usedTodayMs(c, pkg) / 60_000L
+
+    fun limitReached(c: Context, pkg: String): Boolean {
+        val limit = limitFor(c, pkg)
+        if (limit <= 0) return false
+        if (pkg in alwaysAllowed(c)) return false
+        val usedMs = Apps.usedTodayMs(c, pkg)
+        return usedMs >= 0 && usedMs >= limit * 60_000L
+    }
+
+    fun limitLeftMin(c: Context, pkg: String): Long {
+        val limit = limitFor(c, pkg)
+        if (limit <= 0) return Long.MAX_VALUE
+        val usedMs = Apps.usedTodayMs(c, pkg)
+        if (usedMs < 0) return Long.MAX_VALUE
+        return ((limit * 60_000L - usedMs) / 60_000L).coerceAtLeast(0)
+    }
+
     // ---------- Session / Pomodoro ----------
     fun sessionUntil(c: Context) = p(c).getLong("sessionUntil", 0)
     fun sessionStart(c: Context) = p(c).getLong("sessionStart", 0)
@@ -53,6 +127,8 @@ object Prefs {
     fun pomoCyclesLeft(c: Context) = p(c).getInt("pomoCyclesLeft", 0)
     fun pomoBlockMin(c: Context) = p(c).getInt("pomoBlockMin", 25)
     fun pomoBreakMin(c: Context) = p(c).getInt("pomoBreakMin", 5)
+    fun pendingWellDoneMin(c: Context) = p(c).getInt("pendingWellDoneMin", 0)
+    fun clearWellDone(c: Context) = p(c).edit().putInt("pendingWellDoneMin", 0).apply()
 
     fun startSession(c: Context, minutes: Int) {
         val now = System.currentTimeMillis()
@@ -62,6 +138,7 @@ object Prefs {
             .putInt("plannedFocusMin", minutes)
             .putString("pomoPhase", "")
             .putInt("pomoCyclesLeft", 0)
+            .putInt("pendingWellDoneMin", 0)
             .apply()
         scheduleAlarms(c)
     }
@@ -76,6 +153,7 @@ object Prefs {
             .putInt("pomoCyclesLeft", cycles)
             .putInt("pomoBlockMin", blockMin)
             .putInt("pomoBreakMin", breakMin)
+            .putInt("pendingWellDoneMin", 0)
             .apply()
         scheduleAlarms(c)
     }
@@ -88,13 +166,16 @@ object Prefs {
             .apply()
     }
 
-    /** Advance pomodoro phases / finish expired sessions. Returns true if a session just completed. */
-    fun tick(c: Context): Boolean {
+    /**
+     * Advance pomodoro phases / finish expired sessions. End time is stored,
+     * so this works after app kill and reboot. Returns EV_* flags.
+     */
+    fun tick(c: Context): Int {
         val until = sessionUntil(c)
-        if (until == 0L) { recordRoutineIfActive(c); return false }
+        if (until == 0L) { recordRoutineIfActive(c); return EV_NONE }
         val now = System.currentTimeMillis()
-        if (now < until) return false
-        // Phase/session ended. Catch up in a loop (phone may have been off).
+        if (now < until) return EV_NONE
+        var events = EV_NONE
         var guard = 0
         while (sessionUntil(c) in 1..System.currentTimeMillis() && guard++ < 40) {
             val phase = pomoPhase(c)
@@ -104,32 +185,37 @@ object Prefs {
                 phase == "block" && left > 1 -> {
                     p(c).edit().putString("pomoPhase", "break")
                         .putLong("sessionUntil", end + pomoBreakMin(c) * 60_000L).apply()
+                    events = events or EV_BREAK_START
                 }
                 phase == "break" -> {
                     p(c).edit().putString("pomoPhase", "block")
                         .putInt("pomoCyclesLeft", left - 1)
                         .putLong("sessionUntil", end + pomoBlockMin(c) * 60_000L).apply()
+                    events = events or EV_BLOCK_START
                 }
                 else -> {
-                    addStats(c, plannedFocusMin(c).toLong())
+                    val planned = plannedFocusMin(c)
+                    addStats(c, planned.toLong())
                     val done = p(c).getInt("completions", 0) + 1
-                    p(c).edit().putInt("completions", done).apply()
+                    p(c).edit()
+                        .putInt("completions", done)
+                        .putInt("pendingWellDoneMin", planned)
+                        .apply()
                     if (done % 3 == 0 && parachutes(c) < 3) setParachutes(c, parachutes(c) + 1)
                     clearSession(c)
                     scheduleAlarms(c)
-                    return true
+                    return events or EV_COMPLETED
                 }
             }
         }
         scheduleAlarms(c)
-        return false
+        return events
     }
 
-    // ---------- Parachute (emergency unlock, limited) ----------
+    // ---------- Parachute (kept in code, no UI: lock screen has no end button) ----------
     fun parachutes(c: Context) = p(c).getInt("parachutes", 1)
     private fun setParachutes(c: Context, n: Int) = p(c).edit().putInt("parachutes", n.coerceIn(0, 3)).apply()
 
-    /** Use one parachute: ends the current session early. Partial focus still counts. */
     fun useParachute(c: Context): Boolean {
         if (parachutes(c) <= 0) return false
         if (sessionUntil(c) == 0L && routineEnd(c) == 0L) return false
@@ -139,14 +225,13 @@ object Prefs {
             addStats(c, mins.coerceAtMost(plannedFocusMin(c).toLong().coerceAtLeast(mins)))
         }
         setParachutes(c, parachutes(c) - 1)
-        // Escape hatch also pauses a routine for the rest of this window.
         p(c).edit().putLong("routineSkipUntil", routineEnd(c)).apply()
         clearSession(c)
         scheduleAlarms(c)
         return true
     }
 
-    // ---------- Routines ----------
+    // ---------- Routines (max 5, midnight-crossing, overlaps merged) ----------
     fun routines(c: Context): MutableList<Routine> {
         val out = mutableListOf<Routine>()
         try {
@@ -164,7 +249,7 @@ object Prefs {
 
     fun setRoutines(c: Context, list: List<Routine>) {
         val arr = JSONArray()
-        for (r in list) {
+        for (r in list.take(MAX_ROUTINES)) {
             val o = JSONObject()
             o.put("name", r.name)
             o.put("days", JSONArray(r.days.toList()))
@@ -175,52 +260,57 @@ object Prefs {
         scheduleAlarms(c)
     }
 
-    /** End timestamp of the routine window active right now, or 0. Handles overnight windows. */
-    fun routineEnd(c: Context): Long {
-        val now = System.currentTimeMillis()
-        if (now < p(c).getLong("routineSkipUntil", 0)) return 0
-        val cal = Calendar.getInstance()
-        val today = cal.get(Calendar.DAY_OF_WEEK)
-        val yesterday = if (today == 1) 7 else today - 1
-        val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        var best = 0L
+    /** All routine windows (start,end,name) for day offsets -1..+8, overlaps merged. */
+    private fun routineWindows(c: Context, fromOffset: Int, toOffset: Int): List<Triple<Long, Long, String>> {
+        val raw = mutableListOf<Triple<Long, Long, String>>()
         for (r in routines(c)) {
             if (!r.on || r.days.isEmpty() || r.startMin == r.endMin) continue
-            val overnight = r.endMin < r.startMin
-            val active = when {
-                !overnight -> today in r.days && curMin in r.startMin until r.endMin
-                curMin >= r.startMin -> today in r.days
-                curMin < r.endMin -> yesterday in r.days
-                else -> false
+            for (d in fromOffset..toOffset) {
+                val cal = Calendar.getInstance()
+                cal.add(Calendar.DAY_OF_YEAR, d)
+                if (cal.get(Calendar.DAY_OF_WEEK) !in r.days) continue
+                cal.set(Calendar.HOUR_OF_DAY, r.startMin / 60)
+                cal.set(Calendar.MINUTE, r.startMin % 60)
+                cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                val start = cal.timeInMillis
+                val durMin = if (r.endMin > r.startMin) r.endMin - r.startMin
+                    else r.endMin + 1440 - r.startMin
+                raw.add(Triple(start, start + durMin * 60_000L, r.name))
             }
-            if (!active) continue
-            val endCal = Calendar.getInstance()
-            endCal.set(Calendar.HOUR_OF_DAY, r.endMin / 60)
-            endCal.set(Calendar.MINUTE, r.endMin % 60)
-            endCal.set(Calendar.SECOND, 0); endCal.set(Calendar.MILLISECOND, 0)
-            if (endCal.timeInMillis <= now) endCal.add(Calendar.DAY_OF_YEAR, 1)
-            if (endCal.timeInMillis > best) best = endCal.timeInMillis
         }
-        return best
+        raw.sortBy { it.first }
+        val merged = mutableListOf<Triple<Long, Long, String>>()
+        for (w in raw) {
+            val last = merged.lastOrNull()
+            if (last != null && w.first <= last.second) {
+                if (w.second > last.second) {
+                    merged[merged.lastIndex] = Triple(last.first, w.second, last.third)
+                }
+            } else merged.add(w)
+        }
+        return merged
+    }
+
+    /** Merged routine window containing now, or null. */
+    fun activeRoutine(c: Context): Triple<Long, Long, String>? {
+        val now = System.currentTimeMillis()
+        if (now < p(c).getLong("routineSkipUntil", 0)) return null
+        return routineWindows(c, -1, 1).firstOrNull { now in it.first until it.second }
+    }
+
+    fun routineEnd(c: Context): Long = activeRoutine(c)?.second ?: 0L
+
+    /** Next future routine window (start,end,name), or null within 8 days. */
+    fun nextRoutine(c: Context): Triple<Long, Long, String>? {
+        val now = System.currentTimeMillis()
+        return routineWindows(c, -1, 8).firstOrNull { it.first > now }
     }
 
     private fun recordRoutineIfActive(c: Context) {
-        val end = routineEnd(c)
-        if (end == 0L) return
-        val key = "routineRecorded_" + dayKey(System.currentTimeMillis())
+        val window = activeRoutine(c) ?: return
+        val key = "routineRecorded_" + dayKey(window.first)
         if (p(c).getBoolean(key, false)) return
-        // Credit the full routine window once per day.
-        var mins = 0L
-        val cal = Calendar.getInstance()
-        val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        for (r in routines(c)) {
-            if (!r.on) continue
-            val dur = if (r.endMin > r.startMin) r.endMin - r.startMin else r.endMin + 1440 - r.startMin
-            val overnight = r.endMin < r.startMin
-            val inWindow = if (!overnight) curMin in r.startMin until r.endMin
-                else curMin >= r.startMin || curMin < r.endMin
-            if (inWindow && dur > mins) mins = dur.toLong()
-        }
+        val mins = (window.second - window.first) / 60_000L
         if (mins > 0) {
             addStats(c, mins)
             p(c).edit().putBoolean(key, true).apply()
@@ -231,7 +321,6 @@ object Prefs {
     fun isBlocking(c: Context): Boolean {
         tick(c)
         if (pomoPhase(c) == "break" && sessionUntil(c) > System.currentTimeMillis()) {
-            // Break phase: apps free, unless a routine is also running.
             return routineEnd(c) > System.currentTimeMillis()
         }
         return activeUntil(c) > System.currentTimeMillis()
@@ -239,8 +328,21 @@ object Prefs {
 
     fun activeUntil(c: Context): Long = maxOf(sessionUntil(c), routineEnd(c))
 
+    /** Start of the current blocking window (for ring progress), 0 if none. */
+    fun activeSince(c: Context): Long {
+        val session = sessionStart(c)
+        val routine = activeRoutine(c)?.first ?: 0L
+        return when {
+            session > 0 && routine > 0 -> minOf(session, routine)
+            session > 0 -> session
+            else -> routine
+        }
+    }
+
     fun remainingMs(c: Context): Long =
         (activeUntil(c) - System.currentTimeMillis()).coerceAtLeast(0)
+
+    fun completions(c: Context) = p(c).getInt("completions", 0)
 
     // ---------- Stats ----------
     fun dayKey(ts: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(ts)
@@ -273,7 +375,6 @@ object Prefs {
     fun streak(c: Context): Int {
         var count = 0
         val cal = Calendar.getInstance()
-        // Today counts if done; if not yet, streak can still run through yesterday.
         if (statsForDay(c, cal.timeInMillis) == 0L) cal.add(Calendar.DAY_OF_YEAR, -1)
         while (statsForDay(c, cal.timeInMillis) > 0) {
             count++
@@ -283,33 +384,94 @@ object Prefs {
         return count
     }
 
-    // ---------- Alarms (session end + next routine start) ----------
+    // ---------- Blocked-attempt stats (most blocked) ----------
+    fun recordBlocked(c: Context, pkg: String) {
+        try {
+            val key = "blocked_" + dayKey(System.currentTimeMillis())
+            val o = try { JSONObject(p(c).getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            o.put(pkg, o.optInt(pkg, 0) + 1)
+            p(c).edit().putString(key, o.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
+    fun mostBlockedToday(c: Context): Pair<String, Int>? {
+        val key = "blocked_" + dayKey(System.currentTimeMillis())
+        val o = try { JSONObject(p(c).getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        var best: Pair<String, Int>? = null
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = o.optInt(k, 0)
+            if (best == null || v > best.second) best = k to v
+        }
+        return best
+    }
+
+    // ---------- Notification dedupe ----------
+    fun notifiedToday(c: Context, tag: String): Boolean =
+        p(c).getString("notified_" + tag, "") == dayKey(System.currentTimeMillis())
+
+    fun markNotified(c: Context, tag: String) =
+        p(c).edit().putString("notified_" + tag, dayKey(System.currentTimeMillis())).apply()
+
+    // ---------- Permission state memory (permission turned off alert) ----------
+    fun prevPermState(c: Context, name: String): Boolean? {
+        if (!p(c).contains("perm_" + name)) return null
+        return p(c).getBoolean("perm_" + name, false)
+    }
+
+    fun savePermState(c: Context, name: String, on: Boolean) =
+        p(c).edit().putBoolean("perm_" + name, on).apply()
+
+    // ---------- Alarms: session end, routine start, routine 5-min warning ----------
+    const val ACTION_ALARM = "com.miskatul.blockon.ALARM"
+
     fun scheduleAlarms(c: Context) {
         try {
             val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val pi = PendingIntent.getBroadcast(
-                c, 7, Intent(c, BlockOnReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
             val now = System.currentTimeMillis()
-            var next = Long.MAX_VALUE
+
+            // 7: session/phase end
             val until = sessionUntil(c)
-            if (until > now) next = minOf(next, until)
-            // Next routine start within 8 days.
-            for (r in routines(c)) {
-                if (!r.on) continue
-                for (d in 0..7) {
-                    val cal = Calendar.getInstance()
-                    cal.add(Calendar.DAY_OF_YEAR, d)
-                    if (cal.get(Calendar.DAY_OF_WEEK) !in r.days) continue
-                    cal.set(Calendar.HOUR_OF_DAY, r.startMin / 60)
-                    cal.set(Calendar.MINUTE, r.startMin % 60)
-                    cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-                    if (cal.timeInMillis > now) { next = minOf(next, cal.timeInMillis); break }
-                }
+            setAlarm(c, am, 7, if (until > now) until else 0L, "session")
+
+            // 8/9: next routine warning (-5 min) and start
+            val next = nextRoutine(c)
+            if (next != null) {
+                val warnAt = next.first - 5 * 60_000L
+                setAlarm(c, am, 8, if (warnAt > now) warnAt else 0L, "routine_soon")
+                setAlarm(c, am, 9, next.first, "routine_start")
+            } else {
+                setAlarm(c, am, 8, 0L, "routine_soon")
+                setAlarm(c, am, 9, 0L, "routine_start")
             }
-            if (next == Long.MAX_VALUE) am.cancel(pi)
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
+
+            // 10: routine end (well-done / FGS stop check)
+            val rEnd = routineEnd(c)
+            setAlarm(c, am, 10, if (rEnd > now) rEnd else 0L, "routine_end")
         } catch (_: Exception) { }
+    }
+
+    private fun setAlarm(c: Context, am: AlarmManager, code: Int, at: Long, kind: String) {
+        val intent = Intent(c, BlockOnReceiver::class.java).apply {
+            action = ACTION_ALARM
+            putExtra("kind", kind)
+        }
+        val pi = PendingIntent.getBroadcast(
+            c, code, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (at <= System.currentTimeMillis()) {
+            am.cancel(pi)
+            return
+        }
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (exact) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                return
+            } catch (_: Exception) { }
+        }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 }

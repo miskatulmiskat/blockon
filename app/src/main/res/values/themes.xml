@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.BlockOn" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#17100B</item>
-        <item name="android:statusBarColor">#17100B</item>
-        <item name="android:navigationBarColor">#17100B</item>
-        <item name="android:colorAccent">#FF7A1A</item>
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">#1D1917</item>
+        <item name="android:navigationBarColor">#1D1917</item>
+        <item name="android:colorAccent">#FF8A2A</item>
         <item name="android:fontFamily">sans</item>
     </style>
     <style name="Theme.BlockOn.Block" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#17100B</item>
-        <item name="android:statusBarColor">#17100B</item>
-        <item name="android:navigationBarColor">#17100B</item>
+        <item name="android:windowBackground">#1D1917</item>
+        <item name="android:statusBarColor">#1D1917</item>
+        <item name="android:navigationBarColor">#1D1917</item>
+        <item name="android:colorAccent">#FF8A2A</item>
     </style>
 </resources>

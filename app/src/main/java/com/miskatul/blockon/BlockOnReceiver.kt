@@ -1,39 +1,57 @@
 package com.miskatul.blockon
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
 
 class BlockOnReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val completed = Prefs.tick(context)
+        val action = intent?.action ?: ""
+        val kind = intent?.getStringExtra("kind") ?: ""
+
+        val events = Prefs.tick(context)
+        FocusService.handleEvents(context, events)
+
+        when {
+            action == Intent.ACTION_BOOT_COMPLETED ||
+                action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+                action == Intent.ACTION_TIME_CHANGED ||
+                action == Intent.ACTION_TIMEZONE_CHANGED -> {
+                // Session end time is stored, so blocking resumes after reboot.
+                FocusService.startIfNeeded(context)
+            }
+            kind == "routine_soon" -> {
+                val next = Prefs.nextRoutine(context)
+                if (next != null) Notify.routineSoon(context, next.third, next.first)
+            }
+            kind == "routine_start" -> {
+                val active = Prefs.activeRoutine(context)
+                if (active != null) {
+                    Notify.routineStarted(context, active.third, active.second)
+                    FocusService.startIfNeeded(context)
+                    showLock(context)
+                }
+            }
+            kind == "session" || kind == "routine_end" -> {
+                FocusService.startIfNeeded(context)
+            }
+        }
         Prefs.scheduleAlarms(context)
-        if (completed) notifyDone(context)
     }
 
-    private fun notifyDone(context: Context) {
+    private fun showLock(context: Context) {
         try {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(
-                NotificationChannel("blockon", "BlockOn", NotificationManager.IMPORTANCE_DEFAULT)
-            )
-            val pi = PendingIntent.getActivity(
-                context, 0,
-                Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val n = NotificationCompat.Builder(context, "blockon")
-                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-                .setContentTitle("BlockOn")
-                .setContentText("Session complete. Well done.")
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(1, n)
-        } catch (_: Exception) { }
+            val intent = Intent(context, BlockActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            // Background activity start may be blocked; Accessibility will
+            // bounce the next blocked app / launcher to the lock screen.
+        }
     }
 }
