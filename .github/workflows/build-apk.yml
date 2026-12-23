@@ -33,9 +33,9 @@ jobs:
         with:
           name: blockon-apk
           path: blockon.apk
-      - name: Release v1.3.0
+      - name: Release v1.4.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: BlockOn v1.3.0
+          tag_name: v1.4.1
+          name: BlockOn v1.4.1
           files: blockon.apk
