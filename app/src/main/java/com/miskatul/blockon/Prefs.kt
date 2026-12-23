@@ -439,9 +439,7 @@ object Prefs {
     fun setPomo(c: Context, focus: Int, rest: Int, cycles: Int) = p(c).edit()
         .putInt("pomoFocus", focus.coerceIn(1, 240)).putInt("pomoRest", rest.coerceIn(1, 60))
         .putInt("pomoCycles", cycles.coerceIn(2, 8)).apply()
-    // Fixed brown + orange look; only dark mode on/off (toggle lives on Home).
-    fun darkMode(c: Context) = p(c).getBoolean("darkMode", true)
-    fun setDarkMode(c: Context, v: Boolean) = p(c).edit().putBoolean("darkMode", v).apply()
+    // Original fixed theme only (v2.0: no dark/light mode toggle).
     fun fontName(c: Context) = p(c).getString("font", "Default") ?: "Default"
     fun setFontName(c: Context, v: String) = p(c).edit().putString("font", v).apply()
     fun fontScale(c: Context) = p(c).getFloat("fontScale", 1f).coerceIn(0.85f, 1.25f)
@@ -609,9 +607,11 @@ object Prefs {
         return totals.maxByOrNull { it.value }?.toPair()
     }
 
+
     /** Clear all BlockOn data on this device (Settings -> Privacy & Data). */
     fun resetAll(c: Context) {
         p(c).edit().clear().apply()
+        c.getSharedPreferences("blockon_study", Context.MODE_PRIVATE).edit().clear().apply()
         scheduleAlarms(c)
     }
 

@@ -1,5 +1,40 @@
 # BlockOn upgrade notes
 
+## v2.0.0 (versionCode 7) — Study Cracker merged into BlockOn
+
+- Five tabs: Home · Study · Limit · Routine · Stats. Same original
+  dark-brown + orange theme and components everywhere (Study and
+  full-screen included) — no separate app look, no light/dark toggle,
+  no theme/color choices.
+- Study is separate from blocking: block != study. Study time counts
+  only while the Study switch is on. Subjects, stopwatch
+  start/pause/resume/stop, manual minutes, today total + per-subject.
+- Full-screen study: two big HOUR | MINUTE boxes with flip animation,
+  seconds, Stopwatch / Countdown / Pomodoro, screen stays on.
+- Home focus time: vertical drag bar (drag up/down, 5m snap, presets
+  25/45/60/90, exact -/+), not a wheel. Wheels remain for routine
+  clock, Pomodoro, daily limit, PIN and manual study minutes.
+- Bag Phone + 4 chosen apps in one line (5 equal cells), Edit in header.
+- Routine next-level UI: summary strip, next-routine countdown, cleaner
+  cards with Sa-Fr day chips. Logic unchanged (max 5, midnight, merged).
+- Website block in Limit tab and everywhere: listed domains are
+  detected in browsers, in-app WebViews/custom tabs/popups (e.g. a
+  Facebook link opened inside Messenger), even without a session.
+  Best-effort: if an in-app browser never exposes the domain in the
+  accessibility tree it cannot be caught. Plain-word mentions and
+  typing a domain in chat do not block. Notifications/shade, calls,
+  keyboard and Bag normal use are never blocked.
+- All v1.4.1 features kept: Pomodoro, tree, badge, 5s pause,
+  Reels/Shorts, daily + open-count limits, PIN, stats/history,
+  permission gate, reboot-safe sessions. Existing data preserved;
+  study data is additive (blockon_study prefs, cleared by Reset).
+- Site: clean download page, feature tiles with icons incl. Study.
+
+Phone test: Study switch on/off vs block session; stopwatch +
+fullscreen flip/countdown/Pomodoro; drag bar; Bag one line; blocked
+facebook.com link inside Messenger; notification shade; call;
+reboot mid-session; routine cards.
+
 ## v1.4.1 (versionCode 6) — fixed look, dark mode on Home
 
 - Removed Accent color and Theme choices from Settings; the brown + orange

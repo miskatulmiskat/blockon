@@ -16,6 +16,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var foregroundPkg = ""
     private var lastCountedPkg = ""
     private var lastBagPkg = ""
+    private var lastWindowClass = ""
+    private var launcherPkg: String? = null
+    private var lastWebsiteBlockPkg = ""
+    private var lastWebsiteBlockHost = ""
+    private var lastWebsiteBlockAt = 0L
     private val handler = Handler(Looper.getMainLooper())
     private var pendingLock: Runnable? = null
 
@@ -78,6 +83,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 val prev = foregroundPkg
                 val isNewForeground = pkg != foregroundPkg
                 foregroundPkg = pkg
+                lastWindowClass = event.className?.toString()?.lowercase() ?: ""
                 if (pkg in Prefs.bag(this)) {
                     cancelPendingLock()
                     lastBagPkg = pkg
@@ -92,9 +98,17 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (pkg in reelsApps) checkReels()
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (foregroundPkg in browsers) checkWebsite()
-                checkReels()
-                checkLimitForeground()
+                // Notification shade, keyboard/IME, permission/share/picker
+                // and BlockOn itself are never scanned for websites.
+                val eventPkg = event.packageName?.toString() ?: ""
+                if (eventPkg != packageName &&
+                    eventPkg !in Prefs.alwaysAllowed(this) &&
+                    !Apps.isTransientSystem(this, eventPkg)
+                ) {
+                    checkWebsite()
+                    checkReels()
+                    checkLimitForeground()
+                }
             }
         }
     }
@@ -108,8 +122,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
             FocusService.startIfNeeded(this)
             if (pkg in Prefs.bag(this)) {
                 // Bag apps are fully usable; only always-on website and
-                // Reels/Shorts rules still apply inside them.
-                if (pkg in browsers) checkWebsite()
+                // Reels/Shorts rules still apply inside them. Website
+                // blocking applies in every Bag app, not just browsers
+                // (in-app WebView / custom tab / popup included).
+                checkWebsite()
                 if (pkg in reelsApps) checkReels()
                 return
             }
@@ -119,8 +135,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Always-on rules, even without a focus session.
-        if (pkg in browsers) checkWebsite()
+        // Always-on rules, even without a focus session. Blocked websites
+        // are blocked in every app (browser, in-app WebView, custom tab,
+        // popup), so this runs before limits/pause for the same app.
+        if (checkWebsite()) return
         if (pkg in reelsApps) checkReels()
 
         // Daily limit (outside sessions): blocked until midnight.
@@ -229,41 +247,149 @@ class BlockOnAccessibilityService : AccessibilityService() {
         try { startActivity(intent) } catch (_: Exception) { }
     }
 
-    private fun checkWebsite() {
+    /**
+     * Website blocking EVERYWHERE (best effort): browsers, in-app WebViews,
+     * custom tabs and popups in any app (e.g. Messenger opening a
+     * facebook.com link). Scans window text / contentDescription / viewId
+     * for explicit domain/host strings from the user's blocked list only:
+     * scheme and www. are stripped and the host or a subdomain must match
+     * (m.facebook.com matches facebook.com; notfacebook.com and
+     * facebook.com.evil.com do not). Plain words never match, and blocked
+     * entries without a dot are ignored here.
+     *
+     * False-positive guards: a domain that is the whole text of a node
+     * (address bar, in-app-browser header, link-preview host) or a full
+     * URL counts anywhere; a domain merely mentioned inside longer text
+     * (chat message, article) counts only with web context (browser app,
+     * WebView/custom-tab node, or a web-like window class). Editable
+     * fields are skipped except address bars, so typing a domain into a
+     * chat/search box does not block. There is deliberately NO
+     * app-to-domain mapping (Messenger/Facebook app != facebook.com):
+     * that would block normal app use and every in-app link. A site whose
+     * domain is never exposed in the accessibility tree cannot be caught.
+     *
+     * Never scanned: notification shade/systemui, calls/dialer and other
+     * always-allowed packages, keyboard/IME and transient system screens,
+     * the launcher, and BlockOn itself. During a block session only Bag
+     * apps are scanned; non-Bag apps are already on the lock screen.
+     * Returns true if the website block was shown.
+     */
+    private fun checkWebsite(): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastUrlCheckAt < 600) return
-        lastUrlCheckAt = now
-        if (!Prefs.websiteBlockOn(this)) return
-        if (Prefs.websites(this).isEmpty()) return
-        val host = readAddressBarHost() ?: return
-        if (Prefs.isBlockedSite(this, host)) {
-            Prefs.recordBlocked(this, foregroundPkg)
-            showBlock(limitPkg = null, reason = if (Prefs.isBlocking(this)) null else "website")
-        }
-    }
+        if (now - lastUrlCheckAt < 600) return false
+        if (!Prefs.websiteBlockOn(this)) return false
+        val blocked = Prefs.websites(this).filter { it.contains('.') }
+        if (blocked.isEmpty()) return false
+        val fg = foregroundPkg
+        if (fg.isEmpty() || fg == packageName) return false
+        if (fg in Prefs.alwaysAllowed(this)) return false
+        if (Apps.isTransientSystem(this, fg)) return false
+        if (isLauncherPkg(fg)) return false
+        if (Prefs.isBlocking(this) && fg !in Prefs.bag(this)) return false
 
-    private fun readAddressBarHost(): String? {
-        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return null
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return false
+        val rootPkg = root.packageName?.toString() ?: ""
+        // Stale window of another app (or shade/keyboard/BlockOn on top):
+        // wait for a content event from the real foreground window.
+        if (rootPkg.isNotEmpty() && rootPkg != fg) return false
+        lastUrlCheckAt = now
+
+        var webContext = fg in browsers || isWebWindowClass(lastWindowClass)
+        var strongHost: String? = null
+        var weakHost: String? = null
+
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
-        val domainRegex = Regex("""(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#].*)?""", RegexOption.IGNORE_CASE)
-        while (queue.isNotEmpty() && visited < 300) {
+        while (queue.isNotEmpty() && visited < 600) {
             val node = queue.removeFirst()
             visited++
             val viewId = node.viewIdResourceName?.lowercase() ?: ""
+            val className = node.className?.toString()?.lowercase() ?: ""
+            if (className.contains("webview") || className.contains("customtab") ||
+                viewId.contains("webview") || viewId.contains("customtab") ||
+                viewId.contains("in_app_browser") || viewId.contains("iab_")
+            ) webContext = true
+
             val isUrlBar = viewId.contains("url") || viewId.contains("address") ||
                 viewId.contains("omnibox") || viewId.contains("location")
-            if (isUrlBar) {
-                val text = node.text?.toString()?.trim().orEmpty()
-                if (text.isNotEmpty() && !text.contains(" ")) {
-                    val m = domainRegex.matchEntire(text)
-                    if (m != null) return m.groupValues[1].lowercase()
+            if (strongHost == null || weakHost == null) {
+                // viewId literally containing a blocked host is a strong
+                // web-content signal (normal ids like com.facebook.katana
+                // never match a blocked domain).
+                if (strongHost == null && viewId.isNotEmpty()) {
+                    strongHost = matchBlockedHost(viewId, blocked)
+                }
+                if (!node.isEditable || isUrlBar) {
+                    for (raw in listOf(node.text, node.contentDescription)) {
+                        val text = raw?.toString()?.trim().orEmpty()
+                        if (text.isEmpty()) continue
+                        val capped = if (text.length > 2000) text.substring(0, 2000) else text
+                        if (strongHost == null && (isUrlBar || isExactUrlOrHost(capped))) {
+                            strongHost = matchBlockedHost(capped, blocked)
+                        }
+                        if (weakHost == null) {
+                            weakHost = matchBlockedHost(capped, blocked)
+                        }
+                        if (strongHost != null && weakHost != null) break
+                    }
                 }
             }
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
-            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+
+        val host = strongHost ?: if (webContext) weakHost else null
+        if (host == null) return false
+        // Let the user actually leave after "Go back": do not instantly
+        // re-block the same site in the same app for a few seconds. If
+        // they stay on it, the next content change re-blocks.
+        if (fg == lastWebsiteBlockPkg && host == lastWebsiteBlockHost &&
+            now - lastWebsiteBlockAt < 4000
+        ) return false
+        lastWebsiteBlockPkg = fg
+        lastWebsiteBlockHost = host
+        lastWebsiteBlockAt = now
+        Prefs.recordBlocked(this, fg)
+        showBlock(limitPkg = null, reason = "website")
+        return true
+    }
+
+    private fun isLauncherPkg(pkg: String): Boolean {
+        val cached = launcherPkg
+        if (cached != null) return pkg == cached
+        if (Apps.isLauncher(this, pkg)) {
+            launcherPkg = pkg
+            return true
+        }
+        return false
+    }
+
+    private fun isWebWindowClass(cls: String): Boolean =
+        cls.contains("webview") || cls.contains("customtab") ||
+            cls.contains("custom_tab") || cls.contains("browser") ||
+            cls.contains("webactivity") || cls.contains("web_activity") ||
+            cls.contains("inappbrowser") || cls.contains("in_app_browser")
+
+    /** Whole node text is a single host or URL (no spaces), e.g. a header. */
+    private fun isExactUrlOrHost(text: String): Boolean {
+        if (text.contains(' ') || text.contains('\n')) return false
+        return HOST_REGEX.matchEntire(text) != null
+    }
+
+    /**
+     * First host in [text] matching a blocked domain (host itself or a
+     * subdomain of it), normalized by stripping scheme/www. Candidates
+     * must be explicit dotted hosts; emails (user@host) do not count.
+     */
+    private fun matchBlockedHost(
+        text: String, blocked: List<String>
+    ): String? {
+        val lower = text.lowercase()
+        // Cheap pre-filter: a blocked domain must appear as a substring.
+        if (blocked.none { lower.contains(it) }) return null
+        for (m in HOST_REGEX.findAll(lower)) {
+            val host = m.groupValues[1]
+            if (blocked.any { host == it || host.endsWith(".$it") }) return host
         }
         return null
     }
@@ -282,5 +408,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             if (reason != null) putExtra(BlockActivity.EXTRA_REASON, reason)
         }
         try { startActivity(intent) } catch (_: Exception) { }
+    }
+
+    companion object {
+        // Explicit dotted host, optional scheme/www/path. The lookbehind
+        // rejects emails and partial hosts (xfacebook.com, a@facebook.com).
+        private val HOST_REGEX = Regex(
+            """(?<![a-z0-9@._-])(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#][^\s]*)?"""
+        )
     }
 }

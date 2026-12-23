@@ -10,16 +10,19 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.roundToInt
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 object Ui {
-    // Fixed identity: dark brown + orange. No accent/theme color choices.
-    // Dark mode (Home toggle) only switches dark brown <-> light cream;
-    // the orange accent stays the same in both.
+    // Fixed identity: original dark brown + orange only (v2.0.0).
+    // No dark/light toggle, no accent/theme color choices anywhere;
+    // Home, Study, fullscreen and every other section share this look.
     var BG = Color.parseColor("#1D1917")
     var CARD = Color.parseColor("#322925")
     var TILE = Color.parseColor("#28221F")
@@ -36,18 +39,12 @@ object Ui {
     val WARNING = Color.parseColor("#E9A23B")
     val ERROR = Color.parseColor("#E65F5F")
 
+    /** Always the original dark brown / orange theme. */
     fun applyTheme(c: Context) {
-        if (Prefs.darkMode(c)) {
-            BG = Color.parseColor("#1D1917"); CARD = Color.parseColor("#322925")
-            TILE = Color.parseColor("#28221F"); ELEVATED = Color.parseColor("#3A2F2A")
-            CREAM = Color.parseColor("#FCEBDD"); MUTED = Color.parseColor("#B9A89C")
-            PEACH = Color.parseColor("#FFB36F"); BORDER = Color.parseColor("#453932")
-        } else {
-            BG = Color.parseColor("#FFF7EF"); CARD = Color.parseColor("#FFFFFF")
-            TILE = Color.parseColor("#F6E3D3"); ELEVATED = Color.parseColor("#FFE8D6")
-            CREAM = Color.parseColor("#2B1A10"); MUTED = Color.parseColor("#7A675C")
-            PEACH = Color.parseColor("#D96A12"); BORDER = Color.parseColor("#E8D5C4")
-        }
+        BG = Color.parseColor("#1D1917"); CARD = Color.parseColor("#322925")
+        TILE = Color.parseColor("#28221F"); ELEVATED = Color.parseColor("#3A2F2A")
+        CREAM = Color.parseColor("#FCEBDD"); MUTED = Color.parseColor("#B9A89C")
+        PEACH = Color.parseColor("#FFB36F"); BORDER = Color.parseColor("#453932")
     }
 
     fun font(c: Context): Typeface = when (Prefs.fontName(c)) {
@@ -333,5 +330,101 @@ class BarChartView(c: Context) : View(c) {
                 canvas.drawText(labels[i], cx, (height - Ui.dp(context, 6)).toFloat(), labelPaint)
             }
         }
+    }
+}
+
+/**
+ * Vertical drag bar for choosing focus time (Home). Drag up = more time,
+ * drag down = less. Log scale so short times are easy to hit exactly;
+ * ticks labelled 15m..8h. Value snaps to 5 minutes; presets and +/-
+ * on Home give exact values. Same brown/orange theme as everything else.
+ */
+class VerticalTimeBar(c: Context) : View(c) {
+    var minutes: Int = 45
+        set(v) { field = v.coerceIn(MIN_MIN, MAX_MIN); invalidate() }
+    /** (minutes, finished) — finished=true on finger up. */
+    var onChange: ((Int, Boolean) -> Unit)? = null
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Ui.ORANGE }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Ui.ORANGE }
+    private val thumbCore = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Ui.DARK_TEXT }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.RIGHT }
+
+    init { contentDescription = "Drag up or down to set focus time" }
+
+    private fun fracFor(m: Int): Float =
+        ((ln(m.toDouble()) - ln(MIN_MIN.toDouble())) /
+            (ln(MAX_MIN.toDouble()) - ln(MIN_MIN.toDouble()))).toFloat().coerceIn(0f, 1f)
+
+    private fun minutesFor(frac: Float): Int {
+        val v = exp(ln(MIN_MIN.toDouble()) +
+            frac.coerceIn(0f, 1f) * (ln(MAX_MIN.toDouble()) - ln(MIN_MIN.toDouble())))
+        return ((v / 5.0).roundToInt() * 5).coerceIn(MIN_MIN, MAX_MIN)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val pad = Ui.dp(context, 18).toFloat()
+        val usable = (height - pad * 2).coerceAtLeast(1f)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val frac = 1f - ((event.y - pad) / usable).coerceIn(0f, 1f)
+                val next = minutesFor(frac)
+                if (next != minutes) {
+                    minutes = next
+                    if (Prefs.hapticsOn(context))
+                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    onChange?.invoke(minutes, false)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                onChange?.invoke(minutes, true)
+                performClick()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean { super.performClick(); return true }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val pad = Ui.dp(context, 18).toFloat()
+        val top = pad
+        val bottom = height - pad
+        val cx = width * 0.72f
+        val trackW = Ui.dp(context, 14).toFloat()
+        // track
+        trackPaint.color = Ui.TILE
+        canvas.drawRoundRect(RectF(cx - trackW / 2, top, cx + trackW / 2, bottom),
+            trackW / 2, trackW / 2, trackPaint)
+        // ticks + labels
+        tickPaint.color = Ui.BORDER
+        tickPaint.strokeWidth = Ui.dp(context, 2).toFloat()
+        labelPaint.color = Ui.MUTED
+        labelPaint.textSize = Ui.dp(context, 11).toFloat()
+        labelPaint.typeface = Ui.font(context)
+        for (m in intArrayOf(15, 30, 45, 60, 90, 120, 240, 480)) {
+            val y = bottom - fracFor(m) * (bottom - top)
+            canvas.drawLine(cx - trackW / 2 - Ui.dp(context, 7), y, cx - trackW / 2 - Ui.dp(context, 2), y, tickPaint)
+            val label = if (m < 60) "${m}m" else "${m / 60}h"
+            canvas.drawText(label, cx - trackW / 2 - Ui.dp(context, 10), y + Ui.dp(context, 4), labelPaint)
+        }
+        // filled part + thumb
+        val thumbY = bottom - fracFor(minutes) * (bottom - top)
+        canvas.drawRoundRect(RectF(cx - trackW / 2, thumbY, cx + trackW / 2, bottom),
+            trackW / 2, trackW / 2, fillPaint)
+        canvas.drawCircle(cx, thumbY, Ui.dp(context, 15).toFloat(), thumbPaint)
+        canvas.drawCircle(cx, thumbY, Ui.dp(context, 6).toFloat(), thumbCore)
+    }
+
+    companion object {
+        const val MIN_MIN = 5
+        const val MAX_MIN = 480
     }
 }
