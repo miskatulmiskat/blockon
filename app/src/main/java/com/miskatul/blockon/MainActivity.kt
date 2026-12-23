@@ -176,10 +176,11 @@ class MainActivity : Activity() {
             "You focused ${Ui.fmtMinutes(minutes.toLong())} · ${Prefs.streak(this)} day streak",
             15f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
-        bottomSheet("Well done", box, "Done") {
+        bottomSheet("Well done", box, "Done", {
             Prefs.clearWellDone(this)
             wellDoneShowing = false
-        }
+            true
+        }, secondaryLabel = null)
     }
 
     // ---------------- Bottom sheet (all popups use this style) ----------------
@@ -593,7 +594,7 @@ class MainActivity : Activity() {
         wasActive = active
         val phase = Prefs.pomoPhase(this)
         val heightDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density
-        val ringSize = Ui.dp(this, if (heightDp < 640) 190 else 248)
+        val ringSize = Ui.dp(this@MainActivity, if (heightDp < 640) 190 else 248)
 
         // Ring with time in the middle; tap = wheel picker.
         val ringBox = FrameLayout(this).apply {
@@ -685,7 +686,7 @@ class MainActivity : Activity() {
             pomoOn = false; Prefs.setPomoMode(this, false); showTab(0)
         }
         timerBtn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { rightMargin = Ui.dp(this, 10) }
+            .apply { rightMargin = Ui.dp(this@MainActivity, 10) }
         val pomoBtn = Ui.pillButton(this, "🍅 Pomodoro", filled = pomoOn) {
             if (pomoOn) pomoSheet()
             else { pomoOn = true; Prefs.setPomoMode(this, true); showTab(0) }
@@ -1307,7 +1308,7 @@ class MainActivity : Activity() {
                 chip.setTextColor(if (day in days) Ui.DARK_TEXT else Ui.CREAM)
             }
             chip.textSize = 13f
-            chip.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10))
+            chip.setPadding(0, Ui.dp(this@MainActivity, 10), 0, Ui.dp(this@MainActivity, 10))
             chip.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { rightMargin = Ui.dp(this@MainActivity, 4) }
             dayRow.addView(chip)
@@ -1487,8 +1488,8 @@ class MainActivity : Activity() {
     private fun settingRow(
         title: String,
         value: String,
-        onClick: (() -> Unit)? = null,
-        toggle: Switch? = null
+        toggle: Switch? = null,
+        onClick: (() -> Unit)? = null
     ): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
