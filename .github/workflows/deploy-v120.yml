@@ -11,7 +11,6 @@ jobs:
       - name: Unzip and replace repo contents
         run: |
           set -eux
-          ls -la
           test -f blockon-v1.2.0.zip
           rm -rf /tmp/extract && mkdir -p /tmp/extract
           unzip -q blockon-v1.2.0.zip -d /tmp/extract
@@ -23,18 +22,11 @@ jobs:
             if [ -d "$only" ]; then SRC="$only"; fi
           fi
           echo "SRC=$SRC"
-          ls -la "$SRC"
-          if [ -d "$SRC/.github" ]; then
-            rsync -a --delete --exclude '.git' --exclude 'blockon-v1.2.0.zip' "$SRC"/ ./
-          else
-            rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'blockon-v1.2.0.zip' "$SRC"/ ./
-          fi
-          rm -f blockon-v1.2.0.zip .github/workflows/deploy-v120.yml
-          if [ -f .github/workflows/build-apk.yml ]; then
-            sed -i 's/v1\.1\.0/v1.2.0/g' .github/workflows/build-apk.yml
-          fi
+          cat "$SRC/.github/workflows/build-apk.yml" || true
+          rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'blockon-v1.2.0.zip' "$SRC"/ ./
+          rm -f blockon-v1.2.0.zip
           ls -la
-          grep -R "v1.2.0" index.html .github/workflows/build-apk.yml || true
+          grep -R "v1.2.0" site .github/workflows/build-apk.yml || true
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
