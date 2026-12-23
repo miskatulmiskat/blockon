@@ -1,0 +1,45 @@
+name: Deploy v1.2.0 unzip
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and replace repo contents
+        run: |
+          set -eux
+          ls -la
+          test -f blockon-v1.2.0.zip
+          rm -rf /tmp/extract && mkdir -p /tmp/extract
+          unzip -q blockon-v1.2.0.zip -d /tmp/extract
+          find /tmp/extract -maxdepth 2 | sort
+          SRC=/tmp/extract
+          count=$(find /tmp/extract -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -eq 1 ]; then
+            only=$(find /tmp/extract -mindepth 1 -maxdepth 1)
+            if [ -d "$only" ]; then SRC="$only"; fi
+          fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          if [ -d "$SRC/.github" ]; then
+            rsync -a --delete --exclude '.git' --exclude 'blockon-v1.2.0.zip' "$SRC"/ ./
+          else
+            rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'blockon-v1.2.0.zip' "$SRC"/ ./
+          fi
+          rm -f blockon-v1.2.0.zip .github/workflows/deploy-v120.yml
+          if [ -f .github/workflows/build-apk.yml ]; then
+            sed -i 's/v1\.1\.0/v1.2.0/g' .github/workflows/build-apk.yml
+          fi
+          ls -la
+          grep -R "v1.2.0" index.html .github/workflows/build-apk.yml || true
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy BlockOn v1.2.0"
+          git push origin HEAD:main
