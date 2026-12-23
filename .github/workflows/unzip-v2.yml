@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  actions: write
 jobs:
   unzip:
     runs-on: ubuntu-latest
@@ -19,21 +18,14 @@ jobs:
           shopt -s dotglob nullglob
           entries=(/tmp/unz/*)
           if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then src="${entries[0]}"; fi
-          echo "Source dir: $src"
-          ls -la "$src"
           cp -a "$src"/. .
-          rm -f blockon-v2.0.0.zip .github/workflows/unzip-v2.yml
-          sed -i 's/v1\.4\.1/v2.0.0/g; s/1\.4\.1/2.0.0/g' .github/workflows/build-apk.yml site/index.html README.md 2>/dev/null || true
-          grep -n "2.0.0" .github/workflows/build-apk.yml site/index.html || true
+          rm -f blockon-v2.0.0.zip
+          git checkout -- .github/workflows/
+          grep -n "2.0.0" site/index.html || true
           grep -in version app/build.gradle || true
-          ls -la
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
           git status --short
-          git commit -m "Deploy BlockOn v2.0.0"
+          git commit -m "Deploy BlockOn v2.0.0 [skip ci]"
           git push
-      - name: Trigger APK build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run build-apk.yml --ref main
