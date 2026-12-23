@@ -14,48 +14,66 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 object Ui {
-    // THE DEEP design tokens (BlockOn 3.0 Phase 1, exact prompt palette).
-    val NIGHT_SKY = Color.parseColor("#0B1026")
-    val SURFACE_WATER = Color.parseColor("#0E3A5C")
-    val DEEP_WATER = Color.parseColor("#06233A")
-    val ABYSS = Color.parseColor("#020B14")
-    val LAMP_ORANGE = Color.parseColor("#FF8A2A")
+    // Glowing deep sea / submarine palette (redesign Step 1+2).
+    val DEEP_TOP = Color.parseColor("#123A63")
+    val DEEP_MID = Color.parseColor("#081633")
+    val DEEP_BOTTOM = Color.parseColor("#03060F")
+    val NIGHT_SKY = DEEP_MID
+    val SURFACE_WATER = DEEP_TOP
+    val DEEP_WATER = Color.parseColor("#0A2140")
+    val ABYSS = DEEP_BOTTOM
+    val LAMP_ORANGE = Color.parseColor("#F5761A")
     val GLOW_TEAL = Color.parseColor("#3EF0D0")
     val CORAL = Color.parseColor("#FF5D73")
     val FOAM = Color.parseColor("#EAF6FF")
     val MIST = Color.parseColor("#8FB3C9")
-    var BG = NIGHT_SKY
-    var CARD = DEEP_WATER
-    var TILE = SURFACE_WATER
-    var ELEVATED = Color.parseColor("#0A2E4A")
+    var BG = DEEP_BOTTOM
+    var CARD = Color.parseColor("#0A2140")
+    var TILE = Color.parseColor("#102E52")
+    var ELEVATED = Color.parseColor("#0D2A4D")
     var CREAM = FOAM
     var MUTED = MIST
     var PEACH = GLOW_TEAL
-    var BORDER = Color.parseColor("#1B4A6B")
-    val ORANGE = Color.parseColor("#FF8A2A")
-    val DEEP_ORANGE = Color.parseColor("#F47719")
-    val ACCENT_LIGHT = Color.parseColor("#FFB36F")
-    val ACCENT_DARK = Color.parseColor("#F47719")
-    val SUCCESS = Color.parseColor("#55C878")
+    var BORDER = Color.parseColor("#1E4A73")
+    val ORANGE = Color.parseColor("#F5761A")
+    val DEEP_ORANGE = Color.parseColor("#F5761A")
+    val ACCENT_LIGHT = Color.parseColor("#FFB36E")
+    val ACCENT_DARK = Color.parseColor("#F5761A")
+    val SUCCESS = Color.parseColor("#3EF0D0")
     val WARNING = Color.parseColor("#E9A23B")
     val ERROR = Color.parseColor("#E65F5F")
 
     fun applyTheme(c: Context) {
-        BG = NIGHT_SKY; CARD = DEEP_WATER; TILE = SURFACE_WATER
-        ELEVATED = Color.parseColor("#0A2E4A"); CREAM = FOAM; MUTED = MIST
-        PEACH = GLOW_TEAL; BORDER = Color.parseColor("#1B4A6B")
+        BG = DEEP_BOTTOM; CARD = Color.parseColor("#0A2140")
+        TILE = Color.parseColor("#102E52"); ELEVATED = Color.parseColor("#0D2A4D")
+        CREAM = FOAM; MUTED = MIST; PEACH = GLOW_TEAL
+        BORDER = Color.parseColor("#1E4A73")
     }
 
-    // Bundled fonts: Sora (headings/timers/numbers), Hind Siliguri (Bangla).
+    /** Radial deep-sea background: #123A63 -> #081633 -> #03060F. */
+    fun deepSeaBackground(c: Context): GradientDrawable {
+        val w = c.resources.displayMetrics.widthPixels.toFloat()
+        return GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(DEEP_TOP, DEEP_MID, DEEP_BOTTOM)
+            gradientRadius = (w * 1.15f).coerceAtLeast(600f)
+            setGradientCenter(0.5f, 0.08f)
+        }
+    }
+
+    // Bundled fonts: Space Grotesk (interface/timers), Hind Siliguri (Bangla).
     // OFL licenses in assets/licenses/.
-    private var sora: Typeface? = null
-    private var soraBold: Typeface? = null
+    private var grotesk: Typeface? = null
+    private var groteskBold: Typeface? = null
     private var hind: Typeface? = null
     private var hindBold: Typeface? = null
     fun font(c: Context, bold: Boolean = false, bangla: Boolean = false): Typeface {
@@ -66,12 +84,12 @@ object Ui {
             if (bold) hindBold ?: load(R.font.hind_siliguri_bold).also { hindBold = it }
             else hind ?: load(R.font.hind_siliguri_regular).also { hind = it }
         } else {
-            if (bold) soraBold ?: load(R.font.sora_bold).also { soraBold = it }
-            else sora ?: load(R.font.sora_regular).also { sora = it }
+            if (bold) groteskBold ?: load(R.font.space_grotesk_bold).also { groteskBold = it }
+            else grotesk ?: load(R.font.space_grotesk_regular).also { grotesk = it }
         }
     }
     fun isBangla(s: String): Boolean = s.any { it in '\u0980'..'\u09FF' }
-    val DARK_TEXT = Color.parseColor("#1A0E02")
+    val DARK_TEXT = Color.parseColor("#081633")
     val RED = Color.parseColor("#E65F5F")
 
     fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
@@ -97,7 +115,7 @@ object Ui {
 
     fun orangeGradient(radiusDp: Int, c: Context): GradientDrawable =
         GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
+            GradientDrawable.Orientation.TL_BR,
             intArrayOf(ACCENT_LIGHT, ACCENT_DARK)
         ).apply { cornerRadius = dp(c, radiusDp).toFloat() }
 
@@ -541,6 +559,250 @@ class OceanHeroView(c: Context) : View(c) {
             canvas.drawCircle(dx + bx * u, dy + by * u, 3.5f * u, paint)
         }
         paint.style = Paint.Style.FILL
+    }
+}
+
+/**
+ * Submarine porthole time selector (redesign Step 2).
+ * Drag the glowing knob around the ring: 5-180 minutes, 5-minute steps,
+ * haptic tick on each step. Water inside rises with the chosen time,
+ * with animated waves and a bounded set of bubbles. Tap the big number
+ * to type an exact time. Centre shows minutes, dive level and end time.
+ */
+class PortholeView(c: Context) : View(c) {
+    var minutes: Int = 60
+        set(v) {
+            field = v.coerceIn(MIN_MIN, MAX_MIN)
+            contentDescription =
+                "Focus time $field minutes, ${levelName(field)} dive. Drag around the ring to change, or tap the number to type exact minutes."
+            invalidate()
+        }
+    /** (minutes, finished) — finished=true on finger up. */
+    var onChange: ((Int, Boolean) -> Unit)? = null
+    var onTapNumber: (() -> Unit)? = null
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var downAt = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+
+    init {
+        isClickable = true
+        isFocusable = true
+        minutes = 60
+    }
+
+    companion object {
+        const val MIN_MIN = 5
+        const val MAX_MIN = 180
+        fun levelName(min: Int): String = when {
+            min <= 30 -> "Shallow"
+            min <= 60 -> "Reef"
+            min <= 120 -> "Deep"
+            else -> "Abyss"
+        }
+    }
+
+    private fun frac(): Float =
+        ((minutes - MIN_MIN).toFloat() / (MAX_MIN - MIN_MIN)).coerceIn(0f, 1f)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val cx = width / 2f; val cy = height / 2f
+        val dx = event.x - cx; val dy = event.y - cy
+        val dist = kotlin.math.hypot(dx, dy)
+        val ringR = minOf(width, height) / 2f - Ui.dp(context, 22)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downAt = System.currentTimeMillis(); downX = event.x; downY = event.y
+                dragging = dist > ringR * 0.55f
+                if (dragging) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateFromAngle(dx, dy)
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging) { updateFromAngle(dx, dy); return true }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val moved = kotlin.math.hypot(event.x - downX, event.y - downY)
+                val held = System.currentTimeMillis() - downAt
+                if (!dragging && moved < Ui.dp(context, 14) && held < 400 &&
+                    event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (Prefs.hapticsOn(context))
+                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    onTapNumber?.invoke()
+                } else if (dragging) {
+                    onChange?.invoke(minutes, true)
+                }
+                dragging = false
+                performClick()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun updateFromAngle(dx: Float, dy: Float) {
+        // 0 degrees at the top, clockwise around the ring.
+        var deg = Math.toDegrees(atan2(dx.toDouble(), -dy.toDouble())).toFloat()
+        if (deg < 0) deg += 360f
+        val raw = MIN_MIN + (deg / 360f) * (MAX_MIN - MIN_MIN)
+        val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(MIN_MIN, MAX_MIN)
+        if (snapped != minutes) {
+            minutes = snapped
+            if (Prefs.hapticsOn(context))
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            onChange?.invoke(minutes, false)
+        }
+    }
+
+    override fun performClick(): Boolean { super.performClick(); return true }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f
+        val outerR = minOf(width, height) / 2f - Ui.dp(context, 10)
+        val ringR = outerR - Ui.dp(context, 12)
+        val innerR = ringR - Ui.dp(context, 14)
+        val now = System.currentTimeMillis()
+        val phase = (now % 4000L) / 4000f * 2f * Math.PI.toFloat()
+
+        // Soft glow behind the porthole.
+        paint.style = Paint.Style.FILL
+        paint.shader = android.graphics.RadialGradient(cx, cy, outerR,
+            intArrayOf(Color.argb(70, 62, 240, 208), Color.argb(0, 62, 240, 208)),
+            null, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, outerR, paint)
+        paint.shader = null
+
+        // Tick marks around the ring (longer teal tick every 15 minutes).
+        for (i in 0 until 36) {
+            val minAtTick = MIN_MIN + i * 5
+            val ang = Math.toRadians((i * 10f - 90f).toDouble())
+            val major = minAtTick % 15 == 0
+            val r1 = outerR - Ui.dp(context, if (major) 2 else 5)
+            val r2 = outerR - Ui.dp(context, if (major) 12 else 10)
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = Ui.dp(context, 2).toFloat()
+            paint.color = if (minAtTick <= minutes) Ui.GLOW_TEAL else Ui.BORDER
+            paint.alpha = if (major) 255 else 150
+            canvas.drawLine(
+                cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat(),
+                cx + (cos(ang) * r2).toFloat(), cy + (sin(ang) * r2).toFloat(), paint)
+        }
+        paint.alpha = 255
+
+        // Ring track + glowing teal-to-orange progress arc.
+        val ringRect = RectF(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = Ui.dp(context, 9).toFloat()
+        paint.color = Color.parseColor("#12365E")
+        canvas.drawArc(ringRect, 0f, 360f, false, paint)
+        paint.shader = android.graphics.SweepGradient(cx, cy,
+            intArrayOf(Ui.GLOW_TEAL, Ui.ACCENT_LIGHT, Ui.ORANGE, Ui.GLOW_TEAL),
+            floatArrayOf(0f, 0.45f, 0.85f, 1f))
+        canvas.save()
+        canvas.rotate(-90f, cx, cy)
+        canvas.drawArc(ringRect, 0f, 360f * frac(), false, paint)
+        canvas.restore()
+        paint.shader = null
+
+        // Inner porthole: deep water background, clipped to the circle.
+        canvas.save()
+        val clip = android.graphics.Path().apply {
+            addCircle(cx, cy, innerR, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
+        paint.style = Paint.Style.FILL
+        paint.shader = android.graphics.RadialGradient(cx, cy - innerR * 0.4f, innerR * 1.5f,
+            intArrayOf(Ui.DEEP_TOP, Ui.DEEP_MID, Ui.DEEP_BOTTOM),
+            null, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, innerR, paint)
+        paint.shader = null
+
+        // Water: rises with the chosen time, animated wave surface.
+        val waterH = innerR * 2f * (0.16f + 0.62f * frac())
+        val waterTop = cy + innerR - waterH
+        for (layer in 0..1) {
+            val amp = Ui.dp(context, if (layer == 0) 5 else 3).toFloat()
+            val yBase = waterTop + layer * Ui.dp(context, 7)
+            val wave = android.graphics.Path()
+            wave.moveTo(cx - innerR, cy + innerR)
+            wave.lineTo(cx - innerR, yBase)
+            var x = cx - innerR
+            while (x <= cx + innerR) {
+                val t = (x - (cx - innerR)) / (innerR * 2f)
+                val y = yBase + sin(phase + t * 4.2f + layer * 1.3f) * amp
+                wave.lineTo(x, y)
+                x += Ui.dp(context, 6)
+            }
+            wave.lineTo(cx + innerR, cy + innerR)
+            wave.close()
+            paint.color = if (layer == 0) Color.argb(150, 30, 160, 190)
+                else Color.argb(190, 24, 130, 175)
+            canvas.drawPath(wave, paint)
+        }
+        // Bounded bubbles drifting up through the water.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = Ui.dp(context, 1).toFloat()
+        for (i in 0 until 14) {
+            val seedX = ((i * 73) % 100) / 100f
+            val speed = 0.5f + (i % 4) * 0.18f
+            val rise = ((now / 1000f * speed + i * 0.37f) % 1f)
+            val bx = cx - innerR + seedX * innerR * 2f
+            val by = cy + innerR - rise * waterH
+            if (by > waterTop + Ui.dp(context, 6)) {
+                paint.color = Color.argb(120, 234, 246, 255)
+                canvas.drawCircle(bx, by, Ui.dp(context, 2 + i % 3).toFloat(), paint)
+            }
+        }
+        paint.style = Paint.Style.FILL
+        canvas.restore()
+
+        // Porthole rim.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = Ui.dp(context, 2).toFloat()
+        paint.color = Color.argb(140, 62, 240, 208)
+        canvas.drawCircle(cx, cy, innerR, paint)
+
+        // Centre text: dive level, big minutes, MINUTES, ends at.
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Ui.font(context, bold = true)
+        paint.color = Ui.GLOW_TEAL
+        paint.textSize = Ui.dp(context, 15).toFloat()
+        canvas.drawText("${levelName(minutes)} dive", cx, cy - innerR * 0.42f, paint)
+        paint.color = Ui.FOAM
+        paint.textSize = Ui.dp(context, 76).toFloat()
+        canvas.drawText("$minutes", cx, cy + Ui.dp(context, 26), paint)
+        paint.typeface = Ui.font(context, bold = false)
+        paint.textSize = Ui.dp(context, 13).toFloat()
+        paint.color = Ui.FOAM
+        canvas.drawText("M I N U T E S", cx, cy + Ui.dp(context, 52), paint)
+        paint.color = Ui.MIST
+        paint.textSize = Ui.dp(context, 13).toFloat()
+        val endsAt = Ui.fmtClockTime(System.currentTimeMillis() + minutes * 60_000L)
+        canvas.drawText("Ends at $endsAt", cx, cy + innerR * 0.62f, paint)
+
+        // Draggable knob on the ring.
+        val knobAng = Math.toRadians((frac() * 360f - 90f).toDouble())
+        val kx = cx + (cos(knobAng) * ringR).toFloat()
+        val ky = cy + (sin(knobAng) * ringR).toFloat()
+        paint.color = Color.argb(90, 245, 118, 26)
+        canvas.drawCircle(kx, ky, Ui.dp(context, 20).toFloat(), paint)
+        paint.color = Ui.FOAM
+        canvas.drawCircle(kx, ky, Ui.dp(context, 13).toFloat(), paint)
+        paint.color = Ui.ORANGE
+        canvas.drawCircle(kx, ky, Ui.dp(context, 9).toFloat(), paint)
+
+        // Keep waves/bubbles moving only while visible on screen.
+        if (isShown) postInvalidateDelayed(50)
     }
 }
 

@@ -16,8 +16,8 @@ android {
         applicationId 'com.miskatul.blockon'
         minSdk 26
         targetSdk 34
-        versionCode 300
-        versionName '3.0.0-phase1'
+        versionCode 301
+        versionName '3.0.0-phase2'
     }
     signingConfigs {
         if (hasSigning) {

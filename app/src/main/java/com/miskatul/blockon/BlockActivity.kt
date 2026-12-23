@@ -134,7 +134,7 @@ class BlockActivity : Activity() {
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ui.BG)
+            background = Ui.deepSeaBackground(this@BlockActivity)
             val pad = Ui.dp(this@BlockActivity, 24)
             setPadding(pad, Ui.dp(this@BlockActivity, 36), pad, pad)
         }
@@ -246,7 +246,7 @@ class BlockActivity : Activity() {
         page.addView(bagCard)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Ui.BG)
+            background = Ui.deepSeaBackground(this@BlockActivity)
             addView(page)
         }
         setContentView(scroll)
@@ -337,7 +337,7 @@ class BlockActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Ui.BG)
+            background = Ui.deepSeaBackground(this@BlockActivity)
             val pad = Ui.dp(this@BlockActivity, 28)
             setPadding(pad, pad, pad, pad)
         }

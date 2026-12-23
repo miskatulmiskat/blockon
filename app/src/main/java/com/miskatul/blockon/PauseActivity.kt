@@ -75,7 +75,7 @@ class PauseActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Ui.BG)
+            background = Ui.deepSeaBackground(this@PauseActivity)
             val pad = Ui.dp(this@PauseActivity, 28)
             setPadding(pad, pad, pad, pad)
         }

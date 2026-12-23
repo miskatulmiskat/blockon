@@ -2,9 +2,9 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v3.0.0-phase1** (THE DEEP — Phase 1: design foundation + Home)
+Current version: **v3.0.0-phase2** (glowing deep sea — Step 1+2: header + porthole time selector)
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v3.0-phase1/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v3.0-phase2/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
@@ -12,9 +12,9 @@ Website: https://blockon.pages.dev
 Five simple tabs: **Home · Study · Limit · Routine · Stats**
 
 - **Study** — its own section, no subject select: exam countdown on top (tap to set the date), separate Study switch (blocking alone does not count as study), stopwatch, manual time, this month's dates at the bottom with studied days in dark blue, and a landscape full-screen flip clock (date + weekday on the cards, seconds bottom-right, play/pause) with countdown and Pomodoro
-- **Timer** — vertical drag bar on Home, up to 8 hours; last choice remembered
-- **Design** — dark brown + orange, fewer cards, bottom sheets everywhere, clean section-by-section settings
-- **Bag** — Phone (☎) always stays open, tap + on an empty slot to add an app, plus up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
+- **Timer** — submarine porthole on Home: drag the glowing ring (5-180 min, 5-min steps), water rises with waves/bubbles, presets 25/45/90/120, -5/+5, tap the number to type exact minutes (up to 480); last choice remembered
+- **Design** — glowing deep sea radial (#123A63/#081633/#03060F), teal #3EF0D0, orange gradient, Space Grotesk; one-line header (BlockOn, Donate, bell, settings), Info in Settings, streak + exam on Home scene
+- **Bag** — Your bag · Phone + 0/4: real dialer icon always stays open, dashed + slots add up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
 - **Daily limits** — daily time and open-count limit for each app
@@ -23,7 +23,7 @@ Five simple tabs: **Home · Study · Limit · Routine · Stats**
 - **Growing tree + badge** — tree grows during a session; badges for streak/sessions
 - **Fixed look** — dark brown + orange, no color choices; original theme only, motivation line, reminders, settings PIN lock
 - **Guided tour** — first-time interactive highlight tour (tap here, Next) across every section; replay from Settings → App guide. All app text is in English
-- **About Developer** — in Settings (photo, website, socials, MCQix) and from the small ⓘ icon on every section header
+- **About Developer** — in Settings (photo, website, socials, MCQix) Info lives in Settings
 - **Donate** — small ❤️ Donate button in the corner of every page (also in Settings → About Developer): tap for why to donate and Send Money via bKash, Nagad or Rocket to 01788576615 (tap to copy)
 - **Updates** — join the WhatsApp Channel for BlockOn updates, new features and release news (About Developer, Donate sheet and the download page): https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X
 - **Notification inbox** — bell on every page with unread count, preview and full read with clickable links; announcements come from `site/notifications.json` (https://blockon.pages.dev/notifications.json) — edit that file in the repo to send a new update, no app release needed. Notifications are never blocked
@@ -50,7 +50,7 @@ Accessibility is used only to see which app is open and the visible links/addres
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v3.0.0-phase1** (THE DEEP — Phase 1: design foundation + Home).
+GitHub Actions builds `blockon.apk` and publishes release **v3.0.0-phase2** (glowing deep sea — Step 1+2: header + porthole time selector).
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

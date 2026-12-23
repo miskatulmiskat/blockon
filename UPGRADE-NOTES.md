@@ -1,3 +1,17 @@
+# BlockOn v3.0.0-phase2 (versionCode 301) — redesign Step 1+2 only
+
+Implemented (not built locally — no Java/Android SDK on VM; first compile = GitHub Actions), not phone-tested.
+
+- Step 1 header: one line BlockOn text + orange Donate pill + bell circle (unread badge) + settings circle; Info moved into Settings (About developer row + About card at bottom); streak left + exam countdown right on Home scene; "1 day" singular fixed.
+- Step 2 time selector: submarine porthole Canvas — water rises with time, animated waves + bounded bubbles, glowing teal-to-orange ring, draggable knob 5-180 min in 5-min steps with haptic ticks + tick marks, centre big minutes / dive level (Shallow/Reef/Deep/Abyss) / Ends at, presets 25/45/90/120 labelled, -5/+5 circles, tap number to type exact minutes (5-480 keeps the old 8h ability), glowing HOLD TO DIVE, Timer/Pomodoro segmented (existing Pomodoro selector preserved), Home sized to fit one screen.
+- Bag: "Your bag · Phone + 0/4", real dialer icon on teal tile, chosen app icons, dashed + empty slots, Edit kept.
+- Theme: radial deep sea #123A63/#081633/#03060F, teal #3EF0D0, orange gradient #FFB36E-#F5761A, text #EAF6FF, Space Grotesk bundled (regular+bold, OFL license in assets/licenses; Bangla still Hind Siliguri). Study tab icon is now an open book.
+- NOT done yet (next steps): Study tab redesign, landscape timer changes. All other tabs/features/blocking untouched.
+
+Phone test: header one line, Donate/bell/settings tap, streak/exam row, drag knob (haptics, water, level, Ends at), presets/-5/+5, tap number exact, Pomodoro tap, Bag +/Edit, HOLD TO DIVE, other tabs unbroken.
+
+---
+
 # BlockOn 3.0.0-phase1 — THE DEEP (Phase 1)
 
 Design foundation + Home only; all other tabs/features/blocking preserved.

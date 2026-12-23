@@ -4,40 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BlockOn — Break your addiction</title>
-<meta name="description" content="BlockOn v3.0.0-phase1 — free Android app blocker. Study tracker + app blocker in one: hour/minute wheels, Hold to Dive, Pomodoro, Phone + 4 bag apps, growing tree, Reels/Shorts and website block everywhere. Notifications never blocked.">
+<meta name="description" content="BlockOn v3.0.0-phase2 — free Android app blocker. Study tracker + app blocker in one: submarine porthole timer, Hold to Dive, Pomodoro, Phone + 4 bag apps, growing tree, Reels/Shorts and website block everywhere. Notifications never blocked.">
 <meta property="og:title" content="BlockOn — Break your addiction">
 <meta property="og:description" content="Free app blocker for Android. Phone + 4 apps you choose stay open.">
 <meta property="og:type" content="website">
 <link rel="icon" href="logo.png">
 <style>
   *{box-sizing:border-box;margin:0}
-  body{background:#1D1917;color:#FCEBDD;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh;display:flex;justify-content:center;padding:28px 20px 36px}
+  body{background:radial-gradient(circle at 50% 0%,#123A63,#081633 55%,#03060F);color:#EAF6FF;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh;display:flex;justify-content:center;padding:28px 20px 36px}
   main{max-width:460px;width:100%;text-align:center;animation:rise .5s ease both}
   .logo{width:104px;height:104px;border-radius:26px;object-fit:contain;display:block;margin:0 auto 16px}
   h1{font-size:42px;letter-spacing:-.5px}
-  .tag{color:#FF8A2A;font-size:17px;margin:4px 0 24px}
-  .dl{display:block;background:#FF8A2A;color:#1A0E02;font-weight:800;font-size:19px;text-decoration:none;padding:17px 24px;border-radius:999px}
+  .tag{color:#F5761A;font-size:17px;margin:4px 0 24px}
+  .dl{display:block;background:#F5761A;color:#081633;font-weight:800;font-size:19px;text-decoration:none;padding:17px 24px;border-radius:999px}
   .dl:active{transform:scale(.98)}
-  .ver{color:#B9A89C;font-size:13px;margin-top:12px}
+  .ver{color:#8FB3C9;font-size:13px;margin-top:12px}
   .feats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:28px;text-align:left}
-  .feat{background:#322925;border-radius:18px;padding:14px;display:flex;gap:11px;align-items:flex-start}
-  .ic{flex:0 0 40px;width:40px;height:40px;border-radius:13px;background:#28221F;display:flex;align-items:center;justify-content:center;font-size:19px}
+  .feat{background:#0A2140;border-radius:18px;padding:14px;display:flex;gap:11px;align-items:flex-start}
+  .ic{flex:0 0 40px;width:40px;height:40px;border-radius:13px;background:#102E52;display:flex;align-items:center;justify-content:center;font-size:19px}
   .feat b{display:block;font-size:14.5px;margin-bottom:2px}
-  .feat span{color:#B9A89C;font-size:12.5px;line-height:1.35;display:block}
-  .steps{color:#B9A89C;font-size:13.5px;line-height:1.65;margin-top:24px;text-align:left;background:#322925;border-radius:18px;padding:16px 18px}
-  .steps b{color:#FCEBDD}
-  .dev{background:#322925;border-radius:18px;padding:18px;margin-top:22px}
+  .feat span{color:#8FB3C9;font-size:12.5px;line-height:1.35;display:block}
+  .steps{color:#8FB3C9;font-size:13.5px;line-height:1.65;margin-top:24px;text-align:left;background:#0A2140;border-radius:18px;padding:16px 18px}
+  .steps b{color:#EAF6FF}
+  .dev{background:#0A2140;border-radius:18px;padding:18px;margin-top:22px}
   .dev img{width:76px;height:76px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 10px}
-  .dev b{font-size:17px}.dev p{color:#B9A89C;font-size:13px;margin:5px 0 13px;line-height:1.45}
-  .dev a{display:inline-block;background:#28221F;color:#FCEBDD;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin:3px}
-  .dev a.hot{background:#FF8A2A;color:#1A0E02}
-  .donate{background:#322925;border-radius:18px;padding:18px;margin-top:22px}
-  .donate b{font-size:17px}.donate p{color:#B9A89C;font-size:13px;margin:6px 0 13px;line-height:1.5}
-  .donate button{background:#FF8A2A;color:#1A0E02;border:0;font-weight:800;font-size:16px;padding:13px 20px;border-radius:999px;cursor:pointer;width:100%}
-  .donate .methods{color:#FCEBDD;font-weight:700;font-size:13.5px;margin-top:11px}
-  .donate a.join{display:inline-block;background:#28221F;color:#FCEBDD;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin-top:4px}
-  .donateBtn{position:fixed;top:14px;right:14px;background:#FF8A2A;color:#1A0E02;font-weight:800;font-size:13.5px;text-decoration:none;padding:9px 16px;border-radius:999px;z-index:5}
-  footer{color:#B9A89C;font-size:12px;margin-top:24px}
+  .dev b{font-size:17px}.dev p{color:#8FB3C9;font-size:13px;margin:5px 0 13px;line-height:1.45}
+  .dev a{display:inline-block;background:#102E52;color:#EAF6FF;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin:3px}
+  .dev a.hot{background:#F5761A;color:#081633}
+  .donate{background:#0A2140;border-radius:18px;padding:18px;margin-top:22px}
+  .donate b{font-size:17px}.donate p{color:#8FB3C9;font-size:13px;margin:6px 0 13px;line-height:1.5}
+  .donate button{background:#F5761A;color:#081633;border:0;font-weight:800;font-size:16px;padding:13px 20px;border-radius:999px;cursor:pointer;width:100%}
+  .donate .methods{color:#EAF6FF;font-weight:700;font-size:13.5px;margin-top:11px}
+  .donate a.join{display:inline-block;background:#102E52;color:#EAF6FF;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin-top:4px}
+  .donateBtn{position:fixed;top:14px;right:14px;background:#F5761A;color:#081633;font-weight:800;font-size:13.5px;text-decoration:none;padding:9px 16px;border-radius:999px;z-index:5}
+  footer{color:#8FB3C9;font-size:12px;margin-top:24px}
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 </style>
 </head>
@@ -47,12 +47,12 @@
   <img class="logo" src="logo.png" alt="BlockOn logo">
   <h1>BlockOn</h1>
   <p class="tag">Break your addiction</p>
-  <a class="dl" href="https://github.com/miskatulmiskat/blockon/releases/download/v3.0-phase1/blockon.apk">⬇ Download APK</a>
-  <p class="ver">v3.0.0-phase1 · Android · Free forever</p>
+  <a class="dl" href="https://github.com/miskatulmiskat/blockon/releases/download/v3.0-phase2/blockon.apk">⬇ Download APK</a>
+  <p class="ver">v3.0.0-phase2 · Android · Free forever</p>
 
   <div class="feats">
     <div class="feat"><div class="ic">📚</div><div><b>Study tracker</b><span>Exam countdown, timer, study month</span></div></div>
-    <div class="feat"><div class="ic">⏱</div><div><b>Focus timer</b><span>Hour and minute wheels, up to 8 hours</span></div></div>
+    <div class="feat"><div class="ic">⏱</div><div><b>Focus timer</b><span>Drag the porthole ring, presets, exact minutes</span></div></div>
     <div class="feat"><div class="ic">🍅</div><div><b>Pomodoro</b><span>Focus, rest, cycles your way</span></div></div>
     <div class="feat"><div class="ic">🎒</div><div><b>Bag</b><span>Phone + tap + to add 4 apps</span></div></div>
     <div class="feat"><div class="ic">🌳</div><div><b>Growing tree</b><span>Grows while you focus</span></div></div>
