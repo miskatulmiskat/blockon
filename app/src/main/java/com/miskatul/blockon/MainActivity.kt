@@ -94,7 +94,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         val root = LinearLayout(this).apply {
-            rootView = this
+            this@MainActivity.rootView = this
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.BG)
         }
