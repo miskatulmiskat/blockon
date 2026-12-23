@@ -2,9 +2,9 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v2.2.0**
+Current version: **v3.0.0-phase1** (THE DEEP — Phase 1: design foundation + Home)
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.2.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v3.0-phase1/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
@@ -24,7 +24,7 @@ Five simple tabs: **Home · Study · Limit · Routine · Stats**
 - **Fixed look** — dark brown + orange, no color choices; original theme only, motivation line, reminders, settings PIN lock
 - **Guided tour** — first-time interactive highlight tour (tap here, Next) across every section; replay from Settings → App guide. All app text is in English
 - **About Developer** — in Settings (photo, website, socials, MCQix) and from the small ⓘ icon on every section header
-- **Donate** — small ❤️ Donate button in the corner of every page (also in Settings → About Developer): tap for why to donate and Send Money via bKash, Nagad or Rocket to 0188576615 (tap to copy)
+- **Donate** — small ❤️ Donate button in the corner of every page (also in Settings → About Developer): tap for why to donate and Send Money via bKash, Nagad or Rocket to 01788576615 (tap to copy)
 - **Updates** — join the WhatsApp Channel for BlockOn updates, new features and release news (About Developer, Donate sheet and the download page): https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X
 - **Notification inbox** — bell on every page with unread count, preview and full read with clickable links; announcements come from `site/notifications.json` (https://blockon.pages.dev/notifications.json) — edit that file in the repo to send a new update, no app release needed. Notifications are never blocked
 - **Website blocking** — listed sites blocked everywhere when the toggle is on — browsers, in-app links and popups (e.g. a Facebook link inside Messenger) — even without a session; best-effort detection
@@ -50,7 +50,7 @@ Accessibility is used only to see which app is open and the visible links/addres
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v2.2.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v3.0.0-phase1** (THE DEEP — Phase 1: design foundation + Home).
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

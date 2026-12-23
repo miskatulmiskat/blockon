@@ -20,6 +20,7 @@ data class Routine(
 )
 
 object Prefs {
+    const val DONATION_NUMBER = "01788576615"
     const val MAX_BAG = 4
     const val MAX_ROUTINES = 5
     const val MAX_CUSTOM_MIN = 480
@@ -458,6 +459,12 @@ object Prefs {
         return existing
     }
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setupDone", true).apply()
+    fun language(c: Context) = p(c).getString("language", "") ?: ""
+    fun setLanguage(c: Context, v: String) = p(c).edit().putString("language", v).apply()
+    fun focusChosen(c: Context) = p(c).getBoolean("focusChosen", false)
+    fun setFocusChosen(c: Context, v: Boolean) = p(c).edit().putBoolean("focusChosen", v).apply()
+    fun pomoConfigured(c: Context) = p(c).getBoolean("pomoConfigured", false)
+    fun setPomoConfigured(c: Context, v: Boolean) = p(c).edit().putBoolean("pomoConfigured", v).apply()
     fun tourDone(c: Context) = p(c).getBoolean("tourDone", false)
     fun setTourDone(c: Context) = p(c).edit().putBoolean("tourDone", true).apply()
 

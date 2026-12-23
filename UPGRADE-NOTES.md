@@ -1,3 +1,17 @@
+# BlockOn 3.0.0-phase1 — THE DEEP (Phase 1)
+
+Design foundation + Home only; all other tabs/features/blocking preserved.
+Deep palette tokens, bundled Sora + Hind Siliguri (OFL licenses in assets),
+custom vector dock/header icons, Sonar Dock, compact header, night-ocean
+Home (lighthouse + exam countdown, geometric diver/lamp), hour/minute
+wheels with no default, Timer/Pomodoro selector with no default until set,
+Bag Phone+4, Hold to Dive (TalkBack tap works), labeled streak, readiness
+light instead of Home permission grid, mandatory first-run English/বাংলা
+choice (Home/nav/header translated; other tabs still English — Phase 6),
+Donate number corrected to 01788576615 everywhere.
+versionCode 300. Not compiled locally (no Java/SDK); first compile = CI.
+Phone test pending: language gate, wheels, hold, dock/header icons, exam tap.
+
 ## v2.2.0 (versionCode 15) — Clean Settings, permission boxes
 
 - Settings section by section, clean: Permissions boxes, General
@@ -65,25 +79,25 @@
   free" with English why-donate text: completely free, no ads, no
   locked features, helps break phone addiction; donation keeps it
   free and supports new features.
-- Number 0188576615 is the focus: large tap-to-copy button plus
+- Number 01788576615 is the focus: large tap-to-copy button plus
   bKash / Nagad / Rocket buttons (copy + toast). Same card remains in
   Settings -> About Developer and the i-icon sheet.
 - Site: fixed ❤️ Donate button top-right corner jumping to the
   Donate card; same why-donate text. All v2.0.3 features preserved.
 - Phone test: Donate pill visible on every tab, sheet opens, tap
-  number/method copies 0188576615, Home still fits / Start reachable.
+  number/method copies 01788576615, Home still fits / Start reachable.
 
 ## v2.0.3 (versionCode 10) — Donate section
 - Clean Donate card in Settings -> About Developer and in the i-icon
   About sheet (same block, so it appears in both): "Support BlockOn",
-  English text, Send Money via bKash, Nagad or Rocket to 0188576615.
+  English text, Send Money via bKash, Nagad or Rocket to 01788576615.
 - Tap the number or a method button (bKash / Nagad / Rocket) to copy
   the number; a toast confirms which method to use. No popup, no ads,
   nothing else changed.
 - Same Donate card on the site download page (tap to copy).
 - All v2.0.2 features/theme preserved. Phone test: Settings -> About
   Developer Donate card, i-icon sheet, tap number/method copies
-  0188576615, paste check in bKash/Nagad/Rocket Send Money.
+  01788576615, paste check in bKash/Nagad/Rocket Send Money.
 
 ## v2.0.2 (versionCode 9) — Interactive guided tour + all-English text
 - First-time interactive highlight tour: 8 steps (Home timer drag bar, Bag,
