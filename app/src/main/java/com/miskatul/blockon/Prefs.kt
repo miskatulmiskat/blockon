@@ -458,6 +458,8 @@ object Prefs {
         return existing
     }
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setupDone", true).apply()
+    fun tourDone(c: Context) = p(c).getBoolean("tourDone", false)
+    fun setTourDone(c: Context) = p(c).edit().putBoolean("tourDone", true).apply()
 
     // ---------- 5-second pause ----------
     fun pauseOn(c: Context) = p(c).getBoolean("pauseOn", false)

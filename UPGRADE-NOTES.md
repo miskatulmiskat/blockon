@@ -1,5 +1,69 @@
 # BlockOn upgrade notes
 
+## v2.0.5 (versionCode 12) — WhatsApp Channel for updates
+- "Get updates" card: "Join our WhatsApp Channel for BlockOn updates,
+  new features and release news." with a Join WhatsApp Channel button
+  (https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X).
+- Shown in Settings -> About Developer (and the i-icon About sheet;
+  the old plain WhatsApp Channel button was removed to avoid a
+  duplicate) and under the Donate card in the Donate sheet.
+- Site: WhatsApp Channel link in the developer card, plus the same
+  join-for-updates line and button in the Donate card. All-English,
+  clean; all v2.0.4 features preserved.
+- Phone test: About + Donate sheet Join button opens the channel,
+  site links open the channel, About social rows still tidy.
+
+## v2.0.4 (versionCode 11) — Donate button on every page
+- Small orange "❤️ Donate" pill in the corner under the header of
+  every page (header() is shared by Home/Study/Limit/Routine/Stats/
+  Settings/Bag/etc.). Tap opens a bottom sheet "Help us keep BlockOn
+  free" with English why-donate text: completely free, no ads, no
+  locked features, helps break phone addiction; donation keeps it
+  free and supports new features.
+- Number 0188576615 is the focus: large tap-to-copy button plus
+  bKash / Nagad / Rocket buttons (copy + toast). Same card remains in
+  Settings -> About Developer and the i-icon sheet.
+- Site: fixed ❤️ Donate button top-right corner jumping to the
+  Donate card; same why-donate text. All v2.0.3 features preserved.
+- Phone test: Donate pill visible on every tab, sheet opens, tap
+  number/method copies 0188576615, Home still fits / Start reachable.
+
+## v2.0.3 (versionCode 10) — Donate section
+- Clean Donate card in Settings -> About Developer and in the i-icon
+  About sheet (same block, so it appears in both): "Support BlockOn",
+  English text, Send Money via bKash, Nagad or Rocket to 0188576615.
+- Tap the number or a method button (bKash / Nagad / Rocket) to copy
+  the number; a toast confirms which method to use. No popup, no ads,
+  nothing else changed.
+- Same Donate card on the site download page (tap to copy).
+- All v2.0.2 features/theme preserved. Phone test: Settings -> About
+  Developer Donate card, i-icon sheet, tap number/method copies
+  0188576615, paste check in bKash/Nagad/Rocket Send Money.
+
+## v2.0.2 (versionCode 9) — Interactive guided tour + all-English text
+- First-time interactive highlight tour: 8 steps (Home timer drag bar, Bag,
+  Study switch, Limit add button, Routine new button, Stats chart,
+  Settings gear, START FOCUS). Each step opens the real section, dims the
+  screen and rings the exact control with a pulsing orange outline and a
+  "Tap here" label; the control stays tappable underneath. Skip/Back/Next
+  in the guide bar. Shown after setup finishes and once for existing
+  users updating; replay anytime from Settings -> App guide.
+- All app text is now professional English: removed the last Bangla words
+  (permission row, motivation hint, etc.) and polished labels
+  (5-second pause, full-screen, capitalization).
+- Fixed a local compile error left from v2.0.1 (rootView assignment inside
+  apply block) so the repo source matches what was deployed.
+- About Developer + i icon and all v2.0.1 features/theme preserved.
+  Phone test: tour highlight lands on the right control on each step,
+  Next/Back/Skip, tapping the highlighted control still works, tour does
+  not repeat after Done/Skip, Settings -> App guide replays it.
+
+## v2.0.1 (versionCode 8) — About Developer
+- Full About Developer in Settings: developer photo (circular), Miskatul Islam Miskat, website/social buttons, quiet MCQix card (mcqix.pages.dev) — no popup/ads.
+- Small "i" icon on every section header; tap = About Developer bottom sheet.
+- Same developer + MCQix card on the site download page, clean.
+- All v2.0.0 features/theme preserved. Phone test: i icon on Home/Study/Limit/Routine/Stats, Settings About links, MCQix button.
+
 ## v2.0.0 (versionCode 7) — Study Cracker merged into BlockOn
 
 - Five tabs: Home · Study · Limit · Routine · Stats. Same original
@@ -144,7 +208,7 @@ Test on a real phone (not only an emulator), ideally a fresh install:
 ## v1.2.0 redesign (2026-12-23)
 - Compact Home: ring tap = wheel, Timer/🍅 Pomodoro toggle, Phone + 4 bag apps, START fixed above nav, no preset cards.
 - Wheel bottom-sheet pickers everywhere for time (focus, limit, routine clock, pomodoro); routine days Sa Su Mo Tu We Th Fr.
-- Permission one-line row (6/6 ✓ / red baki), expandable list; all popups bottom sheet.
+- Permission one-line row (6/6 ✓ / red "left"), expandable list; all popups bottom sheet.
 - Customization: accent color, theme, font, motivation line; last choices remembered; 3-step first-run setup.
 - 5-second pause for chosen apps; Reels/Shorts best-effort block; open-count daily limit; settings PIN lock.
 - Tree grows slowly in block timer (lock + Home), badge in Stats/Well done.
@@ -226,3 +290,18 @@ customization, PIN) are preserved. Notifications are never blocked.
 4. Pomodoro steppers + break; Limit vertical selector + Off; Routine overlap warning.
 5. Stats period switch, tap bars, history after a completed session.
 6. Settings groups, haptics off, notification toggles, reset (only if intended).
+
+
+## v2.0.6 — Notification bell inbox
+- Bell with unread count in every page header; inbox sheet with preview
+  (title + 2-line body + date), tap for full read, clickable links in
+  the text and an Open link button; Mark all as read.
+- Remote announcements: app fetches
+  https://blockon.pages.dev/notifications.json on open (cached
+  on-device, works offline after first fetch). To send an update, edit
+  site/notifications.json in the repo and deploy the site — add an item
+  with a new unique "id", "title", "body", optional "link" and "date".
+- INTERNET permission added (only for this fetch; nothing collected).
+- Version 2.0.6 / versionCode 13; workflow release v2.0.6; site updated.
+- Phone test: bell badge, preview, full read, link tap, mark read,
+  new item in notifications.json appears after reopening the app.

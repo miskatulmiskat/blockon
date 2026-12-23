@@ -2,9 +2,9 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v2.0.0**
+Current version: **v2.0.6**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.0.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.0.6/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
@@ -18,11 +18,15 @@ Five simple tabs: **Home · Study · Limit · Routine · Stats**
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
 - **Daily limits** — daily time and open-count limit for each app
-- **5 second pause** — chosen apps wait before opening
+- **5-second pause** — chosen apps wait before opening
 - **Reels / Shorts block** — best-effort short-video blocking, works even without a focus session
 - **Growing tree + badge** — tree grows during a session; badges for streak/sessions
 - **Fixed look** — dark brown + orange, no color choices; original theme only, font, font size, motivation line, settings PIN lock
-- **Notifications are never blocked**
+- **Guided tour** — first-time interactive highlight tour (tap here, Next) across every section; replay from Settings → App guide. All app text is in English
+- **About Developer** — in Settings (photo, website, socials, MCQix) and from the small ⓘ icon on every section header
+- **Donate** — small ❤️ Donate button in the corner of every page (also in Settings → About Developer): tap for why to donate and Send Money via bKash, Nagad or Rocket to 0188576615 (tap to copy)
+- **Updates** — join the WhatsApp Channel for BlockOn updates, new features and release news (About Developer, Donate sheet and the download page): https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X
+- **Notification inbox** — bell on every page with unread count, preview and full read with clickable links; announcements come from `site/notifications.json` (https://blockon.pages.dev/notifications.json) — edit that file in the repo to send a new update, no app release needed. Notifications are never blocked
 - **Website blocking** — listed sites blocked everywhere when the toggle is on — browsers, in-app links and popups (e.g. a Facebook link inside Messenger) — even without a session; best-effort detection
 - **Stats** — today/week/month charts, streak, achievements, most-blocked apps and real session history (analytics live in Stats, not Home)
 - **Lock screen** — full lock screen during a session, with no pause and no end button
@@ -46,7 +50,7 @@ Accessibility is used only to see which app is open and the visible links/addres
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v2.0.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v2.0.6**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

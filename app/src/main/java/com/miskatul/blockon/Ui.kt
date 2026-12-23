@@ -428,3 +428,72 @@ class VerticalTimeBar(c: Context) : View(c) {
         const val MAX_MIN = 480
     }
 }
+
+
+/**
+ * Guided-tour highlight: dims the screen, cuts a clear rounded window
+ * around the target control, and draws a pulsing orange ring with a
+ * "Tap here" label. The overlay never consumes touches, so the real
+ * control underneath stays fully tappable during the tour.
+ */
+class HighlightView(c: Context) : View(c) {
+    var target: View? = null
+        set(v) { field = v; visibility = if (v == null) GONE else VISIBLE; invalidate() }
+    var label: String = "Tap here"
+
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.argb(150, 0, 0, 0)
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = Ui.ORANGE
+    }
+    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Ui.ORANGE
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.DARK_TEXT; textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+
+    init { isClickable = false; isFocusable = false; visibility = GONE }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val v = target ?: return
+        if (!v.isShown || v.width == 0 || v.height == 0) return
+        val targetLoc = IntArray(2); v.getLocationInWindow(targetLoc)
+        val ownLoc = IntArray(2); getLocationInWindow(ownLoc)
+        val pad = Ui.dp(context, 6).toFloat()
+        val rect = RectF(
+            targetLoc[0] - ownLoc[0] - pad, targetLoc[1] - ownLoc[1] - pad,
+            targetLoc[0] - ownLoc[0] + v.width + pad,
+            targetLoc[1] - ownLoc[1] + v.height + pad
+        )
+        val radius = Ui.dp(context, 20).toFloat()
+        val path = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.EVEN_ODD
+            addRect(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
+            addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+        }
+        canvas.drawPath(path, dimPaint)
+        // Pulsing ring so the eye lands on the control.
+        val phase = (System.currentTimeMillis() % 1200L) / 1200f
+        val pulse = 0.55f + 0.45f * kotlin.math.sin(phase * 2 * Math.PI).toFloat()
+        ringPaint.alpha = (140 + 115 * pulse).toInt().coerceIn(0, 255)
+        ringPaint.strokeWidth = Ui.dp(context, 3).toFloat() + pulse * Ui.dp(context, 2)
+        canvas.drawRoundRect(rect, radius, radius, ringPaint)
+        // "Tap here" pill above the target, or below if there is no room.
+        labelPaint.textSize = Ui.dp(context, 13).toFloat()
+        val textW = labelPaint.measureText(label)
+        val pillW = textW + Ui.dp(context, 28)
+        val pillH = Ui.dp(context, 30).toFloat()
+        val cx = rect.centerX().coerceIn(pillW / 2 + Ui.dp(context, 8), width - pillW / 2 - Ui.dp(context, 8))
+        val pillTop = if (rect.top - pillH - Ui.dp(context, 12) > 0)
+            rect.top - pillH - Ui.dp(context, 12) else rect.bottom + Ui.dp(context, 12)
+        val pill = RectF(cx - pillW / 2, pillTop, cx + pillW / 2, pillTop + pillH)
+        canvas.drawRoundRect(pill, pillH / 2, pillH / 2, pillPaint)
+        canvas.drawText(label, cx, pill.centerY() + Ui.dp(context, 5), labelPaint)
+        // Keep tracking the target (scrolling, layout changes) and pulsing.
+        postInvalidateDelayed(50)
+    }
+}
