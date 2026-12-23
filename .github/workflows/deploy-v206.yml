@@ -1,5 +1,8 @@
 name: Deploy v2.0.6
-on: workflow_dispatch
+on:
+  push:
+    branches: [temp-v206]
+    paths: [".github/workflows/deploy-v206.yml"]
 permissions:
   contents: write
 jobs:
