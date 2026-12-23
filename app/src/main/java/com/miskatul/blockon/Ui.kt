@@ -47,12 +47,8 @@ object Ui {
         PEACH = Color.parseColor("#FFB36F"); BORDER = Color.parseColor("#453932")
     }
 
-    fun font(c: Context): Typeface = when (Prefs.fontName(c)) {
-        "Serif" -> Typeface.SERIF
-        "Mono" -> Typeface.MONOSPACE
-        "Condensed" -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-        else -> Typeface.SANS_SERIF
-    }
+    // Fixed look: one font, one size. No theme/font settings.
+    fun font(c: Context): Typeface = Typeface.SANS_SERIF
     val DARK_TEXT = Color.parseColor("#1A0E02")
     val RED = Color.parseColor("#E65F5F")
 
@@ -86,7 +82,7 @@ object Ui {
     fun text(c: Context, s: String, size: Float, color: Int = CREAM, bold: Boolean = false): TextView =
         TextView(c).apply {
             text = s
-            textSize = size * Prefs.fontScale(c)
+            textSize = size * 1f
             setTextColor(color)
             typeface = if (bold) Typeface.create(font(c), Typeface.BOLD) else font(c)
         }
@@ -106,7 +102,7 @@ object Ui {
     fun pillButton(c: Context, label: String, filled: Boolean, onClick: () -> Unit): TextView =
         TextView(c).apply {
             text = label
-            textSize = 15f * Prefs.fontScale(c)
+            textSize = 15f * 1f
             gravity = Gravity.CENTER
             typeface = Typeface.create(font(c), Typeface.BOLD)
             setTextColor(if (filled) DARK_TEXT else CREAM)
@@ -125,7 +121,7 @@ object Ui {
     fun bigButton(c: Context, label: String, onClick: () -> Unit): TextView =
         TextView(c).apply {
             text = label
-            textSize = 17f * Prefs.fontScale(c)
+            textSize = 17f * 1f
             gravity = Gravity.CENTER
             letterSpacing = 0.08f
             typeface = Typeface.create(font(c), Typeface.BOLD)

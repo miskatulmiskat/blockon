@@ -1,3 +1,19 @@
+## v2.2.0 (versionCode 15) — Clean Settings, permission boxes
+
+- Settings section by section, clean: Permissions boxes, General
+  (App guide, Haptic feedback, Motivation line), Focus, Blocked
+  websites, Settings lock, Reminders, Privacy & data, and About
+  Developer last (bigger photo, website button first).
+- Removed from Settings: Font, Font size, Features list, App
+  management shortcuts and extra explanatory lines. Fixed look:
+  old saved font/size choices are ignored.
+- Home always shows the full permission preview: 6 boxes in
+  2 columns, orange tick when on, red circle when off, tap a box
+  to open that permission. Same boxes in Setup and Settings.
+- Guided tour: Back | Skip (middle) | Next on every step.
+- Version 2.2.0 / versionCode 15; workflow release v2.2.0; site +
+  notifications.json updated (new update-2-2-0 entry on top).
+
 # BlockOn upgrade notes
 
 ## v2.1.0 (versionCode 14) — Next-level UI, new Study section

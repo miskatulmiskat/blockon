@@ -2,9 +2,9 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v2.1.0**
+Current version: **v2.2.0**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.1.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.2.0/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
@@ -13,7 +13,7 @@ Five simple tabs: **Home · Study · Limit · Routine · Stats**
 
 - **Study** — its own section, no subject select: exam countdown on top (tap to set the date), separate Study switch (blocking alone does not count as study), stopwatch, manual time, this month's dates at the bottom with studied days in dark blue, and a landscape full-screen flip clock (date + weekday on the cards, seconds bottom-right, play/pause) with countdown and Pomodoro
 - **Timer** — vertical drag bar on Home, up to 8 hours; last choice remembered
-- **Design** — dark brown + orange, fewer cards, bottom sheets everywhere, grouped settings with an icon feature list
+- **Design** — dark brown + orange, fewer cards, bottom sheets everywhere, clean section-by-section settings
 - **Bag** — Phone (☎) always stays open, tap + on an empty slot to add an app, plus up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
@@ -21,7 +21,7 @@ Five simple tabs: **Home · Study · Limit · Routine · Stats**
 - **5-second pause** — chosen apps wait before opening
 - **Reels / Shorts block** — best-effort short-video blocking, works even without a focus session
 - **Growing tree + badge** — tree grows during a session; badges for streak/sessions
-- **Fixed look** — dark brown + orange, no color choices; original theme only, font, font size, motivation line, settings PIN lock
+- **Fixed look** — dark brown + orange, no color choices; original theme only, motivation line, reminders, settings PIN lock
 - **Guided tour** — first-time interactive highlight tour (tap here, Next) across every section; replay from Settings → App guide. All app text is in English
 - **About Developer** — in Settings (photo, website, socials, MCQix) and from the small ⓘ icon on every section header
 - **Donate** — small ❤️ Donate button in the corner of every page (also in Settings → About Developer): tap for why to donate and Send Money via bKash, Nagad or Rocket to 0188576615 (tap to copy)
@@ -50,7 +50,7 @@ Accessibility is used only to see which app is open and the visible links/addres
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v2.1.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v2.2.0**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

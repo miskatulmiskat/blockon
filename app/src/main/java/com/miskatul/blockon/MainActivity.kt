@@ -73,7 +73,6 @@ class MainActivity : Activity() {
     private var homeTree: TreeView? = null
     private var gateShownThisLaunch = false
     private var wellDoneShowing = false
-    private var permExpanded = false
     private var settingsUnlocked = false
     private var statsPeriod = 1 // 0 Today, 1 This Week, 2 This Month
     private var studyTimerBig: TextView? = null
@@ -506,6 +505,67 @@ class MainActivity : Activity() {
         return container
     }
 
+
+    /** Full permission preview: 6 boxes, tick when on. Tap a box to fix it. */
+    private fun permissionBoxesView(): LinearLayout {
+        val items = Perms.items(this)
+        val onCount = items.count { it.on }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = Ui.dp(this@MainActivity, 10) }
+        }
+        head.addView(Ui.text(this, "Permissions", 16f, Ui.CREAM, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(Ui.text(
+            this, "$onCount/${items.size} ✓", 15f,
+            if (onCount == items.size) Ui.ORANGE else Ui.RED, bold = true
+        ))
+        wrap.addView(head)
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = Ui.dp(this@MainActivity, 8) }
+            }
+            for (j in 0..1) {
+                if (i + j >= items.size) break
+                val item = items[i + j]
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.rounded(Ui.TILE, 16, this@MainActivity)
+                    val pad = Ui.dp(this@MainActivity, 12)
+                    setPadding(pad, pad, pad, pad)
+                    minimumHeight = Ui.dp(this@MainActivity, 62)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { if (j == 0) rightMargin = Ui.dp(this@MainActivity, 8) }
+                    isClickable = true
+                    contentDescription = item.title + if (item.on) ", on" else ", off. Tap to turn on."
+                    Ui.pressFeedback(this)
+                    setOnClickListener { openPerm(item) }
+                }
+                box.addView(Ui.text(
+                    this, if (item.on) "✓" else "○", 20f,
+                    if (item.on) Ui.ORANGE else Ui.RED, bold = true
+                ))
+                box.addView(Ui.text(this, item.title, 13f, Ui.CREAM, bold = true).apply {
+                    maxLines = 2
+                })
+                row.addView(box)
+            }
+            wrap.addView(row)
+            i += 2
+        }
+        return wrap
+    }
+
     private fun showPermissionGate() {
         if (Perms.allOn(this)) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -546,34 +606,6 @@ class MainActivity : Activity() {
 
     private fun sessionRunning(): Boolean =
         Prefs.activeUntil(this) > System.currentTimeMillis()
-
-    /** One-line permission row: "Permissions 6/6 ✓" or red "1 left". */
-    private fun permissionRow(): LinearLayout {
-        val items = Perms.items(this)
-        val onCount = items.count { it.on }
-        val missing = items.size - onCount
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.rounded(Ui.TILE, 999, this@MainActivity)
-            setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 13),
-                Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 13))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = Ui.dp(this@MainActivity, 14) }
-            isClickable = true
-            setOnClickListener { showPermissionGate() }
-        }
-        row.addView(Ui.text(this, "Permissions", 15f, Ui.CREAM, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        row.addView(Ui.text(
-            this,
-            if (missing == 0) "$onCount/${items.size} ✓" else "$missing left",
-            15f, if (missing == 0) Ui.ORANGE else Ui.RED, bold = true
-        ))
-        return row
-    }
 
     // ---------------- Shell ----------------
     private fun showTab(t: Int, rebuildNav: Boolean = true) {
@@ -756,7 +788,7 @@ class MainActivity : Activity() {
         val step1 = Ui.card(this)
         step1.addView(Ui.text(this, "1 · Permissions", 17f, Ui.CREAM, bold = true))
         step1.addView(Ui.spacer(this, 10))
-        step1.addView(permissionRow())
+        step1.addView(permissionBoxesView())
         page.addView(step1)
 
         val step2 = Ui.card(this)
@@ -874,11 +906,8 @@ class MainActivity : Activity() {
         card.addView(Ui.spacer(this, 6))
         card.addView(Ui.text(this, step.body, 14f, Ui.CREAM))
         card.addView(Ui.spacer(this, 14))
+        // Back | Skip (middle) | Next on every step.
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Ui.pillButton(this, "Skip", filled = false) { endTour() }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
-        })
         if (tourStep > 0) {
             row.addView(Ui.pillButton(this, "Back", filled = false) {
                 tourStep--; renderGuide()
@@ -886,7 +915,16 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
             })
+        } else {
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+            })
         }
+        row.addView(Ui.pillButton(this, "Skip", filled = false) { endTour() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+        })
         val last = tourStep == tourSteps.lastIndex
         row.addView(Ui.pillButton(this, if (last) "Done" else "Next", filled = true) {
             if (last) endTour() else { tourStep++; renderGuide() }
@@ -912,7 +950,7 @@ class MainActivity : Activity() {
     private fun buildHome(page: LinearLayout) {
         header(page, "BlockOn", "🔥 ${Prefs.streak(this)}")
         // Original brown + orange theme only; no dark/light toggle.
-        if (!Perms.allOn(this)) page.addView(permissionRow())
+        page.addView(permissionBoxesView())
 
         val active = sessionRunning()
         wasActive = active
@@ -2354,7 +2392,7 @@ class MainActivity : Activity() {
             contentDescription = "Miskatul Islam Miskat"
             setImageResource(R.drawable.developer_photo)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            val size = Ui.dp(this@MainActivity, 92)
+            val size = Ui.dp(this@MainActivity, 108)
             layoutParams = LinearLayout.LayoutParams(size, size)
                 .apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = Ui.dp(this@MainActivity, 12) }
         })
@@ -2372,17 +2410,22 @@ class MainActivity : Activity() {
             14f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
         box.addView(Ui.spacer(this, 16))
+        box.addView(Ui.pillButton(this, "🌐 miskatulmiskat.pages.dev", filled = true) {
+            openLink("https://miskatulmiskat.pages.dev/")
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = Ui.dp(this@MainActivity, 8) }
+            contentDescription = "Open Miskatul Miskat website"
+        })
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(linkButton("🌐 Website", "https://miskatulmiskat.pages.dev/", filled = true))
         row1.addView(linkButton("Facebook", "https://www.facebook.com/miskatulmiskatt"))
+        row1.addView(linkButton("Instagram", "https://www.instagram.com/miskat_insta"))
         box.addView(row1)
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(linkButton("Instagram", "https://www.instagram.com/miskat_insta"))
         row2.addView(linkButton("TikTok", "https://www.tiktok.com/@miskatul_miskat"))
+        row2.addView(linkButton("Email", "mailto:mail.miskatt@gmail.com"))
         box.addView(row2)
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row3.addView(linkButton("Email", "mailto:mail.miskatt@gmail.com"))
-        box.addView(row3)
 
         // Small, quiet MCQix promotion — only here, never a popup.
         val mcqix = LinearLayout(this).apply {
@@ -2559,60 +2602,18 @@ class MainActivity : Activity() {
         return row
     }
 
-    private fun choiceSheet(title: String, options: List<String>, current: String, onPick: (String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        lateinit var dialog: Dialog
-        for (option in options) {
-            box.addView(Ui.pillButton(this, (if (option == current) "✓ " else "") + option,
-                filled = option == current) {
-                onPick(option)
-                dialog.dismiss()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = Ui.dp(this@MainActivity, 10) }
-            })
-        }
-        dialog = bottomSheet(title, box, primaryLabel = null, secondaryLabel = "Cancel")
-    }
-
     private fun buildSettings(page: LinearLayout) {
-        header(page, "Settings", "v2.1.0", back = true)
+        header(page, "Settings", "v2.2.0", back = true)
 
-        // One-line permission row; tap expands the list.
-        page.addView(permissionRow())
-        page.addView(Ui.text(
-            this,
-            if (permExpanded) "Hide permission list" else "Show permission list",
-            13f, Ui.MUTED, bold = true
-        ).apply {
-            gravity = Gravity.CENTER
-            isClickable = true
-            setOnClickListener { permExpanded = !permExpanded; showTab(4) }
-        })
-        page.addView(Ui.spacer(this, 14))
-        if (permExpanded) page.addView(permissionListView())
+        // Full permission preview boxes with ticks.
+        val permCard = Ui.card(this)
+        permCard.addView(permissionBoxesView())
+        page.addView(permCard)
 
         // General (original brown + orange theme only)
         val look = Ui.card(this)
         look.addView(Ui.text(this, "General", 17f, Ui.CREAM, bold = true))
         look.addView(settingRow("App guide", "Replay") { startTour() })
-        look.addView(settingRow("Font", Prefs.fontName(this)) {
-            choiceSheet("Font", listOf("Default", "Serif", "Mono", "Condensed"), Prefs.fontName(this)) { v ->
-                Prefs.setFontName(this, v)
-                showTab(4)
-            }
-        })
-        look.addView(settingRow(
-            "Font size",
-            when (Prefs.fontScale(this)) { 0.85f -> "Small"; 1.15f -> "Large"; else -> "Normal" }
-        ) {
-            choiceSheet("Font size", listOf("Small", "Normal", "Large"),
-                when (Prefs.fontScale(this)) { 0.85f -> "Small"; 1.15f -> "Large"; else -> "Normal" }) { v ->
-                Prefs.setFontScale(this, when (v) { "Small" -> 0.85f; "Large" -> 1.15f; else -> 1f })
-                showTab(4)
-            }
-        })
         look.addView(settingRow("Haptic feedback", "", toggle = Switch(this).apply {
             isChecked = Prefs.hapticsOn(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setHapticsOn(this@MainActivity, v) }
@@ -2652,11 +2653,6 @@ class MainActivity : Activity() {
             isChecked = Prefs.reelsBlockOn(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setReelsBlockOn(this@MainActivity, v) }
         }))
-        extras.addView(Ui.text(
-            this,
-            "Reels/Shorts block works even without a focus session. Best-effort. Notifications are never blocked.",
-            12f, Ui.MUTED
-        ))
         page.addView(extras)
 
         // Blocked websites (same card as in the Limit tab)
@@ -2702,23 +2698,9 @@ class MainActivity : Activity() {
         }
         page.addView(lockCard)
 
-        // App management
-        val appMgmt = Ui.card(this)
-        appMgmt.addView(Ui.text(this, "App management", 17f, Ui.CREAM, bold = true))
-        appMgmt.addView(settingRow("Allowed apps (Bag)", "${Prefs.bag(this).size}/${Prefs.MAX_BAG}") {
-            if (!sessionRunning()) { returnTab = 4; showTab(5) }
-            else Toast.makeText(this, "Bag cannot be edited during a session", Toast.LENGTH_SHORT).show()
-        })
-        appMgmt.addView(settingRow("Daily limits", "${Prefs.limits(this).size} apps") { showTab(1) })
-        appMgmt.addView(settingRow("Routines", "${Prefs.routines(this).size} routines") { showTab(2) })
-        appMgmt.addView(settingRow(
-            "Study", "${Ui.fmtMinutes(studyTodayMinutes())} today"
-        ) { showTab(9) })
-        page.addView(appMgmt)
-
         // Notifications (real toggles; notifications are never blocked)
         val notif = Ui.card(this)
-        notif.addView(Ui.text(this, "Notifications", 17f, Ui.CREAM, bold = true))
+        notif.addView(Ui.text(this, "Reminders", 17f, Ui.CREAM, bold = true))
         notif.addView(settingRow("Routine alerts", "", toggle = Switch(this).apply {
             isChecked = Prefs.notifyRoutine(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setNotifyRoutine(this@MainActivity, v) }
@@ -2727,10 +2709,6 @@ class MainActivity : Activity() {
             isChecked = Prefs.notifyDone(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setNotifyDone(this@MainActivity, v) }
         }))
-        notif.addView(Ui.text(
-            this, "BlockOn never blocks your notifications or notification shade.",
-            12f, Ui.MUTED
-        ))
         page.addView(notif)
 
         // Privacy & data
@@ -2767,45 +2745,6 @@ class MainActivity : Activity() {
         })
         page.addView(privacy)
 
-        // Feature list: small icon + name + one short line each.
-        val features = Ui.card(this)
-        features.addView(Ui.text(this, "Features", 17f, Ui.CREAM, bold = true))
-        features.addView(Ui.spacer(this, 6))
-        val featureList = listOf(
-            Triple("⏱", "Focus timer", "Drag bar + presets, up to 8 hours"),
-            Triple("🍅", "Pomodoro", "Focus, rest and cycles your way"),
-            Triple("🎒", "Bag", "Phone + 4 apps stay open"),
-            Triple("🌳", "Growing tree", "Grows while you focus"),
-            Triple("⏸", "5-second pause", "Wait before chosen apps open"),
-            Triple("📵", "Reels / Shorts block", "Works even without a session"),
-            Triple("🌐", "Website block", "Browsers + links inside apps"),
-            Triple("🔁", "Routines", "Auto-block at set times"),
-            Triple("◔", "Daily limits", "Time and open-count limits"),
-            Triple("📊", "Stats & badges", "Streak, charts and history"),
-            Triple("◷", "Study", "Exam countdown, timer, landscape flip clock"),
-            Triple("🔔", "Notifications open", "Never blocked")
-        )
-        for ((icon, title, sub) in featureList) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, Ui.dp(this@MainActivity, 7), 0, Ui.dp(this@MainActivity, 7))
-            }
-            row.addView(Ui.text(this, icon, 18f, Ui.ORANGE, bold = true).apply {
-                gravity = Gravity.CENTER
-                background = Ui.rounded(Ui.TILE, 14, this@MainActivity)
-                val size = Ui.dp(this@MainActivity, 44)
-                layoutParams = LinearLayout.LayoutParams(size, size)
-                    .apply { rightMargin = Ui.dp(this@MainActivity, 14) }
-            })
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(Ui.text(this, title, 15f, Ui.CREAM, bold = true))
-            col.addView(Ui.text(this, sub, 13f, Ui.MUTED))
-            row.addView(col)
-            features.addView(row)
-        }
-        page.addView(features)
-
         val about = Ui.card(this)
         about.addView(Ui.text(this, "About Developer", 17f, Ui.CREAM, bold = true))
         about.addView(Ui.spacer(this, 14))
@@ -2813,7 +2752,7 @@ class MainActivity : Activity() {
         about.addView(Ui.spacer(this, 14))
         about.addView(Ui.text(
             this,
-            "BlockOn v2.1.0 · Control your time. Protect your focus. Build your discipline.\nFree, offline, no account. All data stays on this device. Notifications are never blocked.",
+            "BlockOn v2.2.0",
             13f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
         page.addView(about)
