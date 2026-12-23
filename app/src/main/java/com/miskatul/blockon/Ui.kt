@@ -145,6 +145,15 @@ object Ui {
             }
         }
 
+    /** Gentle entrance for empty-state / highlight cards. */
+    fun entrance(v: View, delayMs: Long = 0) {
+        v.alpha = 0f
+        v.translationY = dp(v.context, 16).toFloat()
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs)
+            .setDuration(320)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
     fun spacer(c: Context, h: Int): View = View(c).apply {
         layoutParams = LinearLayout.LayoutParams(1, dp(c, h))
     }
@@ -313,7 +322,7 @@ class BarChartView(c: Context) : View(c) {
         }
         val slot = width.toFloat() / values.size
         val barW = (slot * 0.52f).coerceAtMost(Ui.dp(context, 38).toFloat())
-        labelPaint.textSize = Ui.dp(context, 12).toFloat()
+        labelPaint.textSize = Ui.dp(context, 13).toFloat()
         labelPaint.typeface = Ui.font(context)
         values.forEachIndexed { i, value ->
             val cx = slot * i + slot / 2
@@ -398,7 +407,7 @@ class VerticalTimeBar(c: Context) : View(c) {
         val top = pad
         val bottom = height - pad
         val cx = width * 0.72f
-        val trackW = Ui.dp(context, 14).toFloat()
+        val trackW = Ui.dp(context, 16).toFloat()
         // track
         trackPaint.color = Ui.TILE
         canvas.drawRoundRect(RectF(cx - trackW / 2, top, cx + trackW / 2, bottom),
@@ -407,9 +416,9 @@ class VerticalTimeBar(c: Context) : View(c) {
         tickPaint.color = Ui.BORDER
         tickPaint.strokeWidth = Ui.dp(context, 2).toFloat()
         labelPaint.color = Ui.MUTED
-        labelPaint.textSize = Ui.dp(context, 11).toFloat()
+        labelPaint.textSize = Ui.dp(context, 13).toFloat()
         labelPaint.typeface = Ui.font(context)
-        for (m in intArrayOf(15, 30, 45, 60, 90, 120, 240, 480)) {
+        for (m in intArrayOf(15, 30, 45, 60, 120, 240, 480)) {
             val y = bottom - fracFor(m) * (bottom - top)
             canvas.drawLine(cx - trackW / 2 - Ui.dp(context, 7), y, cx - trackW / 2 - Ui.dp(context, 2), y, tickPaint)
             val label = if (m < 60) "${m}m" else "${m / 60}h"
@@ -419,8 +428,8 @@ class VerticalTimeBar(c: Context) : View(c) {
         val thumbY = bottom - fracFor(minutes) * (bottom - top)
         canvas.drawRoundRect(RectF(cx - trackW / 2, thumbY, cx + trackW / 2, bottom),
             trackW / 2, trackW / 2, fillPaint)
-        canvas.drawCircle(cx, thumbY, Ui.dp(context, 15).toFloat(), thumbPaint)
-        canvas.drawCircle(cx, thumbY, Ui.dp(context, 6).toFloat(), thumbCore)
+        canvas.drawCircle(cx, thumbY, Ui.dp(context, 18).toFloat(), thumbPaint)
+        canvas.drawCircle(cx, thumbY, Ui.dp(context, 7).toFloat(), thumbCore)
     }
 
     companion object {

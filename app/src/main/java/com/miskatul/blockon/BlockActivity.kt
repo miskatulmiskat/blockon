@@ -159,7 +159,7 @@ class BlockActivity : Activity() {
                 reason == "website" && !blocking -> "WEBSITE BLOCKED"
                 reason == "reels" && !blocking -> "REELS / SHORTS BLOCKED"
                 limitActive -> "DAILY LIMIT REACHED"
-                else -> "STAY FOCUSED"
+                else -> "FOCUS TIME"
             },
             13f, Ui.MUTED, bold = true
         ).apply { gravity = Gravity.CENTER; letterSpacing = 0.18f })
@@ -250,6 +250,7 @@ class BlockActivity : Activity() {
             addView(page)
         }
         setContentView(scroll)
+        Ui.entrance(page)
 
         if (blocking) updateCountdown(Prefs.remainingMs(this), sessionFraction())
         else if (limitActive) updateCountdown(msToMidnight(), midnightFraction())
@@ -306,14 +307,25 @@ class BlockActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         }
-        tile.addView(ImageView(this).apply {
-            val size = Ui.dp(this@BlockActivity, 38)
-            layoutParams = FrameLayout.LayoutParams(size, size, Gravity.CENTER)
-            Apps.icon(this@BlockActivity, pkg)?.let { setImageDrawable(it) }
-        })
+        val isPhone = pkg == Apps.defaultPhonePackage(this)
+        if (isPhone) {
+            tile.addView(Ui.text(this, "☎", 30f, Ui.ORANGE, bold = true).apply {
+                gravity = Gravity.CENTER
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+                )
+            })
+        } else {
+            tile.addView(ImageView(this).apply {
+                val size = Ui.dp(this@BlockActivity, 38)
+                layoutParams = FrameLayout.LayoutParams(size, size, Gravity.CENTER)
+                Apps.icon(this@BlockActivity, pkg)?.let { setImageDrawable(it) }
+            })
+        }
         cell.addView(tile)
         cell.addView(Ui.spacer(this, 6))
-        cell.addView(Ui.text(this, Apps.label(this, pkg), 12f, Ui.MUTED).apply {
+        cell.addView(Ui.text(this, if (isPhone) "Phone" else Apps.label(this, pkg), 12f, Ui.MUTED).apply {
             gravity = Gravity.CENTER
             maxLines = 1
         })

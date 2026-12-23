@@ -1,5 +1,34 @@
 # BlockOn upgrade notes
 
+## v2.1.0 (versionCode 14) — Next-level UI, new Study section
+- Header: light, title always one line (BlockOn/Settings/Routines/
+  Daily limit never wrap), big 48dp bell / i / settings icons;
+  status pill + ❤️ Donate share a quiet second row on every page.
+- Bag: Phone shown with a ☎ glyph and labelled Phone (never
+  Contacts); empty slots are a big orange + Add that opens Bag edit.
+- Home timer scale fixed: 15m/30m/45m/1h/2h/4h/8h (duplicate 1h
+  from the 90m tick removed); bigger drag thumb, labels, preset chips.
+- Study is its own section with NO subject select: exam countdown
+  card on top (tap to set/change the exam date, days left big),
+  study timer in the middle, this month's small date cells at the
+  bottom — studied days filled dark blue (darker = more study),
+  today in orange. Old per-subject totals still sum into the totals.
+- Full-screen Study: landscape, Study Cracker style — two charcoal
+  flip cards on black, date (yyyy/MM/dd) top of the left card,
+  weekday top of the right card, thin seam through the middle of
+  the condensed white digits with flip animation, small seconds
+  bottom-right of the minute card, big Play/Pause + Reset below.
+  Stopwatch / Countdown / Pomodoro kept; orientation restores after.
+- Empty states (Limit/Routine), Stats card and block screen get a
+  gentle entrance animation; block screen says FOCUS TIME; Stats
+  shows a friendly empty hint. All text English.
+- Version 2.1.0 / versionCode 14; workflow release v2.1.0; site +
+  notifications.json updated.
+- Phone test: header one line on all tabs, Donate tap, Bag + add,
+  exam date pick + days left, month blue days after studying,
+  landscape flip clock (date/day/seam/seconds/play-pause/exit
+  returns to portrait).
+
 ## v2.0.5 (versionCode 12) — WhatsApp Channel for updates
 - "Get updates" card: "Join our WhatsApp Channel for BlockOn updates,
   new features and release news." with a Join WhatsApp Channel button

@@ -2,19 +2,19 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v2.0.6**
+Current version: **v2.1.0**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.0.6/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v2.1.0/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
 
 Five simple tabs: **Home · Study · Limit · Routine · Stats**
 
-- **Study** — Study Cracker merged in: separate Study switch (blocking alone does not count as study), subjects, stopwatch, manual time, full-screen hour/minute flip boxes with countdown and Pomodoro
+- **Study** — its own section, no subject select: exam countdown on top (tap to set the date), separate Study switch (blocking alone does not count as study), stopwatch, manual time, this month's dates at the bottom with studied days in dark blue, and a landscape full-screen flip clock (date + weekday on the cards, seconds bottom-right, play/pause) with countdown and Pomodoro
 - **Timer** — vertical drag bar on Home, up to 8 hours; last choice remembered
 - **Design** — dark brown + orange, fewer cards, bottom sheets everywhere, grouped settings with an icon feature list
-- **Bag** — Phone always stays open, plus up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
+- **Bag** — Phone (☎) always stays open, tap + on an empty slot to add an app, plus up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
 - **Daily limits** — daily time and open-count limit for each app
@@ -50,7 +50,7 @@ Accessibility is used only to see which app is open and the visible links/addres
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v2.0.6**.
+GitHub Actions builds `blockon.apk` and publishes release **v2.1.0**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 
