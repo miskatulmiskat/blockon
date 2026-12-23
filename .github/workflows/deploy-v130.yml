@@ -13,23 +13,13 @@ jobs:
       - name: Extract zip over main
         run: |
           set -eux
-          unzip -l blockon-v1.3.0.zip
           mkdir -p /tmp/extract
           unzip -q blockon-v1.3.0.zip -d /tmp/extract
-          find /tmp/extract -maxdepth 3 -print | sort
-          SRC=/tmp/extract
-          while [ "$(find "$SRC" -mindepth 1 -maxdepth 1 ! -name '__MACOSX' | wc -l)" = "1" ] && [ -d "$(find "$SRC" -mindepth 1 -maxdepth 1 ! -name '__MACOSX')" ]; do
-            SRC="$(find "$SRC" -mindepth 1 -maxdepth 1 ! -name '__MACOSX')"
-          done
-          echo "SRC=$SRC"
+          SRC=/tmp/extract/blockon
           ls -la "$SRC"
-          test -d "$SRC/app" || test -f "$SRC/settings.gradle" || test -f "$SRC/settings.gradle.kts"
-          rsync -a --delete --exclude='.git/' --exclude='__MACOSX/' "$SRC"/ ./
-          rm -f blockon-v1.3.0.zip .github/workflows/deploy-v130.yml
-          rm -rf __MACOSX
-          test -f .github/workflows/build-apk.yml
-          perl -pi -e 's/v\d+\.\d+\.\d+/v1.3.0/g' .github/workflows/build-apk.yml
-          grep -n 'v1.3.0' .github/workflows/build-apk.yml
+          test -d "$SRC/app"
+          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/' "$SRC"/ ./
+          rm -f blockon-v1.3.0.zip
           ls -la
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
