@@ -20,7 +20,7 @@ data class Routine(
 )
 
 object Prefs {
-    const val MAX_BAG = 5
+    const val MAX_BAG = 4
     const val MAX_ROUTINES = 5
     const val MAX_CUSTOM_MIN = 480
 
@@ -32,7 +32,7 @@ object Prefs {
 
     private fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
 
-    // ---------- Bag: Phone + Messages always, plus up to 5 chosen ----------
+    // ---------- Bag: Phone + Messages always, plus up to 4 chosen ----------
     fun bag(c: Context): MutableSet<String> =
         (p(c).getStringSet("bag", emptySet()) ?: emptySet()).toMutableSet()
 
@@ -422,6 +422,113 @@ object Prefs {
 
     fun savePermState(c: Context, name: String, on: Boolean) =
         p(c).edit().putBoolean("perm_" + name, on).apply()
+
+
+    // ---------- v1.2 customization / remembered choices ----------
+    fun lastMinutes(c: Context) = p(c).getInt("lastMinutes", 45)
+    fun setLastMinutes(c: Context, v: Int) = p(c).edit().putInt("lastMinutes", v.coerceIn(1, MAX_CUSTOM_MIN)).apply()
+    fun pomoMode(c: Context) = p(c).getBoolean("pomoMode", false)
+    fun setPomoMode(c: Context, v: Boolean) = p(c).edit().putBoolean("pomoMode", v).apply()
+    fun pomoFocus(c: Context) = p(c).getInt("pomoFocus", 25)
+    fun pomoRest(c: Context) = p(c).getInt("pomoRest", 5)
+    fun pomoCycles(c: Context) = p(c).getInt("pomoCycles", 4)
+    fun setPomo(c: Context, focus: Int, rest: Int, cycles: Int) = p(c).edit()
+        .putInt("pomoFocus", focus.coerceIn(1, 240)).putInt("pomoRest", rest.coerceIn(1, 60))
+        .putInt("pomoCycles", cycles.coerceIn(2, 8)).apply()
+    fun accent(c: Context) = p(c).getString("accent", "#FF8A2A") ?: "#FF8A2A"
+    fun setAccent(c: Context, v: String) = p(c).edit().putString("accent", v).apply()
+    fun themeName(c: Context) = p(c).getString("theme", "Warm dark") ?: "Warm dark"
+    fun setThemeName(c: Context, v: String) = p(c).edit().putString("theme", v).apply()
+    fun fontName(c: Context) = p(c).getString("font", "Default") ?: "Default"
+    fun setFontName(c: Context, v: String) = p(c).edit().putString("font", v).apply()
+    fun motivation(c: Context) = p(c).getString("motivation", "") ?: ""
+    fun setMotivation(c: Context, v: String) = p(c).edit().putString("motivation", v.trim()).apply()
+    fun setupDone(c: Context): Boolean {
+        if (p(c).getBoolean("setupDone", false)) return true
+        // Existing v1.1 users should not be forced through setup again.
+        val existing = completions(c) > 0 || bag(c).isNotEmpty() || routines(c).isNotEmpty()
+        if (existing) p(c).edit().putBoolean("setupDone", true).apply()
+        return existing
+    }
+    fun setSetupDone(c: Context) = p(c).edit().putBoolean("setupDone", true).apply()
+
+    // ---------- 5-second pause ----------
+    fun pauseOn(c: Context) = p(c).getBoolean("pauseOn", false)
+    fun setPauseOn(c: Context, v: Boolean) = p(c).edit().putBoolean("pauseOn", v).apply()
+    fun pauseApps(c: Context): MutableSet<String> =
+        (p(c).getStringSet("pauseApps", emptySet()) ?: emptySet()).toMutableSet()
+    fun setPauseApps(c: Context, s: Set<String>) = p(c).edit().putStringSet("pauseApps", s).apply()
+    fun pausePassedUntil(c: Context, pkg: String) = p(c).getLong("pausePassed_$pkg", 0)
+    fun markPausePassed(c: Context, pkg: String) =
+        p(c).edit().putLong("pausePassed_$pkg", System.currentTimeMillis() + 5 * 60_000L).apply()
+
+    // ---------- Reels / Shorts ----------
+    fun reelsBlockOn(c: Context) = p(c).getBoolean("reelsBlock", false)
+    fun setReelsBlockOn(c: Context, v: Boolean) = p(c).edit().putBoolean("reelsBlock", v).apply()
+
+    // ---------- Open-count limits ----------
+    private fun jsonMap(c: Context, key: String): MutableMap<String, Int> {
+        val out = mutableMapOf<String, Int>()
+        try {
+            val o = JSONObject(p(c).getString(key, "{}") ?: "{}")
+            val keys = o.keys()
+            while (keys.hasNext()) { val k = keys.next(); out[k] = o.optInt(k, 0) }
+        } catch (_: Exception) { }
+        return out
+    }
+    private fun saveJsonMap(c: Context, key: String, map: Map<String, Int>) {
+        val o = JSONObject()
+        for ((k, v) in map) if (v > 0) o.put(k, v)
+        p(c).edit().putString(key, o.toString()).apply()
+    }
+    fun openLimits(c: Context) = jsonMap(c, "openLimits")
+    fun openLimitFor(c: Context, pkg: String) = openLimits(c)[pkg] ?: 0
+    fun setOpenLimit(c: Context, pkg: String, v: Int) {
+        val m = openLimits(c)
+        if (v <= 0) m.remove(pkg) else m[pkg] = v.coerceAtMost(200)
+        saveJsonMap(c, "openLimits", m)
+    }
+    fun opensToday(c: Context, pkg: String) =
+        jsonMap(c, "opens_" + dayKey(System.currentTimeMillis()))[pkg] ?: 0
+    /** Count one foreground open; returns today's new count. */
+    fun recordOpen(c: Context, pkg: String): Int {
+        val key = "opens_" + dayKey(System.currentTimeMillis())
+        val m = jsonMap(c, key)
+        val n = (m[pkg] ?: 0) + 1
+        m[pkg] = n
+        saveJsonMap(c, key, m)
+        return n
+    }
+    fun openLimitReached(c: Context, pkg: String): Boolean {
+        val limit = openLimitFor(c, pkg)
+        return limit > 0 && opensToday(c, pkg) > limit && pkg !in alwaysAllowed(c)
+    }
+
+    // ---------- Settings lock (PIN stored hashed) ----------
+    fun settingsPinHash(c: Context) = p(c).getString("settingsPinHash", "") ?: ""
+    fun setSettingsPin(c: Context, pin: String) =
+        p(c).edit().putString("settingsPinHash", if (pin.isEmpty()) "" else hashPin(pin)).apply()
+    fun checkSettingsPin(c: Context, pin: String) =
+        settingsPinHash(c).isNotEmpty() && settingsPinHash(c) == hashPin(pin)
+    private fun hashPin(pin: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("blockon:" + pin).toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    // ---------- Badges ----------
+    fun badge(c: Context): Pair<String, String> {
+        val done = completions(c); val st = streak(c)
+        return when {
+            done >= 50 -> "👑" to "Focus King · $done sessions"
+            done >= 25 -> "🏆" to "Champion · $done sessions"
+            done >= 10 -> "🌳" to "Big Tree · $done sessions"
+            st >= 7 -> "🔥" to "7 day streak"
+            done >= 5 -> "🌿" to "Growing · $done sessions"
+            done >= 1 -> "🌱" to "First session done"
+            else -> "🌱" to "Finish a session to earn a badge"
+        }
+    }
 
     // ---------- Alarms: session end, routine start, routine 5-min warning ----------
     const val ACTION_ALARM = "com.miskatul.blockon.ALARM"

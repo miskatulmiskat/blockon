@@ -66,3 +66,14 @@ Test on a real phone (not only an emulator), ideally a fresh install:
       app notices and prompts to re-enable instead of silently failing
 - [ ] Session end: "well done" screen shows, apps open normally again,
       streak/stats updated
+
+## v1.2.0 redesign (2026-12-23)
+- Compact Home: ring tap = wheel, Timer/🍅 Pomodoro toggle, Phone + 4 bag apps, START fixed above nav, no preset cards.
+- Wheel bottom-sheet pickers everywhere for time (focus, limit, routine clock, pomodoro); routine days Sa Su Mo Tu We Th Fr.
+- Permission one-line row (6/6 ✓ / red baki), expandable list; all popups bottom sheet.
+- Customization: accent color, theme, font, motivation line; last choices remembered; 3-step first-run setup.
+- 5-second pause for chosen apps; Reels/Shorts best-effort block; open-count daily limit; settings PIN lock.
+- Tree grows slowly in block timer (lock + Home), badge in Stats/Well done.
+- Notifications are NEVER blocked or paused.
+- Bag chosen max changed 5 → 4 (Phone + 4). Existing 5th chosen app is dropped on upgrade.
+- Test: wheel pickers, small phone Home fit, pause countdown, Reels/Shorts in YT/IG/FB, open limit, PIN lock, tree growth, notification shade during session.

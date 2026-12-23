@@ -23,6 +23,7 @@ class BlockActivity : Activity() {
 
     companion object {
         const val EXTRA_LIMIT_PKG = "limit_pkg"
+        const val EXTRA_REASON = "reason"
         private val QUOTES = listOf(
             "Stay with it.",
             "Future you says thanks.",
@@ -36,6 +37,8 @@ class BlockActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var limitPkg: String? = null
+    private var reason: String? = null
+    private var tree: TreeView? = null
     private var timerText: TextView? = null
     private var ring: RingView? = null
     private var shownWellDone = false
@@ -47,6 +50,7 @@ class BlockActivity : Activity() {
             val blocking = Prefs.isBlocking(this@BlockActivity)
             val limitActive = limitPkg?.let { Prefs.limitReached(this@BlockActivity, it) } ?: false
             when {
+                reason == "reels" && !blocking -> { /* stay until Go back */ }
                 blocking -> updateCountdown(Prefs.remainingMs(this@BlockActivity), sessionFraction())
                 limitActive -> updateCountdown(msToMidnight(), midnightFraction())
                 Prefs.pendingWellDoneMin(this@BlockActivity) > 0 && !shownWellDone -> {
@@ -63,6 +67,8 @@ class BlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         limitPkg = intent?.getStringExtra(EXTRA_LIMIT_PKG)
+        reason = intent?.getStringExtra(EXTRA_REASON)
+        Ui.applyTheme(this)
         buildLockUi()
     }
 
@@ -70,6 +76,7 @@ class BlockActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         limitPkg = intent?.getStringExtra(EXTRA_LIMIT_PKG) ?: limitPkg
+        reason = intent?.getStringExtra(EXTRA_REASON) ?: reason
         if (!shownWellDone) buildLockUi()
     }
 
@@ -114,12 +121,14 @@ class BlockActivity : Activity() {
     private fun updateCountdown(remainingMs: Long, fraction: Float) {
         timerText?.text = Ui.fmtDuration(remainingMs)
         ring?.fraction = fraction
+        // Tree grows slowly as the session progresses.
+        tree?.growth = (1f - fraction).coerceIn(0f, 1f)
     }
 
     private fun buildLockUi() {
         val blocking = Prefs.isBlocking(this)
         val limitActive = !blocking && (limitPkg?.let { Prefs.limitReached(this, it) } ?: false)
-        val quote = QUOTES[(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)) % QUOTES.size]
+        val quote = Prefs.motivation(this).ifEmpty { QUOTES[(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)) % QUOTES.size] }
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,13 +139,21 @@ class BlockActivity : Activity() {
 
         page.addView(Ui.text(
             this,
-            if (limitActive) "DAILY LIMIT REACHED" else "FOCUS MODE",
+            when {
+                reason == "reels" && !blocking -> "REELS / SHORTS BLOCKED"
+                limitActive -> "DAILY LIMIT REACHED"
+                else -> "FOCUS MODE"
+            },
             13f, Ui.MUTED, bold = true
         ).apply { gravity = Gravity.CENTER; letterSpacing = 0.18f })
         page.addView(Ui.spacer(this, 6))
         page.addView(Ui.text(
             this,
-            if (limitActive) "${Apps.label(this, limitPkg ?: "")} opens tomorrow" else quote,
+            when {
+                reason == "reels" && !blocking -> "Short videos are off. $quote"
+                limitActive -> "${Apps.label(this, limitPkg ?: "")} opens tomorrow"
+                else -> quote
+            },
             24f, Ui.CREAM, bold = true
         ).apply { gravity = Gravity.CENTER })
         page.addView(Ui.spacer(this, 28))
@@ -166,6 +183,13 @@ class BlockActivity : Activity() {
         }
         center.addView(timerText)
         center.addView(Ui.text(this, "remaining", 14f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        tree = TreeView(this).apply {
+            val size = Ui.dp(this@BlockActivity, 110)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        center.addView(tree)
         ringBox.addView(center)
         page.addView(ringBox)
         page.addView(Ui.spacer(this, 20))
@@ -177,6 +201,18 @@ class BlockActivity : Activity() {
         }
         page.addView(Ui.text(this, endText, 14f, Ui.MUTED).apply { gravity = Gravity.CENTER })
         page.addView(Ui.spacer(this, 26))
+
+        if (reason == "reels" && !blocking) {
+            page.addView(Ui.bigButton(this, "Go back") {
+                reason = null
+                try {
+                    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(home)
+                } catch (_: Exception) { }
+                finish()
+            })
+        }
 
         // Bag grid
         val bagCard = Ui.card(this)
@@ -199,6 +235,7 @@ class BlockActivity : Activity() {
 
         if (blocking) updateCountdown(Prefs.remainingMs(this), sessionFraction())
         else if (limitActive) updateCountdown(msToMidnight(), midnightFraction())
+        else if (reason == "reels") { timerText?.text = "⏸"; ring?.fraction = 1f; tree?.growth = 0.3f }
     }
 
     /** Phone + Messages + chosen bag, de-duplicated, existing packages only. */
@@ -292,7 +329,19 @@ class BlockActivity : Activity() {
             "You focused ${Ui.fmtMinutes(minutes.toLong())} · ${Prefs.streak(this)} day streak",
             16f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
-        page.addView(Ui.spacer(this, 32))
+        page.addView(Ui.spacer(this, 14))
+        val (badgeIcon, badgeLabel) = Prefs.badge(this)
+        page.addView(Ui.text(this, "$badgeIcon  $badgeLabel", 17f, Ui.PEACH, bold = true).apply {
+            gravity = Gravity.CENTER
+        })
+        page.addView(TreeView(this).apply {
+            growth = 1f
+            val size = Ui.dp(this@BlockActivity, 150)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        })
+        page.addView(Ui.spacer(this, 24))
         page.addView(Ui.bigButton(this, "DONE") {
             Prefs.clearWellDone(this)
             finish()

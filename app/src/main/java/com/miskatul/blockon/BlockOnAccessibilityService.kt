@@ -10,7 +10,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastBlockAt = 0L
     private var lastUrlCheckAt = 0L
     private var lastLimitCheckAt = 0L
+    private var lastReelsCheckAt = 0L
     private var foregroundPkg = ""
+    private var lastCountedPkg = ""
 
     private val browsers = setOf(
         "com.android.chrome", "org.mozilla.firefox", "org.mozilla.firefox_beta",
@@ -33,17 +35,24 @@ class BlockOnAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString() ?: return
                 if (pkg == packageName) return
+                // Notifications / system UI are NEVER blocked or paused.
+                if (pkg == "com.android.systemui" || pkg in Prefs.alwaysAllowed(this)) {
+                    foregroundPkg = pkg
+                    return
+                }
+                val isNewForeground = pkg != foregroundPkg
                 foregroundPkg = pkg
-                checkApp(pkg)
+                checkApp(pkg, isNewForeground)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (foregroundPkg in browsers) checkWebsite()
+                checkReels()
                 checkLimitForeground()
             }
         }
     }
 
-    private fun checkApp(pkg: String) {
+    private fun checkApp(pkg: String, isNewForeground: Boolean = true) {
         // Calls / system UI always work.
         if (pkg in Prefs.alwaysAllowed(this)) return
         FocusService.handleEvents(this, Prefs.tick(this))
@@ -64,6 +73,27 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (Prefs.limitReached(this, pkg)) {
             Prefs.recordBlocked(this, pkg)
             showBlock(limitPkg = pkg)
+            return
+        }
+        // Open-count limit: count each fresh foreground open.
+        if (isNewForeground && pkg != lastCountedPkg) {
+            if (Prefs.openLimitFor(this, pkg) > 0) {
+                lastCountedPkg = pkg
+                Prefs.recordOpen(this, pkg)
+            } else {
+                lastCountedPkg = ""
+            }
+        }
+        if (Prefs.openLimitReached(this, pkg)) {
+            Prefs.recordBlocked(this, pkg)
+            showBlock(limitPkg = pkg)
+            return
+        }
+        // 5-second pause before chosen apps open.
+        if (Prefs.pauseOn(this) && pkg in Prefs.pauseApps(this) &&
+            System.currentTimeMillis() > Prefs.pausePassedUntil(this, pkg)
+        ) {
+            showPause(pkg)
             return
         }
         checkLimitForeground()
@@ -88,6 +118,61 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.markNotified(this, "limit5_$pkg")
             Notify.limitFiveLeft(this, Apps.label(this, pkg))
         }
+    }
+
+
+    private val reelsApps = setOf(
+        "com.google.android.youtube", "com.instagram.android",
+        "com.facebook.katana", "com.facebook.lite"
+    )
+
+    /**
+     * Best-effort Reels/Shorts detection from view ids / labels.
+     * Heuristic only: apps change their UI, so this cannot catch everything.
+     */
+    private fun checkReels() {
+        if (!Prefs.reelsBlockOn(this)) return
+        if (foregroundPkg !in reelsApps) return
+        val now = System.currentTimeMillis()
+        if (now - lastReelsCheckAt < 800) return
+        lastReelsCheckAt = now
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 250) {
+            val node = queue.removeFirst()
+            visited++
+            val viewId = node.viewIdResourceName?.lowercase() ?: ""
+            val text = (node.text?.toString() ?: "").trim()
+            val desc = (node.contentDescription?.toString() ?: "").trim()
+            val idHit = viewId.contains("shorts") || viewId.contains("reels") ||
+                viewId.contains("clips_viewer") || viewId.contains("reel_viewer")
+            val labelHit = (text.equals("Shorts", true) || text.equals("Reels", true) ||
+                desc.equals("Shorts", true) || desc.equals("Reels", true)) &&
+                (node.isSelected || node.isChecked)
+            if (idHit || labelHit) {
+                Prefs.recordBlocked(this, foregroundPkg)
+                showBlock(limitPkg = null, reason = "reels")
+                return
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+        }
+    }
+
+    private fun showPause(pkg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastBlockAt < 800) return
+        lastBlockAt = now
+        val intent = Intent(this, PauseActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(PauseActivity.EXTRA_PKG, pkg)
+        }
+        try { startActivity(intent) } catch (_: Exception) { }
     }
 
     private fun checkWebsite() {
@@ -129,7 +214,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun showBlock(limitPkg: String?) {
+    private fun showBlock(limitPkg: String?, reason: String? = null) {
         val now = System.currentTimeMillis()
         if (now - lastBlockAt < 800) return
         lastBlockAt = now
@@ -140,6 +225,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
             if (limitPkg != null) putExtra(BlockActivity.EXTRA_LIMIT_PKG, limitPkg)
+            if (reason != null) putExtra(BlockActivity.EXTRA_REASON, reason)
         }
         try { startActivity(intent) } catch (_: Exception) { }
     }

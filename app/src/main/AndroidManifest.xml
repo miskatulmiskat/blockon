@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>
         <intent>
@@ -60,6 +61,14 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.BlockOn.Block"
             android:turnScreenOn="true" />
+
+        <activity
+            android:name=".PauseActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.BlockOn.Block" />
 
         <service
             android:name=".BlockOnAccessibilityService"

@@ -15,12 +15,39 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 object Ui {
-    // Warm dark theme
-    val BG = Color.parseColor("#1D1917")
-    val CARD = Color.parseColor("#322925")
-    val TILE = Color.parseColor("#28221F")
-    val ORANGE = Color.parseColor("#FF8A2A")
-    val PEACH = Color.parseColor("#FFB27A")
+    // Warm dark theme (accent / theme customizable in Settings)
+    var BG = Color.parseColor("#1D1917")
+    var CARD = Color.parseColor("#322925")
+    var TILE = Color.parseColor("#28221F")
+    var ORANGE = Color.parseColor("#FF8A2A")
+    var PEACH = Color.parseColor("#FFB27A")
+    var ACCENT_LIGHT = Color.parseColor("#FFAA33")
+    var ACCENT_DARK = Color.parseColor("#F96A12")
+
+    fun applyTheme(c: Context) {
+        when (Prefs.themeName(c)) {
+            "Pure black" -> { BG = Color.parseColor("#000000"); CARD = Color.parseColor("#1A1A1A"); TILE = Color.parseColor("#121212") }
+            "Deep brown" -> { BG = Color.parseColor("#140700"); CARD = Color.parseColor("#2A170B"); TILE = Color.parseColor("#1F1006") }
+            else -> { BG = Color.parseColor("#1D1917"); CARD = Color.parseColor("#322925"); TILE = Color.parseColor("#28221F") }
+        }
+        try { ORANGE = Color.parseColor(Prefs.accent(c)) } catch (_: Exception) { }
+        ACCENT_LIGHT = lighten(ORANGE, 0.25f)
+        ACCENT_DARK = lighten(ORANGE, -0.18f)
+        PEACH = lighten(ORANGE, 0.38f)
+    }
+
+    private fun lighten(color: Int, amount: Float): Int {
+        val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
+        fun mix(v: Int) = if (amount >= 0) (v + (255 - v) * amount).toInt() else (v * (1 + amount)).toInt()
+        return Color.rgb(mix(r).coerceIn(0, 255), mix(g).coerceIn(0, 255), mix(b).coerceIn(0, 255))
+    }
+
+    fun font(c: Context): Typeface = when (Prefs.fontName(c)) {
+        "Serif" -> Typeface.SERIF
+        "Mono" -> Typeface.MONOSPACE
+        "Condensed" -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+        else -> Typeface.SANS_SERIF
+    }
     val CREAM = Color.parseColor("#FCEBDD")
     val MUTED = Color.parseColor("#B9A89C")
     val DARK_TEXT = Color.parseColor("#2A1503")
@@ -37,7 +64,7 @@ object Ui {
     fun orangeGradient(radiusDp: Int, c: Context): GradientDrawable =
         GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#FFAA33"), Color.parseColor("#F96A12"))
+            intArrayOf(ACCENT_LIGHT, ACCENT_DARK)
         ).apply { cornerRadius = dp(c, radiusDp).toFloat() }
 
     fun text(c: Context, s: String, size: Float, color: Int = CREAM, bold: Boolean = false): TextView =
@@ -45,7 +72,7 @@ object Ui {
             text = s
             textSize = size
             setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+            typeface = if (bold) Typeface.create(font(c), Typeface.BOLD) else font(c)
         }
 
     fun card(c: Context, color: Int = CARD, radius: Int = 28): LinearLayout =
@@ -65,7 +92,7 @@ object Ui {
             text = label
             textSize = 15f
             gravity = Gravity.CENTER
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Typeface.create(font(c), Typeface.BOLD)
             setTextColor(if (filled) DARK_TEXT else CREAM)
             background = if (filled) orangeGradient(999, c) else rounded(TILE, 999, c)
             val px = dp(c, 18); val py = dp(c, 13)
@@ -80,7 +107,7 @@ object Ui {
             textSize = 17f
             gravity = Gravity.CENTER
             letterSpacing = 0.08f
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Typeface.create(font(c), Typeface.BOLD)
             setTextColor(DARK_TEXT)
             background = orangeGradient(999, c)
             setPadding(dp(c, 20), dp(c, 18), dp(c, 20), dp(c, 18))
@@ -145,7 +172,75 @@ class RingView(c: Context) : View(c) {
         arc.strokeWidth = stroke
         val inset = stroke / 2 + Ui.dp(context, 4)
         val rect = RectF(inset, inset, width - inset, height - inset)
+        track.color = Ui.TILE
+        arc.color = Ui.ORANGE
         canvas.drawArc(rect, 0f, 360f, false, track)
         canvas.drawArc(rect, -90f, 360f * fraction, false, arc)
+    }
+}
+
+
+/**
+ * A tree that grows slowly with session progress.
+ * growth 0 = seed/sprout, 1 = full tree. Drawn with simple shapes.
+ */
+class TreeView(c: Context) : View(c) {
+    var growth: Float = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+
+    private val trunkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#8A5A33") }
+    private val leafPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#4CAF50") }
+    private val leafDark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2E7D32") }
+    private val groundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#5D4037"); style = Paint.Style.FILL
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val groundY = height * 0.92f
+        // ground mound
+        canvas.drawOval(RectF(cx - width * 0.34f, groundY - height * 0.05f, cx + width * 0.34f, groundY + height * 0.06f), groundPaint)
+        val g = growth
+        // trunk grows from a sprout stem to a full trunk
+        val trunkH = height * (0.10f + 0.34f * g)
+        val trunkW = width * (0.025f + 0.045f * g)
+        val trunkTop = groundY - trunkH
+        canvas.drawRoundRect(
+            RectF(cx - trunkW / 2, trunkTop, cx + trunkW / 2, groundY),
+            trunkW / 2, trunkW / 2, trunkPaint
+        )
+        if (g < 0.08f) {
+            // sprout: two small leaves
+            val r = width * 0.07f
+            canvas.drawCircle(cx - r * 0.8f, trunkTop - r * 0.4f, r, leafPaint)
+            canvas.drawCircle(cx + r * 0.8f, trunkTop - r * 0.7f, r, leafDark)
+            return
+        }
+        // canopy: circles appear and grow with progress
+        val canopyR = width * (0.10f + 0.24f * g)
+        val canopyY = trunkTop - canopyR * 0.55f
+        val blobs = listOf(
+            Triple(0f, -0.55f, 1.0f),
+            Triple(-0.75f, 0.05f, 0.78f),
+            Triple(0.75f, 0.05f, 0.78f),
+            Triple(-0.42f, -0.75f, 0.66f),
+            Triple(0.42f, -0.75f, 0.66f),
+            Triple(0f, 0.18f, 0.85f)
+        )
+        val visible = (1 + (g * (blobs.size - 1)).toInt()).coerceIn(1, blobs.size)
+        for (i in 0 until visible) {
+            val (dx, dy, scale) = blobs[i]
+            val r = canopyR * scale * (0.55f + 0.45f * g)
+            canvas.drawCircle(cx + dx * canopyR, canopyY + dy * canopyR, r, if (i % 2 == 0) leafPaint else leafDark)
+        }
+        // fruit dots near the end
+        if (g > 0.75f) {
+            val fruit = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.ORANGE }
+            val fr = width * 0.022f
+            canvas.drawCircle(cx - canopyR * 0.5f, canopyY - canopyR * 0.3f, fr, fruit)
+            canvas.drawCircle(cx + canopyR * 0.45f, canopyY + canopyR * 0.1f, fr, fruit)
+            canvas.drawCircle(cx + canopyR * 0.1f, canopyY - canopyR * 0.85f, fr, fruit)
+        }
     }
 }

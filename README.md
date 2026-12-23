@@ -2,20 +2,25 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v1.1.0**
+Current version: **v1.2.0**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.1.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.2.0/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
 
 Four simple tabs: **Home · Limit · Routine · Stats**
 
-- **Timer** — presets 15 / 25 / 45 min and 3 hours, or custom up to 8 hours
-- **Bag** — Phone + Messages always stay open, plus up to 5 apps you choose; everything else is blocked during a session
-- **Pomodoro** — 25 min focus + 5 min break, 2–8 cycles
+- **Timer** — tap the ring, scroll the wheel (no typing), up to 8 hours; last choice remembered
+- **Bag** — Phone + Messages always stay open, plus up to 4 apps you choose; everything else is blocked during a session
+- **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
-- **Daily limits** — set a daily time limit for each app
+- **Daily limits** — daily time and open-count limit for each app
+- **5 second pause** — chosen apps wait before opening
+- **Reels / Shorts block** — best-effort short-video blocking
+- **Growing tree + badge** — tree grows during a session; badges for streak/sessions
+- **Custom look** — accent color, theme, font, motivation line, settings PIN lock
+- **Notifications are never blocked**
 - **Website blocking** — block distracting sites in your browser
 - **Stats** — streak, stats, and your most-blocked apps
 - **Lock screen** — full lock screen during a session, with no pause and no end button
@@ -39,7 +44,7 @@ Accessibility is used only to see which app is open and the browser address bar 
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v1.1.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v1.2.0**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 
