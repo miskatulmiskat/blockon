@@ -1,0 +1,35 @@
+name: Unzip deploy v1.4.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and replace root
+        run: |
+          set -eux
+          mkdir -p /tmp/extract
+          unzip -o blockon-v1.4.1.zip -d /tmp/extract
+          ls -la /tmp/extract
+          rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'blockon-v1.4.1.zip' /tmp/extract/ ./
+          if [ -d /tmp/extract/.github ]; then cp -a /tmp/extract/.github/. .github/; fi
+          rm -f blockon-v1.4.1.zip .github/workflows/unzip-deploy.yml
+          if [ -f .github/workflows/build-apk.yml ]; then sed -i -E 's/v1\.[0-9]+\.[0-9]+/v1.4.1/g' .github/workflows/build-apk.yml; fi
+          ls -la
+          grep -rn "1.4.1" index.html .github/workflows/build-apk.yml || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy BlockOn v1.4.1"
+          git push origin main
+      - name: Trigger APK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 5
+          gh workflow run build-apk.yml --ref main
