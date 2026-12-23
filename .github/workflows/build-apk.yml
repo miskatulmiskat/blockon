@@ -1,8 +1,6 @@
 name: Build BlockOn APK
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 permissions:
   contents: write
 jobs:
@@ -25,9 +23,9 @@ jobs:
         with:
           name: blockon-apk
           path: blockon.apk
-      - name: Release v1.1.0
+      - name: Release v1.2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: BlockOn v1.1.0
+          tag_name: v1.2.0
+          name: BlockOn v1.2.0
           files: blockon.apk
