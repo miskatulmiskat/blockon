@@ -15,7 +15,7 @@ jobs:
           set -eux
           mkdir -p /tmp/extract
           unzip -q blockon-v1.3.0.zip -d /tmp/extract
-          SRC=/tmp/extract/blockon
+          SRC=/tmp/extract
           ls -la "$SRC"
           test -d "$SRC/app"
           rsync -a --delete --exclude='.git/' --exclude='.github/workflows/' "$SRC"/ ./
