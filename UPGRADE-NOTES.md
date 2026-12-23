@@ -1,3 +1,42 @@
+# BlockOn upgrade notes
+
+## v1.4.1 (versionCode 6) — fixed look, dark mode on Home
+
+- Removed Accent color and Theme choices from Settings; the brown + orange
+  look is fixed, orange is the same in both modes.
+- Dark mode toggle added on Home only (not in Settings): on = dark brown,
+  off = light cream. Choice is remembered and applies to lock/pause screens.
+- Font, font size, motivation and all v1.4.0 features kept.
+- Site/README feature list updated (Dark mode instead of Your look).
+
+## v1.4.0 (versionCode 5) — redesign report
+
+- Wheel pickers everywhere (bottom sheet, dark brown + orange, haptic tick):
+  focus time hour+minute, daily limit hour+minute (+Off), routine
+  hour+minute+AM/PM, Pomodoro focus/rest/cycles. No typing for time.
+- Compact Home: ring tap = wheel, Timer | 🍅 Pomodoro, Phone | 4 bag apps,
+  START FOCUS fixed above nav, small-phone ring.
+- Bag = Phone + up to 4 chosen (Messages only if chosen). Bag apps fully
+  usable: keyboard/IME, share sheet, file/photo picker and permission
+  screens never trigger lock; Back/Home out of a Bag app has a 2.5s grace
+  before the lock screen returns (opening a blocked app still locks at once).
+- Permission row 6/6, Settings back arrow, plain Accessibility explanation.
+- Customization: accent, theme, font, font size, motivation; last choices
+  remembered; 3-step first setup.
+- Tree grows in timer, 5s pause, badge, open-count + daily limits, routines
+  (Sa Su Mo Tu We Th Fr, midnight, merged), stats/history.
+- Reels/Shorts and listed websites block always when on, even without a
+  focus session. Notifications/shade never blocked; calls always work;
+  session end time stored (kill/reboot safe).
+- Feature list with small icon per feature in app Settings and on the site.
+- Honest limits: Reels/Shorts + website detection is heuristic (view ids /
+  address bar); blocking can be turned off in Android Settings; force-stop
+  disables Accessibility until reopened. Not bypass-proof.
+
+Phone test: wheel pickers; Bag app keyboard + Back inside app; Back out of
+Bag (grace, then lock); Reels/website with no session; notification shade;
+incoming call; Pomodoro wheel; reboot mid-session.
+
 # BlockOn v1.1.0 — Upgrade Notes
 
 ## Phases

@@ -2,27 +2,27 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v1.3.0**
+Current version: **v1.4.1**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.3.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.4.1/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
 
 Four simple tabs: **Home · Limit · Routine · Stats**
 
-- **Timer** — signature vertical drag selector: drag up for more time, down for less, presets 25/45/60/90 and exact +/−, up to 8 hours; last choice remembered
-- **Premium dark design** — deep black surfaces, refined orange, floating navigation, grouped settings
-- **Bag** — Phone + Messages always stay open, plus up to 4 apps you choose; everything else is blocked during a session
+- **Timer** — wheel picker (hour + minute) in a bottom sheet, up to 8 hours; last choice remembered
+- **Design** — dark brown + orange, fewer cards, bottom sheets everywhere, grouped settings with an icon feature list
+- **Bag** — Phone always stays open, plus up to 4 apps you choose (Messages only if chosen); Bag apps are fully usable — keyboard, share/picker screens and Back inside them never trigger the lock
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
 - **Daily limits** — daily time and open-count limit for each app
 - **5 second pause** — chosen apps wait before opening
-- **Reels / Shorts block** — best-effort short-video blocking
+- **Reels / Shorts block** — best-effort short-video blocking, works even without a focus session
 - **Growing tree + badge** — tree grows during a session; badges for streak/sessions
-- **Custom look** — accent color, theme, font, motivation line, settings PIN lock
+- **Fixed look** — dark brown + orange, no color choices; dark mode toggle on Home, font, font size, motivation line, settings PIN lock
 - **Notifications are never blocked**
-- **Website blocking** — block distracting sites in your browser
+- **Website blocking** — listed sites always blocked in browsers when the toggle is on, even without a session
 - **Stats** — today/week/month charts, streak, achievements, most-blocked apps and real session history (analytics live in Stats, not Home)
 - **Lock screen** — full lock screen during a session, with no pause and no end button
 
@@ -41,11 +41,11 @@ BlockOn puts a firm lock screen between you and your apps during a session. Like
 3. Accessibility greyed out as a "Restricted setting"? Go to Settings → Apps → BlockOn → ⋮ (top right) → Allow restricted settings, then come back to BlockOn and turn Accessibility on.
 4. Pick your bag apps, choose a time, and start.
 
-Accessibility is used only to see which app is open and the browser address bar during a session. Nothing is collected or sent anywhere.
+Accessibility is used only to see which app is open and the browser address bar for website blocking. Nothing is collected or sent anywhere.
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v1.3.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v1.4.1**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

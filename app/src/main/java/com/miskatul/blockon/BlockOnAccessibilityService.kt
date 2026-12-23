@@ -2,6 +2,8 @@ package com.miskatul.blockon
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -13,6 +15,33 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastReelsCheckAt = 0L
     private var foregroundPkg = ""
     private var lastCountedPkg = ""
+    private var lastBagPkg = ""
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingLock: Runnable? = null
+
+    private fun cancelPendingLock() {
+        pendingLock?.let { handler.removeCallbacks(it) }
+        pendingLock = null
+    }
+
+    /**
+     * Back/Home out of a Bag app must not slam the lock screen instantly.
+     * Give a short grace period; if a blocked app opens meanwhile it is
+     * locked immediately by checkApp, otherwise the lock screen returns.
+     */
+    private fun scheduleLockAfterBagExit() {
+        cancelPendingLock()
+        val r = Runnable {
+            pendingLock = null
+            if (Prefs.isBlocking(this) &&
+                foregroundPkg !in Prefs.bag(this) &&
+                foregroundPkg !in Prefs.alwaysAllowed(this) &&
+                !Apps.isTransientSystem(this, foregroundPkg)
+            ) showBlock(limitPkg = null)
+        }
+        pendingLock = r
+        handler.postDelayed(r, 2500)
+    }
 
     private val browsers = setOf(
         "com.android.chrome", "org.mozilla.firefox", "org.mozilla.firefox_beta",
@@ -23,6 +52,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     )
 
     override fun onServiceConnected() {
+        Prefs.markServiceAlive(this)
         Prefs.scheduleAlarms(this)
         FocusService.startIfNeeded(this)
     }
@@ -34,15 +64,32 @@ class BlockOnAccessibilityService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString() ?: return
-                if (pkg == packageName) return
-                // Notifications / system UI are NEVER blocked or paused.
-                if (pkg == "com.android.systemui" || pkg in Prefs.alwaysAllowed(this)) {
+                if (pkg == packageName) { cancelPendingLock(); return }
+                // Notifications, keyboard and transient system screens
+                // (share/picker/permission) are NEVER blocked or paused,
+                // and do not replace the Bag app behind them.
+                if (Apps.isTransientSystem(this, pkg)) return
+                if (pkg in Prefs.alwaysAllowed(this)) {
+                    cancelPendingLock()
                     foregroundPkg = pkg
+                    lastBagPkg = pkg
                     return
                 }
+                val prev = foregroundPkg
                 val isNewForeground = pkg != foregroundPkg
                 foregroundPkg = pkg
+                if (pkg in Prefs.bag(this)) {
+                    cancelPendingLock()
+                    lastBagPkg = pkg
+                } else if (Prefs.isBlocking(this) && Apps.isLauncher(this, pkg) &&
+                    (prev == lastBagPkg || prev in Prefs.bag(this) || prev in Prefs.alwaysAllowed(this))
+                ) {
+                    // Back/Home leaving a Bag app: no instant lock.
+                    scheduleLockAfterBagExit()
+                    return
+                }
                 checkApp(pkg, isNewForeground)
+                if (pkg in reelsApps) checkReels()
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (foregroundPkg in browsers) checkWebsite()
@@ -60,7 +107,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (Prefs.isBlocking(this)) {
             FocusService.startIfNeeded(this)
             if (pkg in Prefs.bag(this)) {
+                // Bag apps are fully usable; only always-on website and
+                // Reels/Shorts rules still apply inside them.
                 if (pkg in browsers) checkWebsite()
+                if (pkg in reelsApps) checkReels()
                 return
             }
             // Blocked app, launcher (Home) or Settings: back to lock screen.
@@ -68,6 +118,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
             showBlock(limitPkg = null)
             return
         }
+
+        // Always-on rules, even without a focus session.
+        if (pkg in browsers) checkWebsite()
+        if (pkg in reelsApps) checkReels()
 
         // Daily limit (outside sessions): blocked until midnight.
         if (Prefs.limitReached(this, pkg)) {
@@ -179,12 +233,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastUrlCheckAt < 600) return
         lastUrlCheckAt = now
-        if (!Prefs.isBlocking(this)) return
+        if (!Prefs.websiteBlockOn(this)) return
         if (Prefs.websites(this).isEmpty()) return
         val host = readAddressBarHost() ?: return
         if (Prefs.isBlockedSite(this, host)) {
             Prefs.recordBlocked(this, foregroundPkg)
-            showBlock(limitPkg = null)
+            showBlock(limitPkg = null, reason = if (Prefs.isBlocking(this)) null else "website")
         }
     }
 

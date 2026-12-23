@@ -10,8 +10,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.accessibility.AccessibilityNodeInfo
-import kotlin.math.abs
 import kotlin.math.max
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,39 +17,37 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 object Ui {
-    // Premium dark design system (v1.3.0). Accent/theme/font remain
-    // user-customizable in Settings; stored v1.2 choices are preserved.
-    var BG = Color.parseColor("#080808")
-    var CARD = Color.parseColor("#171717")
-    var TILE = Color.parseColor("#202020")
-    var ELEVATED = Color.parseColor("#262626")
-    var ORANGE = Color.parseColor("#FF922E")
-    var DEEP_ORANGE = Color.parseColor("#F47719")
-    var PEACH = Color.parseColor("#FFB36F")
-    var ACCENT_LIGHT = Color.parseColor("#FFB36F")
-    var ACCENT_DARK = Color.parseColor("#F47719")
-    val BORDER = Color.parseColor("#303030")
+    // Fixed identity: dark brown + orange. No accent/theme color choices.
+    // Dark mode (Home toggle) only switches dark brown <-> light cream;
+    // the orange accent stays the same in both.
+    var BG = Color.parseColor("#1D1917")
+    var CARD = Color.parseColor("#322925")
+    var TILE = Color.parseColor("#28221F")
+    var ELEVATED = Color.parseColor("#3A2F2A")
+    var CREAM = Color.parseColor("#FCEBDD") // primary text
+    var MUTED = Color.parseColor("#B9A89C") // secondary text
+    var PEACH = Color.parseColor("#FFB36F") // big timer / highlight text
+    var BORDER = Color.parseColor("#453932")
+    val ORANGE = Color.parseColor("#FF8A2A")
+    val DEEP_ORANGE = Color.parseColor("#F47719")
+    val ACCENT_LIGHT = Color.parseColor("#FFB36F")
+    val ACCENT_DARK = Color.parseColor("#F47719")
     val SUCCESS = Color.parseColor("#55C878")
     val WARNING = Color.parseColor("#E9A23B")
     val ERROR = Color.parseColor("#E65F5F")
 
     fun applyTheme(c: Context) {
-        when (Prefs.themeName(c)) {
-            "Pure black" -> { BG = Color.parseColor("#000000"); CARD = Color.parseColor("#101010"); TILE = Color.parseColor("#181818"); ELEVATED = Color.parseColor("#1F1F1F") }
-            "Deep brown" -> { BG = Color.parseColor("#0D0703"); CARD = Color.parseColor("#1C120A"); TILE = Color.parseColor("#261910"); ELEVATED = Color.parseColor("#302015") }
-            // "Warm dark" (the v1.2 stored value) is now the premium palette.
-            else -> { BG = Color.parseColor("#080808"); CARD = Color.parseColor("#171717"); TILE = Color.parseColor("#202020"); ELEVATED = Color.parseColor("#262626") }
+        if (Prefs.darkMode(c)) {
+            BG = Color.parseColor("#1D1917"); CARD = Color.parseColor("#322925")
+            TILE = Color.parseColor("#28221F"); ELEVATED = Color.parseColor("#3A2F2A")
+            CREAM = Color.parseColor("#FCEBDD"); MUTED = Color.parseColor("#B9A89C")
+            PEACH = Color.parseColor("#FFB36F"); BORDER = Color.parseColor("#453932")
+        } else {
+            BG = Color.parseColor("#FFF7EF"); CARD = Color.parseColor("#FFFFFF")
+            TILE = Color.parseColor("#F6E3D3"); ELEVATED = Color.parseColor("#FFE8D6")
+            CREAM = Color.parseColor("#2B1A10"); MUTED = Color.parseColor("#7A675C")
+            PEACH = Color.parseColor("#D96A12"); BORDER = Color.parseColor("#E8D5C4")
         }
-        try { ORANGE = Color.parseColor(Prefs.accent(c)) } catch (_: Exception) { }
-        ACCENT_LIGHT = lighten(ORANGE, 0.22f)
-        ACCENT_DARK = lighten(ORANGE, -0.14f)
-        PEACH = lighten(ORANGE, 0.34f)
-    }
-
-    private fun lighten(color: Int, amount: Float): Int {
-        val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
-        fun mix(v: Int) = if (amount >= 0) (v + (255 - v) * amount).toInt() else (v * (1 + amount)).toInt()
-        return Color.rgb(mix(r).coerceIn(0, 255), mix(g).coerceIn(0, 255), mix(b).coerceIn(0, 255))
     }
 
     fun font(c: Context): Typeface = when (Prefs.fontName(c)) {
@@ -60,8 +56,6 @@ object Ui {
         "Condensed" -> Typeface.create("sans-serif-condensed", Typeface.NORMAL)
         else -> Typeface.SANS_SERIF
     }
-    val CREAM = Color.parseColor("#FFF2E8")
-    val MUTED = Color.parseColor("#AAA39D")
     val DARK_TEXT = Color.parseColor("#1A0E02")
     val RED = Color.parseColor("#E65F5F")
 
@@ -95,7 +89,7 @@ object Ui {
     fun text(c: Context, s: String, size: Float, color: Int = CREAM, bold: Boolean = false): TextView =
         TextView(c).apply {
             text = s
-            textSize = size
+            textSize = size * Prefs.fontScale(c)
             setTextColor(color)
             typeface = if (bold) Typeface.create(font(c), Typeface.BOLD) else font(c)
         }
@@ -115,7 +109,7 @@ object Ui {
     fun pillButton(c: Context, label: String, filled: Boolean, onClick: () -> Unit): TextView =
         TextView(c).apply {
             text = label
-            textSize = 15f
+            textSize = 15f * Prefs.fontScale(c)
             gravity = Gravity.CENTER
             typeface = Typeface.create(font(c), Typeface.BOLD)
             setTextColor(if (filled) DARK_TEXT else CREAM)
@@ -134,7 +128,7 @@ object Ui {
     fun bigButton(c: Context, label: String, onClick: () -> Unit): TextView =
         TextView(c).apply {
             text = label
-            textSize = 17f
+            textSize = 17f * Prefs.fontScale(c)
             gravity = Gravity.CENTER
             letterSpacing = 0.08f
             typeface = Typeface.create(font(c), Typeface.BOLD)
@@ -277,216 +271,6 @@ class TreeView(c: Context) : View(c) {
             canvas.drawCircle(cx + canopyR * 0.45f, canopyY + canopyR * 0.1f, fr, fruit)
             canvas.drawCircle(cx + canopyR * 0.1f, canopyY - canopyR * 0.85f, fr, fruit)
         }
-    }
-}
-
-/**
- * Signature BlockOn vertical drag-to-set timer.
- * Drag UP = more time, drag DOWN = less time. The scale follows the
- * selected value; major ticks every 15 min, minor every 5 min.
- * Snaps to 5-minute steps (1-minute with slow precise drags near the
- * handle is handled by the +/- controls in the sheet). Faster drags
- * move faster. Accessible: TalkBack scroll actions + range info,
- * and the sheet always shows +/- alternatives.
- */
-class VerticalTimerView(c: Context) : View(c) {
-    var minutes: Int = 45
-        private set
-    var minMinutes: Int = 5
-    var maxMinutes: Int = 480
-    var onChange: ((Int) -> Unit)? = null
-
-    private var lastY = 0f
-    private var lastTime = 0L
-    private var accumPx = 0f
-    private var dragging = false
-
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val handleRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-
-    init {
-        isFocusable = true
-        contentDescription = "Duration selector. Drag up for more time, drag down for less time."
-    }
-
-    fun setMinutes(v: Int, notify: Boolean = true) {
-        val snapped = (v.coerceIn(minMinutes, maxMinutes) / 5 * 5).coerceAtLeast(minMinutes)
-        if (snapped != minutes) {
-            minutes = snapped
-            contentDescription = "Selected duration ${Ui.fmtMinutes(minutes.toLong())}. Drag up for more time, drag down for less time."
-            invalidate()
-            if (notify) onChange?.invoke(minutes)
-        } else invalidate()
-    }
-
-    fun setExact(v: Int) {
-        minutes = v.coerceIn(1, maxMinutes)
-        invalidate()
-    }
-
-    /** Exact +/- adjustment (1-minute precision, bypasses 5-min snap). */
-    fun adjustExact(delta: Int) {
-        val v = (minutes + delta).coerceIn(1, maxMinutes)
-        if (v != minutes) {
-            minutes = v
-            contentDescription = "Selected duration ${Ui.fmtMinutes(minutes.toLong())}"
-            invalidate()
-            onChange?.invoke(minutes)
-        }
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                dragging = true
-                lastY = event.y
-                lastTime = event.eventTime
-                accumPx = 0f
-                parent?.requestDisallowInterceptTouchEvent(true)
-                invalidate()
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!dragging) return true
-                val dy = lastY - event.y // up = positive = more time
-                val dt = max(1L, event.eventTime - lastTime)
-                val speed = abs(dy) / dt.toFloat() // px per ms
-                // Faster drag = faster adjustment.
-                val gain = when {
-                    speed > 1.6f -> 2.6f
-                    speed > 0.9f -> 1.7f
-                    speed > 0.45f -> 1.15f
-                    else -> 0.8f
-                }
-                accumPx += dy * gain
-                val pxPerStep = Ui.dp(context, 14).toFloat() // 14dp drag = 5 min
-                val steps = (accumPx / pxPerStep).toInt()
-                if (steps != 0) {
-                    accumPx -= steps * pxPerStep
-                    val before = minutes
-                    setMinutes(minutes + steps * 5)
-                    if (minutes != before && Prefs.hapticsOn(context)) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                    }
-                }
-                lastY = event.y
-                lastTime = event.eventTime
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                performClick()
-                invalidate()
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    override fun performClick(): Boolean {
-        super.performClick()
-        return true
-    }
-
-    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-        super.onInitializeAccessibilityNodeInfo(info)
-        info.className = "android.widget.SeekBar"
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
-        try {
-            info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
-                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT,
-                minMinutes.toFloat(), maxMinutes.toFloat(), minutes.toFloat()
-            )
-        } catch (_: Exception) { }
-    }
-
-    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
-        return when (action) {
-            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { setMinutes(minutes + 5); true }
-            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { setMinutes(minutes - 5); true }
-            else -> super.performAccessibilityAction(action, arguments)
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val cx = width * 0.42f
-        val top = Ui.dp(context, 26).toFloat()
-        val bottom = (height - Ui.dp(context, 26)).toFloat()
-        val midY = (top + bottom) / 2f
-        val trackW = Ui.dp(context, 10).toFloat()
-
-        // Track
-        trackPaint.color = Ui.TILE
-        canvas.drawRoundRect(RectF(cx - trackW / 2, top, cx + trackW / 2, bottom), trackW / 2, trackW / 2, trackPaint)
-
-        // Dynamic scale: visible window follows selected value.
-        // 15 min major spacing in px; window shows about +/- 45 min.
-        val pxPerMin = (bottom - top) / 105f
-        val firstMajor = ((minutes - 60) / 15) * 15
-        labelPaint.typeface = Typeface.create(Ui.font(context), Typeface.BOLD)
-        labelPaint.textSize = Ui.dp(context, 13).toFloat()
-        var v = firstMajor
-        while (v <= minutes + 60) {
-            if (v in 0..maxMinutes) {
-                val y = midY - (v - minutes) * pxPerMin
-                if (y in top - 4..bottom + 4) {
-                    val selected = v == minutes
-                    tickPaint.color = if (selected) Ui.ORANGE else Ui.BORDER
-                    tickPaint.strokeWidth = Ui.dp(context, if (selected) 3 else 2).toFloat()
-                    val len = Ui.dp(context, if (selected) 34 else 22).toFloat()
-                    canvas.drawLine(cx + trackW, y, cx + trackW + len, y, tickPaint)
-                    labelPaint.color = if (selected) Ui.ORANGE else Ui.MUTED
-                    val label = when {
-                        v == 0 -> "0"
-                        v % 60 == 0 -> "${v / 60} h"
-                        else -> "$v min"
-                    }
-                    canvas.drawText(label, cx + trackW + len + Ui.dp(context, 10), y + labelPaint.textSize / 3, labelPaint)
-                }
-            }
-            v += 15
-        }
-        // Minor ticks every 5 min
-        var m = ((minutes - 55) / 5) * 5
-        while (m <= minutes + 55) {
-            if (m % 15 != 0 && m in 0..maxMinutes) {
-                val y = midY - (m - minutes) * pxPerMin
-                if (y in top..bottom) {
-                    tickPaint.color = Ui.BORDER
-                    tickPaint.strokeWidth = Ui.dp(context, 1).toFloat()
-                    canvas.drawLine(cx + trackW, y, cx + trackW + Ui.dp(context, 12), y, tickPaint)
-                }
-            }
-            m += 5
-        }
-
-        // Orange selected region: from handle down to bottom of track.
-        trackPaint.color = Ui.ORANGE
-        canvas.drawRoundRect(RectF(cx - trackW / 2, midY, cx + trackW / 2, bottom), trackW / 2, trackW / 2, trackPaint)
-
-        // Handle
-        val r = Ui.dp(context, if (dragging) 30 else 27).toFloat()
-        handlePaint.color = Ui.ORANGE
-        canvas.drawCircle(cx, midY, r, handlePaint)
-        handleRing.color = Ui.CREAM
-        handleRing.strokeWidth = Ui.dp(context, 3).toFloat()
-        canvas.drawCircle(cx, midY, r - Ui.dp(context, 4), handleRing)
-        // Up/down chevrons inside handle
-        tickPaint.color = Ui.DARK_TEXT
-        tickPaint.strokeWidth = Ui.dp(context, 3).toFloat()
-        val cw = Ui.dp(context, 9).toFloat()
-        val ch = Ui.dp(context, 6).toFloat()
-        val gap = Ui.dp(context, 7).toFloat()
-        canvas.drawLine(cx - cw, midY - gap + ch, cx, midY - gap, tickPaint)
-        canvas.drawLine(cx, midY - gap, cx + cw, midY - gap + ch, tickPaint)
-        canvas.drawLine(cx - cw, midY + gap - ch, cx, midY + gap, tickPaint)
-        canvas.drawLine(cx, midY + gap, cx + cw, midY + gap - ch, tickPaint)
     }
 }
 

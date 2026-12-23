@@ -50,7 +50,7 @@ class BlockActivity : Activity() {
             val blocking = Prefs.isBlocking(this@BlockActivity)
             val limitActive = limitPkg?.let { Prefs.limitReached(this@BlockActivity, it) } ?: false
             when {
-                reason == "reels" && !blocking -> { /* stay until Go back */ }
+                (reason == "reels" || reason == "website") && !blocking -> { /* stay until Go back */ }
                 blocking -> updateCountdown(Prefs.remainingMs(this@BlockActivity), sessionFraction())
                 limitActive -> updateCountdown(msToMidnight(), midnightFraction())
                 Prefs.pendingWellDoneMin(this@BlockActivity) > 0 && !shownWellDone -> {
@@ -95,7 +95,9 @@ class BlockActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         // No way out with Back during a session / limit block.
-        if (shownWellDone) finish()
+        // Standalone Reels/website block: Back leaves.
+        if (shownWellDone || ((reason == "reels" || reason == "website") &&
+                !Prefs.isBlocking(this))) finish()
     }
 
     private fun sessionFraction(): Float {
@@ -145,7 +147,7 @@ class BlockActivity : Activity() {
             val size = Ui.dp(this@BlockActivity, 34)
             layoutParams = LinearLayout.LayoutParams(size, size)
                 .apply { rightMargin = Ui.dp(this@BlockActivity, 10) }
-            setImageResource(R.drawable.logo_flat)
+            setImageResource(R.drawable.ic_launcher_foreground)
             contentDescription = "BlockOn logo"
         })
         brandRow.addView(Ui.text(this, "BlockOn", 20f, Ui.CREAM, bold = true))
@@ -154,6 +156,7 @@ class BlockActivity : Activity() {
         page.addView(Ui.text(
             this,
             when {
+                reason == "website" && !blocking -> "WEBSITE BLOCKED"
                 reason == "reels" && !blocking -> "REELS / SHORTS BLOCKED"
                 limitActive -> "DAILY LIMIT REACHED"
                 else -> "STAY FOCUSED"
@@ -164,6 +167,7 @@ class BlockActivity : Activity() {
         page.addView(Ui.text(
             this,
             when {
+                reason == "website" && !blocking -> "This website is blocked. $quote"
                 reason == "reels" && !blocking -> "Short videos are off. $quote"
                 limitActive -> "${Apps.label(this, limitPkg ?: "")} opens tomorrow"
                 else -> quote
@@ -216,7 +220,7 @@ class BlockActivity : Activity() {
         page.addView(Ui.text(this, endText, 14f, Ui.MUTED).apply { gravity = Gravity.CENTER })
         page.addView(Ui.spacer(this, 26))
 
-        if (reason == "reels" && !blocking) {
+        if ((reason == "reels" || reason == "website") && !blocking) {
             page.addView(Ui.bigButton(this, "Go back") {
                 reason = null
                 try {
@@ -249,14 +253,13 @@ class BlockActivity : Activity() {
 
         if (blocking) updateCountdown(Prefs.remainingMs(this), sessionFraction())
         else if (limitActive) updateCountdown(msToMidnight(), midnightFraction())
-        else if (reason == "reels") { timerText?.text = "⏸"; ring?.fraction = 1f; tree?.growth = 0.3f }
+        else if (reason == "reels" || reason == "website") { timerText?.text = "⏸"; ring?.fraction = 1f; tree?.growth = 0.3f }
     }
 
-    /** Phone + Messages + chosen bag, de-duplicated, existing packages only. */
+    /** Phone + chosen bag, de-duplicated, existing packages only. */
     private fun allowedApps(): List<String> {
         val out = mutableListOf<String>()
         Apps.defaultPhonePackage(this)?.let { out.add(it) }
-        Apps.defaultSmsPackage(this)?.let { if (it !in out) out.add(it) }
         for (pkg in Prefs.bag(this).sortedBy { Apps.label(this, it).lowercase() }) {
             if (pkg !in out) out.add(pkg)
         }
@@ -331,7 +334,7 @@ class BlockActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
-            setImageResource(R.drawable.logo_flat)
+            setImageResource(R.drawable.ic_launcher_foreground)
         })
         page.addView(Ui.spacer(this, 20))
         page.addView(Ui.text(this, "Well done", 34f, Ui.CREAM, bold = true).apply {

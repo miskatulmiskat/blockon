@@ -63,6 +63,39 @@ object Apps {
         } catch (_: Exception) { null }
     }
 
+    /** Current keyboard (IME) package, e.g. Gboard. Never blocked. */
+    fun imePackage(c: Context): String? = try {
+        val flat = android.provider.Settings.Secure.getString(
+            c.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD
+        )
+        flat?.substringBefore('/')
+    } catch (_: Exception) { null }
+
+    /**
+     * Transient system screens a Bag app legitimately opens: keyboard,
+     * share sheet, file/photo picker, permission dialogs, installer.
+     * These must never trigger the lock screen.
+     */
+    fun isTransientSystem(c: Context, pkg: String): Boolean {
+        if (pkg == imePackage(c)) return true
+        if (pkg == "android" || pkg == "com.android.systemui") return true
+        val known = setOf(
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            "com.android.documentsui", "com.google.android.documentsui",
+            "com.android.providers.media.module", "com.google.android.providers.media.module",
+            "com.android.packageinstaller", "com.google.android.packageinstaller",
+            "com.android.intentresolver", "com.google.android.intentresolver",
+            "com.android.shell", "com.android.printspooler"
+        )
+        if (pkg in known) return true
+        // Any enabled input method (keyboard) package.
+        return try {
+            val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            imm.enabledInputMethodList.any { it.packageName == pkg }
+        } catch (_: Exception) { false }
+    }
+
     fun isLauncher(c: Context, pkg: String): Boolean = try {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         c.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName == pkg

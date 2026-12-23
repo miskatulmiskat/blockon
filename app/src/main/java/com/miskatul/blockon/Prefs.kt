@@ -32,9 +32,12 @@ object Prefs {
 
     private fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
 
-    // ---------- Bag: Phone + Messages always, plus up to 4 chosen ----------
-    fun bag(c: Context): MutableSet<String> =
-        (p(c).getStringSet("bag", emptySet()) ?: emptySet()).toMutableSet()
+    // ---------- Bag: Phone always, plus up to 4 chosen (Messages only if chosen) ----------
+    fun bag(c: Context): MutableSet<String> {
+        val phone = Apps.defaultPhonePackage(c)
+        return (p(c).getStringSet("bag", emptySet()) ?: emptySet())
+            .filter { it != phone }.take(MAX_BAG).toMutableSet()
+    }
 
     fun setBag(c: Context, s: Set<String>) =
         p(c).edit().putStringSet("bag", s.take(MAX_BAG).toSet()).apply()
@@ -52,7 +55,6 @@ object Prefs {
             "com.samsung.android.dialer"
         )
         Apps.defaultPhonePackage(c)?.let { out.add(it) }
-        Apps.defaultSmsPackage(c)?.let { out.add(it) }
         return out
     }
 
@@ -437,12 +439,17 @@ object Prefs {
     fun setPomo(c: Context, focus: Int, rest: Int, cycles: Int) = p(c).edit()
         .putInt("pomoFocus", focus.coerceIn(1, 240)).putInt("pomoRest", rest.coerceIn(1, 60))
         .putInt("pomoCycles", cycles.coerceIn(2, 8)).apply()
-    fun accent(c: Context) = p(c).getString("accent", "#FF922E") ?: "#FF922E"
-    fun setAccent(c: Context, v: String) = p(c).edit().putString("accent", v).apply()
-    fun themeName(c: Context) = p(c).getString("theme", "Warm dark") ?: "Warm dark"
-    fun setThemeName(c: Context, v: String) = p(c).edit().putString("theme", v).apply()
+    // Fixed brown + orange look; only dark mode on/off (toggle lives on Home).
+    fun darkMode(c: Context) = p(c).getBoolean("darkMode", true)
+    fun setDarkMode(c: Context, v: Boolean) = p(c).edit().putBoolean("darkMode", v).apply()
     fun fontName(c: Context) = p(c).getString("font", "Default") ?: "Default"
     fun setFontName(c: Context, v: String) = p(c).edit().putString("font", v).apply()
+    fun fontScale(c: Context) = p(c).getFloat("fontScale", 1f).coerceIn(0.85f, 1.25f)
+    fun setFontScale(c: Context, v: Float) = p(c).edit().putFloat("fontScale", v.coerceIn(0.85f, 1.25f)).apply()
+    fun websiteBlockOn(c: Context) = p(c).getBoolean("websiteBlock", true)
+    fun setWebsiteBlockOn(c: Context, v: Boolean) = p(c).edit().putBoolean("websiteBlock", v).apply()
+    fun serviceAliveAt(c: Context) = p(c).getLong("serviceAliveAt", 0)
+    fun markServiceAlive(c: Context) = p(c).edit().putLong("serviceAliveAt", System.currentTimeMillis()).apply()
     fun motivation(c: Context) = p(c).getString("motivation", "") ?: ""
     fun setMotivation(c: Context, v: String) = p(c).edit().putString("motivation", v.trim()).apply()
     fun setupDone(c: Context): Boolean {
