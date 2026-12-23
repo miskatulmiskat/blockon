@@ -2,16 +2,17 @@
 
 Free Android app blocker. No payment, no locked features.
 
-Current version: **v1.2.0**
+Current version: **v1.3.0**
 
-Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.2.0/blockon.apk
+Download: https://github.com/miskatulmiskat/blockon/releases/download/v1.3.0/blockon.apk
 Website: https://blockon.pages.dev
 
 ## Features
 
 Four simple tabs: **Home · Limit · Routine · Stats**
 
-- **Timer** — tap the ring, scroll the wheel (no typing), up to 8 hours; last choice remembered
+- **Timer** — signature vertical drag selector: drag up for more time, down for less, presets 25/45/60/90 and exact +/−, up to 8 hours; last choice remembered
+- **Premium dark design** — deep black surfaces, refined orange, floating navigation, grouped settings
 - **Bag** — Phone + Messages always stay open, plus up to 4 apps you choose; everything else is blocked during a session
 - **Pomodoro** — your focus / rest / cycles on wheels, remembered
 - **Routines** — up to 5 routines that auto-start on schedule, including routines that cross midnight
@@ -22,7 +23,7 @@ Four simple tabs: **Home · Limit · Routine · Stats**
 - **Custom look** — accent color, theme, font, motivation line, settings PIN lock
 - **Notifications are never blocked**
 - **Website blocking** — block distracting sites in your browser
-- **Stats** — streak, stats, and your most-blocked apps
+- **Stats** — today/week/month charts, streak, achievements, most-blocked apps and real session history (analytics live in Stats, not Home)
 - **Lock screen** — full lock screen during a session, with no pause and no end button
 
 BlockOn puts a firm lock screen between you and your apps during a session. Like any Android blocker, it can still be turned off by changing permissions in Settings — it helps you stick to your decision, it doesn't make bypassing impossible.
@@ -44,7 +45,7 @@ Accessibility is used only to see which app is open and the browser address bar 
 
 ## Build
 
-GitHub Actions builds `blockon.apk` and publishes release **v1.2.0**.
+GitHub Actions builds `blockon.apk` and publishes release **v1.3.0**.
 
 Optional signing: if these repository secrets are set, the build is signed with that key (so updates install over the previous version); otherwise a debug-signed APK is produced.
 

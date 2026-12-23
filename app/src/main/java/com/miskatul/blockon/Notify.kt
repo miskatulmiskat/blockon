@@ -80,14 +80,20 @@ object Notify {
         } catch (_: Exception) { }
     }
 
-    fun sessionDone(c: Context, minutes: Int) =
+    fun sessionDone(c: Context, minutes: Int) {
+        if (!Prefs.notifyDone(c)) return
         alert(c, ID_DONE, "Well done", "You focused ${Ui.fmtMinutes(minutes.toLong())}. Streak: ${Prefs.streak(c)} day(s).")
+    }
 
-    fun routineSoon(c: Context, name: String, startAt: Long) =
+    fun routineSoon(c: Context, name: String, startAt: Long) {
+        if (!Prefs.notifyRoutine(c)) return
         alert(c, ID_ROUTINE, "Routine in 5 minutes", "$name starts at ${Ui.fmtClockTime(startAt)}. Apps will be blocked.")
+    }
 
-    fun routineStarted(c: Context, name: String, endAt: Long) =
+    fun routineStarted(c: Context, name: String, endAt: Long) {
+        if (!Prefs.notifyRoutine(c)) return
         alert(c, ID_ROUTINE, "Routine started", "$name is blocking until ${Ui.fmtClockTime(endAt)}.")
+    }
 
     fun limitFiveLeft(c: Context, appLabel: String) =
         alert(c, ID_LIMIT, "5 minutes left", "$appLabel will be blocked for today in about 5 minutes.")

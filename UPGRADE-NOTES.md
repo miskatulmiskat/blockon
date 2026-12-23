@@ -77,3 +77,78 @@ Test on a real phone (not only an emulator), ideally a fresh install:
 - Notifications are NEVER blocked or paused.
 - Bag chosen max changed 5 → 4 (Phone + 4). Existing 5th chosen app is dropped on upgrade.
 - Test: wheel pickers, small phone Home fit, pause countdown, Reels/Shorts in YT/IG/FB, open limit, PIN lock, tree growth, notification shade during session.
+
+## v1.3.0 — Premium modernization (2026-12-23)
+
+Existing app upgraded in place; no rewrite. All v1.2 features, blocking
+logic, permissions and stored data (Bag, routines, limits, stats,
+customization, PIN) are preserved. Notifications are never blocked.
+
+### Changed
+- Design system: deep black `#080808`, surfaces `#171717/#202020/#262626`,
+  orange `#FF922E/#F47719/#FFB36F`, text `#FFF2E8/#AAA39D`, border
+  `#303030`, success/warning/error colors. Stored theme/accent/font
+  choices still apply ("Warm dark" now maps to the premium palette).
+- Floating bottom navigation with icons + labels, selected pill,
+  56dp targets, press feedback, page/bottom-sheet transitions.
+- **Signature vertical drag timer** (`VerticalTimerView` in Ui.kt):
+  drag up = more time, drag down = less; dynamic tick scale (major
+  15 min, minor 5 min), orange selected region, chevron handle,
+  velocity-sensitive gain, 5-min snap, haptics, presets 25/45/60/90,
+  exact −5/−1/+1/+5 controls, Done applies / Cancel discards,
+  TalkBack range + scroll actions. Used for focus time, setup time
+  and daily-limit time (with Off). Clock/PIN/open-count keep wheels.
+- Home: segmented Timer/Pomodoro control, bag count, active break/
+  session status. No daily analytics on Home.
+- Pomodoro setup: focus/rest/cycles steppers with total summary.
+  (Long break is not part of the existing engine, so it is not faked.)
+- Bag: category groups (Communication/Productivity/Entertainment/
+  Education/Other via Android app category), search, Save/Cancel
+  with snapshot revert.
+- Limit: date header, empty state, approaching-limit warning,
+  usage-unavailable state, remaining time, vertical time selector.
+- Routine: next-routine card, illustrated empty state, active/off
+  state, overlap warning (overlaps still merge), 48dp day chips.
+- Stats: Today/Week/Month selector, interactive rounded bar chart
+  (tap a bar for that day), streak/sessions/average cards,
+  achievement + tree, most-blocked per period (blocked attempts,
+  not usage), real focus history recorded from v1.3.0 onward
+  (older sessions have no history entries; empty state says so).
+- Settings groups: General (accent/theme/font/haptics/motivation),
+  Focus (pause/Reels), blocked websites, settings PIN, App
+  management, Notifications (routine/done toggles that really gate
+  those alerts), Privacy & data (on-device note + reset with
+  confirmation), About v1.3.0.
+- Lock/blocked screen: BlockOn branding, "Stay focused", premium
+  countdown; completion screen shows real summary + subtle animation.
+- Onboarding welcome with brand line; existing users are not forced
+  through setup again.
+- Version 1.3.0 / versionCode 4; workflow release v1.3.0; site updated.
+
+### Bug checks (3x)
+1. All XML parses; manifest classes exist; drawable refs resolve;
+   brace/paren/bracket balance clean in all Kotlin files; version
+   consistent (gradle/workflow/site/README); old palette gone.
+2. Logic review: fixed Float/Int canvas type errors in the new
+   custom views; audited trailing lambdas, `Ui.dp(this,…)` scope,
+   nested limit dialog, reset-during-session guard, history
+   recording before session clear.
+3. Simulations pass: selector snap/clamp/presets/exact, routine
+   overlap incl. midnight, history trim to 100, stats totals,
+   bag/routine caps unchanged, Home contains no analytics calls.
+
+### Honest limits
+- Not compiled locally (no Java/Android SDK on VM); first compile is
+  GitHub Actions on deploy. Phone test not done.
+- Signing unchanged: same-key only if BLOCKON_* secrets are set,
+  otherwise debug-signed (uninstall previous version first).
+- Reels/Shorts detection remains best-effort. Blocking can still be
+  turned off via Android permission settings; not bypass-proof.
+
+### Phone test checklist
+1. Install over/uninstall-first, open: data (Bag/routines/limits) intact.
+2. Home ring tap → vertical selector: drag up/down, presets, +/−, Cancel discards, Done applies.
+3. Start 15-min session: lock screen, tree, notification shade opens, call works, ends at 00:00, completion summary.
+4. Pomodoro steppers + break; Limit vertical selector + Off; Routine overlap warning.
+5. Stats period switch, tap bars, history after a completed session.
+6. Settings groups, haptics off, notification toggles, reset (only if intended).

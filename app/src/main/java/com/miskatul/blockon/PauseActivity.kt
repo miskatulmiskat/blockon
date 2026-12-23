@@ -79,7 +79,7 @@ class PauseActivity : Activity() {
             val pad = Ui.dp(this@PauseActivity, 28)
             setPadding(pad, pad, pad, pad)
         }
-        page.addView(Ui.text(this, "WAIT A MOMENT", 13f, Ui.MUTED, bold = true).apply {
+        page.addView(Ui.text(this, "STAY FOCUSED", 13f, Ui.MUTED, bold = true).apply {
             gravity = Gravity.CENTER; letterSpacing = 0.18f
         })
         page.addView(Ui.spacer(this, 14))
@@ -98,7 +98,7 @@ class PauseActivity : Activity() {
         }
         page.addView(Ui.spacer(this, 30))
         if (!done) {
-            page.addView(Ui.text(this, "$secondsLeft", 84f, Ui.ORANGE, bold = true).apply {
+            page.addView(Ui.text(this, "$secondsLeft", 84f, Ui.CREAM, bold = true).apply {
                 gravity = Gravity.CENTER
             })
         } else {

@@ -137,12 +137,26 @@ class BlockActivity : Activity() {
             setPadding(pad, Ui.dp(this@BlockActivity, 36), pad, pad)
         }
 
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        brandRow.addView(ImageView(this).apply {
+            val size = Ui.dp(this@BlockActivity, 34)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+                .apply { rightMargin = Ui.dp(this@BlockActivity, 10) }
+            setImageResource(R.drawable.logo_flat)
+            contentDescription = "BlockOn logo"
+        })
+        brandRow.addView(Ui.text(this, "BlockOn", 20f, Ui.CREAM, bold = true))
+        page.addView(brandRow)
+        page.addView(Ui.spacer(this, 18))
         page.addView(Ui.text(
             this,
             when {
                 reason == "reels" && !blocking -> "REELS / SHORTS BLOCKED"
                 limitActive -> "DAILY LIMIT REACHED"
-                else -> "FOCUS MODE"
+                else -> "STAY FOCUSED"
             },
             13f, Ui.MUTED, bold = true
         ).apply { gravity = Gravity.CENTER; letterSpacing = 0.18f })
@@ -178,7 +192,7 @@ class BlockActivity : Activity() {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        timerText = Ui.text(this, "00:00", 56f, Ui.PEACH, bold = true).apply {
+        timerText = Ui.text(this, "00:00", 58f, Ui.CREAM, bold = true).apply {
             gravity = Gravity.CENTER
         }
         center.addView(timerText)
@@ -341,11 +355,22 @@ class BlockActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         })
+        page.addView(Ui.spacer(this, 10))
+        page.addView(Ui.text(
+            this,
+            "${Prefs.completions(this)} sessions completed · ${Ui.fmtMinutes(Prefs.statsForDay(this, System.currentTimeMillis()))} focused today",
+            14f, Ui.MUTED
+        ).apply { gravity = Gravity.CENTER })
         page.addView(Ui.spacer(this, 24))
         page.addView(Ui.bigButton(this, "DONE") {
             Prefs.clearWellDone(this)
             finish()
         })
         setContentView(page)
+        page.alpha = 0f
+        page.scaleX = 0.96f
+        page.scaleY = 0.96f
+        page.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 }

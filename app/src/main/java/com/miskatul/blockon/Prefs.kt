@@ -196,6 +196,8 @@ object Prefs {
                 else -> {
                     val planned = plannedFocusMin(c)
                     addStats(c, planned.toLong())
+                    recordHistory(c, sessionStart(c), planned,
+                        if (pomoPhase(c) == "block" || pomoCyclesLeft(c) > 0) "Pomodoro" else "Timer")
                     val done = p(c).getInt("completions", 0) + 1
                     p(c).edit()
                         .putInt("completions", done)
@@ -435,7 +437,7 @@ object Prefs {
     fun setPomo(c: Context, focus: Int, rest: Int, cycles: Int) = p(c).edit()
         .putInt("pomoFocus", focus.coerceIn(1, 240)).putInt("pomoRest", rest.coerceIn(1, 60))
         .putInt("pomoCycles", cycles.coerceIn(2, 8)).apply()
-    fun accent(c: Context) = p(c).getString("accent", "#FF8A2A") ?: "#FF8A2A"
+    fun accent(c: Context) = p(c).getString("accent", "#FF922E") ?: "#FF922E"
     fun setAccent(c: Context, v: String) = p(c).edit().putString("accent", v).apply()
     fun themeName(c: Context) = p(c).getString("theme", "Warm dark") ?: "Warm dark"
     fun setThemeName(c: Context, v: String) = p(c).edit().putString("theme", v).apply()
@@ -528,6 +530,82 @@ object Prefs {
             done >= 1 -> "🌱" to "First session done"
             else -> "🌱" to "Finish a session to earn a badge"
         }
+    }
+
+
+    // ---------- v1.3 settings: haptics + notification preferences ----------
+    fun hapticsOn(c: Context) = p(c).getBoolean("hapticsOn", true)
+    fun setHapticsOn(c: Context, v: Boolean) = p(c).edit().putBoolean("hapticsOn", v).apply()
+    fun notifyRoutine(c: Context) = p(c).getBoolean("notifyRoutine", true)
+    fun setNotifyRoutine(c: Context, v: Boolean) = p(c).edit().putBoolean("notifyRoutine", v).apply()
+    fun notifyDone(c: Context) = p(c).getBoolean("notifyDone", true)
+    fun setNotifyDone(c: Context, v: Boolean) = p(c).edit().putBoolean("notifyDone", v).apply()
+
+    // ---------- Real session history (recorded from v1.3.0 onward) ----------
+    data class HistoryEntry(val startTs: Long, val minutes: Int, val type: String)
+
+    fun recordHistory(c: Context, startTs: Long, minutes: Int, type: String) {
+        if (minutes <= 0) return
+        try {
+            val arr = try { JSONArray(p(c).getString("history", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+            val o = JSONObject()
+            o.put("start", if (startTs > 0) startTs else System.currentTimeMillis() - minutes * 60_000L)
+            o.put("minutes", minutes)
+            o.put("type", type)
+            arr.put(o)
+            // keep the most recent 100 sessions
+            val trimmed = JSONArray()
+            for (i in maxOf(0, arr.length() - 100) until arr.length()) trimmed.put(arr.getJSONObject(i))
+            p(c).edit().putString("history", trimmed.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
+    fun history(c: Context): List<HistoryEntry> {
+        val out = mutableListOf<HistoryEntry>()
+        try {
+            val arr = JSONArray(p(c).getString("history", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(HistoryEntry(o.optLong("start", 0), o.optInt("minutes", 0), o.optString("type", "Timer")))
+            }
+        } catch (_: Exception) { }
+        return out.sortedByDescending { it.startTs }
+    }
+
+    /** Focus minutes for each of the last [days] days, oldest first. */
+    fun dailySeries(c: Context, days: Int): List<Pair<Long, Long>> {
+        val out = mutableListOf<Pair<Long, Long>>()
+        for (offset in days - 1 downTo 0) {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, -offset)
+            out.add(cal.timeInMillis to statsForDay(c, cal.timeInMillis))
+        }
+        return out
+    }
+
+    /** Most-blocked app over the last [days] days (real blocked-attempt counts). */
+    fun mostBlocked(c: Context, days: Int): Pair<String, Int>? {
+        val totals = mutableMapOf<String, Int>()
+        for (offset in 0 until days) {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, -offset)
+            val key = "blocked_" + dayKey(cal.timeInMillis)
+            try {
+                val o = JSONObject(p(c).getString(key, "{}") ?: "{}")
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    totals[k] = (totals[k] ?: 0) + o.optInt(k, 0)
+                }
+            } catch (_: Exception) { }
+        }
+        return totals.maxByOrNull { it.value }?.toPair()
+    }
+
+    /** Clear all BlockOn data on this device (Settings -> Privacy & Data). */
+    fun resetAll(c: Context) {
+        p(c).edit().clear().apply()
+        scheduleAlarms(c)
     }
 
     // ---------- Alarms: session end, routine start, routine 5-min warning ----------

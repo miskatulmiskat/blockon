@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var wellDoneShowing = false
     private var permExpanded = false
     private var settingsUnlocked = false
+    private var statsPeriod = 1 // 0 Today, 1 This Week, 2 This Month
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -111,7 +112,7 @@ class MainActivity : Activity() {
         }
         navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = Ui.rounded(Ui.CARD, 999, this@MainActivity)
+            background = Ui.rounded(Ui.ELEVATED, 999, this@MainActivity)
             val pad = Ui.dp(this@MainActivity, 6)
             setPadding(pad, pad, pad, pad)
             layoutParams = LinearLayout.LayoutParams(
@@ -240,6 +241,10 @@ class MainActivity : Activity() {
             setGravity(Gravity.BOTTOM)
         }
         dialog.show()
+        container.translationY = Ui.dp(this, 60).toFloat()
+        container.alpha = 0f
+        container.animate().translationY(0f).alpha(1f).setDuration(260)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         return dialog
     }
 
@@ -280,24 +285,111 @@ class MainActivity : Activity() {
         return row
     }
 
-    /** Duration wheel: hours + minutes. Result in minutes. */
+    /**
+     * Signature vertical drag-to-set duration selector (v1.3.0).
+     * Drag up = more time, drag down = less. Presets 25/45/60/90,
+     * exact +/- controls, Done applies, Cancel discards.
+     */
+    private fun verticalDurationSheet(
+        title: String,
+        initialMin: Int,
+        maxMin: Int,
+        allowOff: Boolean = false,
+        onDone: (Int) -> Unit
+    ) {
+        var selected = initialMin.coerceIn(0, maxMin)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val bigLabel = Ui.text(this, "", 54f, Ui.CREAM, bold = true).apply {
+            gravity = Gravity.CENTER
+        }
+        val subLabel = Ui.text(this, "Drag up for more · drag down for less", 13f, Ui.MUTED).apply {
+            gravity = Gravity.CENTER
+        }
+        lateinit var selector: VerticalTimerView
+        fun refresh() {
+            bigLabel.text = if (selected == 0) "Off" else Ui.fmtMinutes(selected.toLong())
+            bigLabel.contentDescription = "Selected duration ${bigLabel.text}"
+        }
+        selector = VerticalTimerView(this).apply {
+            minMinutes = 5
+            maxMinutes = maxMin
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 330)
+            )
+            onChange = { mins -> selected = mins; refresh() }
+        }
+        selector.setMinutes(if (selected == 0) 45 else selected, notify = false)
+        if (selected == 0) { /* keep Off until user drags or picks a preset */ }
+        refresh()
+        box.addView(bigLabel)
+        box.addView(subLabel)
+        box.addView(selector)
+
+        // Quick presets
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val presets = if (allowOff) listOf(0, 25, 45, 60, 90) else listOf(25, 45, 60, 90)
+        for (preset in presets) {
+            val chip = Ui.pillButton(
+                this, if (preset == 0) "Off" else "$preset min", filled = preset == selected
+            ) {
+                selected = preset
+                if (preset > 0) selector.setMinutes(preset, notify = false)
+                refresh()
+                showTabRefreshPresets(presetRow, presets, selected)
+            }
+            chip.contentDescription = if (preset == 0) "Turn off" else "Set $preset minutes"
+            chip.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = Ui.dp(this@MainActivity, 6) }
+            presetRow.addView(chip)
+        }
+        box.addView(presetRow)
+        box.addView(Ui.spacer(this, 10))
+
+        // Exact adjustment (accessible alternative to dragging)
+        val exactRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (delta in listOf(-5, -1, 1, 5)) {
+            val btn = Ui.pillButton(this, if (delta > 0) "+$delta" else "$delta", filled = false) {
+                if (selected == 0 && delta < 0) return@pillButton
+                if (selected == 0) selected = 5
+                selector.setExact(selected)
+                selector.adjustExact(delta)
+                selected = selector.minutes
+                refresh()
+            }
+            btn.contentDescription = if (delta > 0) "Add $delta minutes" else "Remove ${-delta} minutes"
+            btn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = Ui.dp(this@MainActivity, 6) }
+            exactRow.addView(btn)
+        }
+        box.addView(exactRow)
+
+        bottomSheet(title, box, "Done", {
+            if (selected < 1 && !allowOff) {
+                Toast.makeText(this, "Choose at least 1 minute", Toast.LENGTH_SHORT).show()
+                false
+            } else { onDone(selected); true }
+        })
+    }
+
+    private fun showTabRefreshPresets(row: LinearLayout, presets: List<Int>, selected: Int) {
+        for (i in presets.indices) {
+            val chip = row.getChildAt(i) as? TextView ?: continue
+            val active = presets[i] == selected
+            chip.background = if (active) Ui.orangeGradient(999, this) else Ui.rounded(Ui.TILE, 999, this)
+            chip.setTextColor(if (active) Ui.DARK_TEXT else Ui.CREAM)
+        }
+    }
+
+    /** Duration selection: signature vertical selector. Result in minutes. */
     private fun durationSheet(
         title: String,
         initialMin: Int,
         maxMin: Int,
         onDone: (Int) -> Unit
-    ) {
-        val maxHour = maxMin / 60
-        val hourWheel = wheel((0..maxHour).map { "$it" }, (initialMin / 60).coerceAtMost(maxHour))
-        val minWheel = wheel((0..59).map { "%02d".format(it) }, initialMin % 60)
-        bottomSheet(title, wheelRow(listOf(hourWheel to "Hour", minWheel to "Minute")), "Done", {
-            val total = hourWheel.value * 60 + minWheel.value
-            if (total < 1 || total > maxMin) {
-                Toast.makeText(this, "Choose 1 minute to ${Ui.fmtMinutes(maxMin.toLong())}", Toast.LENGTH_SHORT).show()
-                false
-            } else { onDone(total); true }
-        })
-    }
+    ) = verticalDurationSheet(title, initialMin, maxMin, allowOff = false, onDone = onDone)
 
     /** Clock wheel: hour + minute + AM/PM. Result minutes from midnight. */
     private fun clockSheet(title: String, initialMin: Int, onDone: (Int) -> Unit) {
@@ -319,19 +411,55 @@ class MainActivity : Activity() {
         )
     }
 
+    /** Pomodoro setup: focus / rest / cycles with steppers + summary. */
     private fun pomoSheet() {
-        val focusWheel = wheel((5..120 step 5).map { "$it" }, ((Prefs.pomoFocus(this) - 5) / 5).coerceIn(0, 23))
-        val restWheel = wheel((1..30).map { "$it" }, (Prefs.pomoRest(this) - 1).coerceIn(0, 29))
-        val cycleWheel = wheel((2..8).map { "$it" }, (Prefs.pomoCycles(this) - 2).coerceIn(0, 6))
-        bottomSheet(
-            "🍅 Pomodoro",
-            wheelRow(listOf(focusWheel to "Focus min", restWheel to "Rest min", cycleWheel to "Cycles")),
-            "Done", {
-                Prefs.setPomo(this, 5 + focusWheel.value * 5, restWheel.value + 1, cycleWheel.value + 2)
-                showTab(0)
-                true
+        var focus = Prefs.pomoFocus(this)
+        var rest = Prefs.pomoRest(this)
+        var cycles = Prefs.pomoCycles(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val summary = Ui.text(this, "", 15f, Ui.PEACH, bold = true).apply { gravity = Gravity.CENTER }
+        fun refresh() {
+            val total = cycles * focus + (cycles - 1) * rest
+            summary.text = "$cycles rounds · ${Ui.fmtMinutes(total.toLong())} total"
+        }
+        fun stepper(label: String, value: () -> Int, unit: String, onDelta: (Int) -> Unit): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.rounded(Ui.TILE, 20, this@MainActivity)
+                val pad = Ui.dp(this@MainActivity, 14)
+                setPadding(pad, pad, pad, pad)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = Ui.dp(this@MainActivity, 10) }
             }
-        )
+            row.addView(Ui.text(this, label, 16f, Ui.CREAM, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val valueLabel = Ui.text(this, "${value()} $unit", 17f, Ui.ORANGE, bold = true).apply {
+                gravity = Gravity.CENTER
+                minWidth = Ui.dp(this@MainActivity, 86)
+            }
+            row.addView(Ui.pillButton(this, "−", filled = false) {
+                onDelta(-1); valueLabel.text = "${value()} $unit"; refresh()
+            }.apply { contentDescription = "Decrease $label" })
+            row.addView(valueLabel)
+            row.addView(Ui.pillButton(this, "+", filled = true) {
+                onDelta(1); valueLabel.text = "${value()} $unit"; refresh()
+            }.apply { contentDescription = "Increase $label" })
+            return row
+        }
+        box.addView(stepper("🍅 Focus", { focus }, "min") { d -> focus = (focus + d * 5).coerceIn(5, 120) })
+        box.addView(stepper("☕ Rest", { rest }, "min") { d -> rest = (rest + d).coerceIn(1, 30) })
+        box.addView(stepper("🔁 Cycles", { cycles }, "rounds") { d -> cycles = (cycles + d).coerceIn(2, 8) })
+        box.addView(Ui.spacer(this, 6))
+        box.addView(summary)
+        refresh()
+        bottomSheet("Pomodoro", box, "Done", {
+            Prefs.setPomo(this, focus, rest, cycles)
+            showTab(0)
+            true
+        })
     }
 
     private fun pinSheet(title: String, onDone: (String) -> Boolean) {
@@ -468,6 +596,10 @@ class MainActivity : Activity() {
         }
         scroll.addView(page)
         content.addView(scroll)
+        page.alpha = 0f
+        page.translationY = Ui.dp(this, 14).toFloat()
+        page.animate().alpha(1f).translationY(0f).setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         updateStartBar()
         if (rebuildNav) buildNav()
     }
@@ -476,7 +608,7 @@ class MainActivity : Activity() {
         startBar.removeAllViews()
         if (tab == 0 && !sessionRunning()) {
             startBar.visibility = View.VISIBLE
-            startBar.addView(Ui.bigButton(this, "⏻  START FOCUS") { confirmStart() }.apply {
+            startBar.addView(Ui.bigButton(this, "START FOCUS") { confirmStart() }.apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 )
@@ -489,21 +621,32 @@ class MainActivity : Activity() {
     private fun buildNav() {
         navRow.removeAllViews()
         val labels = listOf("Home", "Limit", "Routine", "Stats")
+        val icons = listOf("⌂", "◔", "↻", "▥")
         for (i in labels.indices) {
-            val selected = i == tab || (tab == 5 && i == 0) || (tab == 6 && i == 1)
-            val item = TextView(this).apply {
-                text = labels[i]
-                textSize = 15f
+            val selected = i == tab || (tab == 5 && i == 0) || (tab == 6 && i == 1) ||
+                (tab == 7 && i == 0)
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                typeface = Typeface.create(Ui.font(this@MainActivity), Typeface.BOLD)
-                setTextColor(if (selected) Ui.DARK_TEXT else Ui.MUTED)
                 background = if (selected) Ui.rounded(Ui.ORANGE, 999, this@MainActivity) else null
-                val py = Ui.dp(this@MainActivity, 13)
-                setPadding(0, py, 0, py)
+                setPadding(0, Ui.dp(this@MainActivity, 7), 0, Ui.dp(this@MainActivity, 7))
+                minimumHeight = Ui.dp(this@MainActivity, 56)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 isClickable = true
-                setOnClickListener { showTab(i) }
+                contentDescription = labels[i] + if (selected) ", selected" else ""
+                Ui.pressFeedback(this)
+                setOnClickListener {
+                    if (Prefs.hapticsOn(this@MainActivity))
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    showTab(i)
+                }
             }
+            item.addView(Ui.text(this, icons[i], 17f, if (selected) Ui.DARK_TEXT else Ui.MUTED, bold = true).apply {
+                gravity = Gravity.CENTER
+            })
+            item.addView(Ui.text(this, labels[i], 12f, if (selected) Ui.DARK_TEXT else Ui.MUTED, bold = selected).apply {
+                gravity = Gravity.CENTER
+            })
             navRow.addView(item)
         }
     }
@@ -514,12 +657,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(ImageView(this).apply {
+            contentDescription = "BlockOn logo"
             val size = Ui.dp(this@MainActivity, 44)
             layoutParams = LinearLayout.LayoutParams(size, size)
                 .apply { rightMargin = Ui.dp(this@MainActivity, 12) }
             setImageResource(R.drawable.logo_flat)
         })
-        row.addView(Ui.text(this, title, 26f, Ui.CREAM, bold = true).apply {
+        row.addView(Ui.text(this, title, 27f, Ui.CREAM, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         row.addView(Ui.text(this, pill, 13f, Ui.CREAM, bold = true).apply {
@@ -533,9 +677,11 @@ class MainActivity : Activity() {
         row.addView(Ui.text(this, "⚙", 20f, Ui.CREAM, bold = true).apply {
             gravity = Gravity.CENTER
             background = Ui.rounded(Ui.TILE, 999, this@MainActivity)
-            val size = Ui.dp(this@MainActivity, 44)
+            val size = Ui.dp(this@MainActivity, 48)
             layoutParams = LinearLayout.LayoutParams(size, size)
             isClickable = true
+            contentDescription = "Settings"
+            Ui.pressFeedback(this)
             setOnClickListener { requireUnlock { showTab(4) } }
         })
         page.addView(row)
@@ -545,7 +691,13 @@ class MainActivity : Activity() {
     // ---------------- First-run setup (3 steps) ----------------
     private fun buildSetup(page: LinearLayout) {
         header(page, "BlockOn", "Setup")
-        page.addView(Ui.text(this, "3 step setup, then you are ready.", 15f, Ui.MUTED))
+        page.addView(Ui.text(this, "Welcome to BlockOn", 24f, Ui.CREAM, bold = true))
+        page.addView(Ui.spacer(this, 6))
+        page.addView(Ui.text(
+            this,
+            "Control your time. Protect your focus. Build your discipline.\nStart a focus session and only your Bag apps stay open. 3 quick steps:",
+            15f, Ui.MUTED
+        ))
         page.addView(Ui.spacer(this, 16))
 
         val step1 = Ui.card(this)
@@ -649,7 +801,7 @@ class MainActivity : Activity() {
             when {
                 active && phase == "break" -> "Break · ${Prefs.pomoCyclesLeft(this)} rounds left"
                 active -> "ends ${Ui.fmtClockTime(Prefs.activeUntil(this))}"
-                else -> "tap to change"
+                else -> "tap ring to set time"
             },
             13f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
@@ -674,19 +826,26 @@ class MainActivity : Activity() {
             page.addView(bagRowCard(editable = false))
             page.addView(Ui.text(
                 this,
-                "Session running. Bag and routines cannot be edited until it ends.",
+                if (Prefs.pomoPhase(this) == "break")
+                    "Break time · ${Prefs.pomoCyclesLeft(this)} rounds left. Blocking resumes automatically."
+                else "Session running · ends ${Ui.fmtClockTime(Prefs.activeUntil(this))}. Bag and routines cannot be edited until it ends.",
                 13f, Ui.MUTED
             ).apply { gravity = Gravity.CENTER })
             return
         }
 
-        // Timer / Pomodoro toggle
-        val toggleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        // Timer / Pomodoro segmented control
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.rounded(Ui.TILE, 999, this@MainActivity)
+            val pad = Ui.dp(this@MainActivity, 5)
+            setPadding(pad, pad, pad, pad)
+        }
         val timerBtn = Ui.pillButton(this, "⏱ Timer", filled = !pomoOn) {
             pomoOn = false; Prefs.setPomoMode(this, false); showTab(0)
         }
         timerBtn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { rightMargin = Ui.dp(this@MainActivity, 10) }
+            .apply { rightMargin = Ui.dp(this@MainActivity, 6) }
         val pomoBtn = Ui.pillButton(this, "🍅 Pomodoro", filled = pomoOn) {
             if (pomoOn) pomoSheet()
             else { pomoOn = true; Prefs.setPomoMode(this, true); showTab(0) }
@@ -700,7 +859,7 @@ class MainActivity : Activity() {
             page.addView(Ui.spacer(this, 12))
             page.addView(Ui.text(
                 this,
-                "${Prefs.pomoFocus(this)} focus · ${Prefs.pomoRest(this)} rest · ${Prefs.pomoCycles(this)} cycle",
+                "🍅 ${Prefs.pomoFocus(this)} focus · ${Prefs.pomoRest(this)} rest · ${Prefs.pomoCycles(this)} rounds — tap to edit",
                 15f, Ui.PEACH, bold = true
             ).apply {
                 gravity = Gravity.CENTER
@@ -716,7 +875,7 @@ class MainActivity : Activity() {
     private fun bagRowCard(editable: Boolean): LinearLayout {
         val card = Ui.card(this)
         val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        headerRow.addView(Ui.text(this, "Bag", 16f, Ui.CREAM, bold = true).apply {
+        headerRow.addView(Ui.text(this, "Your Bag · ${Prefs.bag(this).size + 2} apps", 16f, Ui.CREAM, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         if (editable) {
@@ -865,7 +1024,22 @@ class MainActivity : Activity() {
         setPadding(pad, pad, pad, pad)
     }
 
+    private fun appCategory(pkg: String): String = try {
+        when (packageManager.getApplicationInfo(pkg, 0).category) {
+            android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Communication"
+            android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productivity"
+            android.content.pm.ApplicationInfo.CATEGORY_GAME,
+            android.content.pm.ApplicationInfo.CATEGORY_VIDEO,
+            android.content.pm.ApplicationInfo.CATEGORY_AUDIO,
+            android.content.pm.ApplicationInfo.CATEGORY_IMAGE -> "Entertainment"
+            android.content.pm.ApplicationInfo.CATEGORY_NEWS,
+            android.content.pm.ApplicationInfo.CATEGORY_MAPS -> "Education"
+            else -> "Other"
+        }
+    } catch (_: Exception) { "Other" }
+
     private fun buildBagEdit(page: LinearLayout) {
+        val bagSnapshot = Prefs.bag(this).toSet()
         header(page, "Bag", "${Prefs.bag(this).size}/${Prefs.MAX_BAG} chosen")
         page.addView(Ui.text(
             this,
@@ -893,7 +1067,18 @@ class MainActivity : Activity() {
                 query.isEmpty() || it.second.lowercase().contains(query.lowercase())
             }
             if (filtered.isEmpty()) listBox.addView(Ui.text(this, "No app found", 14f, Ui.MUTED))
+            var lastCategory = ""
             for ((pkg, label) in filtered) {
+                if (query.isEmpty()) {
+                    val cat = appCategory(pkg)
+                    if (cat != lastCategory) {
+                        lastCategory = cat
+                        listBox.addView(Ui.text(this, cat.uppercase(), 12f, Ui.MUTED, bold = true).apply {
+                            letterSpacing = 0.14f
+                            setPadding(0, Ui.dp(this@MainActivity, 14), 0, Ui.dp(this@MainActivity, 8))
+                        })
+                    }
+                }
                 val check = CheckBox(this).apply {
                     isChecked = pkg in bag
                     setOnCheckedChangeListener { _, checked ->
@@ -926,7 +1111,18 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         page.addView(Ui.spacer(this, 8))
-        page.addView(Ui.pillButton(this, "Done", filled = true) { showTab(returnTab) })
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(Ui.pillButton(this, "Cancel", filled = false) {
+            Prefs.setBag(this, bagSnapshot)
+            showTab(returnTab)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = Ui.dp(this@MainActivity, 10) }
+        })
+        actionRow.addView(Ui.pillButton(this, "Save bag", filled = true) { showTab(returnTab) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        page.addView(actionRow)
     }
 
     private fun buildPausePicker(page: LinearLayout) {
@@ -1013,7 +1209,7 @@ class MainActivity : Activity() {
 
     // ---------------- Daily limit + open count ----------------
     private fun buildLimit(page: LinearLayout) {
-        header(page, "Daily limit", "Today")
+        header(page, "Daily limit", java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.US).format(java.util.Date()))
         val limits = Prefs.limits(this)
         val openLimits = Prefs.openLimits(this)
         val allPkgs = (limits.keys + openLimits.keys).toSet()
@@ -1038,10 +1234,25 @@ class MainActivity : Activity() {
         ).apply { gravity = Gravity.CENTER })
         page.addView(summary)
 
+        if (allPkgs.isEmpty()) {
+            val empty = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            empty.addView(Ui.text(this, "◔", 40f, Ui.ORANGE, bold = true).apply { gravity = Gravity.CENTER })
+            empty.addView(Ui.spacer(this, 8))
+            empty.addView(Ui.text(this, "No limits yet", 18f, Ui.CREAM, bold = true).apply { gravity = Gravity.CENTER })
+            empty.addView(Ui.spacer(this, 4))
+            empty.addView(Ui.text(
+                this, "Add a daily time or open-count limit for an app. When it runs out, the app stays blocked until midnight.",
+                14f, Ui.MUTED
+            ).apply { gravity = Gravity.CENTER })
+            page.addView(empty)
+        }
         for (pkg in allPkgs.sortedBy { Apps.label(this, it).lowercase() }) {
             val mins = limits[pkg] ?: 0
             val openLimit = openLimits[pkg] ?: 0
-            val used = Prefs.usedTodayMin(this, pkg).coerceAtLeast(0)
+            val usedRaw = Prefs.usedTodayMin(this, pkg)
+            val used = usedRaw.coerceAtLeast(0)
+            val usageUnavailable = usedRaw < 0
+            val approaching = mins > 0 && !usageUnavailable && used >= mins * 0.8 && used < mins
             val opens = Prefs.opensToday(this, pkg)
             val reached = (mins > 0 && used >= mins) || (openLimit > 0 && opens > openLimit)
             val card = Ui.card(this)
@@ -1063,10 +1274,13 @@ class MainActivity : Activity() {
                 this,
                 when {
                     reached -> "Blocked today"
+                    usageUnavailable && mins > 0 -> "Usage unavailable"
+                    approaching -> "Almost there · ${mins - used} min left"
                     mins > 0 -> "${mins - used} min left"
                     else -> "${(openLimit - opens).coerceAtLeast(0)} opens left"
                 },
-                13f, if (reached) Ui.RED else Ui.MUTED, bold = reached
+                13f, when { reached -> Ui.RED; approaching -> Ui.WARNING; else -> Ui.MUTED },
+                bold = reached || approaching
             ))
             card.addView(top)
             if (mins > 0) {
@@ -1075,7 +1289,7 @@ class MainActivity : Activity() {
                     max = mins.coerceAtLeast(1)
                     progress = used.toInt().coerceAtMost(max)
                     progressTintList = android.content.res.ColorStateList.valueOf(
-                        if (reached) Ui.RED else Ui.ORANGE
+                        when { reached -> Ui.RED; approaching -> Ui.WARNING; else -> Ui.ORANGE }
                     )
                     progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.TILE)
                     layoutParams = LinearLayout.LayoutParams(
@@ -1140,12 +1354,11 @@ class MainActivity : Activity() {
         })
     }
 
-    /** Limit wheel sheet: daily time + open count. 0 = off for each. */
+    /** Limit sheet: vertical selector for daily time + open count. 0 = off. */
     private fun limitSheet(pkg: String) {
         val existing = Prefs.limitFor(this, pkg)
         val openExisting = Prefs.openLimitFor(this, pkg)
-        val hourWheel = wheel((0..8).map { "$it" }, (existing / 60).coerceAtMost(8))
-        val minWheel = wheel((0..59).map { "%02d".format(it) }, existing % 60)
+        var mins = existing
         val openValues = listOf(0, 3, 5, 8, 10, 15, 20, 30, 50)
         val openWheel = wheel(
             openValues.map { if (it == 0) "Off" else "$it" },
@@ -1153,11 +1366,30 @@ class MainActivity : Activity() {
         )
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lateinit var dialog: Dialog
-        box.addView(Ui.text(this, "Daily time (0 = off)", 14f, Ui.MUTED, bold = true))
-        box.addView(wheelRow(listOf(hourWheel to "Hour", minWheel to "Minute")))
-        box.addView(Ui.spacer(this, 10))
+        box.addView(Ui.text(this, "Daily time limit", 14f, Ui.MUTED, bold = true))
+        box.addView(Ui.spacer(this, 8))
+        lateinit var timeBtn: TextView
+        timeBtn = Ui.pillButton(
+            this,
+            if (mins == 0) "Set daily time" else "Daily time · ${Ui.fmtMinutes(mins.toLong())}",
+            filled = mins > 0
+        ) {
+            verticalDurationSheet("${Apps.label(this, pkg)} daily limit", mins, 480, allowOff = true) { v ->
+                mins = v
+                timeBtn.text = if (mins == 0) "Set daily time" else "Daily time · ${Ui.fmtMinutes(mins.toLong())}"
+                timeBtn.background = if (mins > 0) Ui.orangeGradient(999, this) else Ui.rounded(Ui.TILE, 999, this)
+                timeBtn.setTextColor(if (mins > 0) Ui.DARK_TEXT else Ui.CREAM)
+            }
+        }
+        timeBtn.contentDescription = "Set daily time limit with vertical selector"
+        box.addView(timeBtn)
+        box.addView(Ui.spacer(this, 14))
         box.addView(Ui.text(this, "Opens per day", 14f, Ui.MUTED, bold = true))
         box.addView(wheelRow(listOf(openWheel to "Opens")))
+        box.addView(Ui.text(
+            this, "When the limit runs out, ${Apps.label(this, pkg)} stays blocked until midnight.",
+            13f, Ui.MUTED
+        ))
         if (existing > 0 || openExisting > 0) {
             box.addView(Ui.spacer(this, 12))
             box.addView(Ui.pillButton(this, "Remove limit", filled = false) {
@@ -1168,7 +1400,6 @@ class MainActivity : Activity() {
             })
         }
         dialog = bottomSheet("${Apps.label(this, pkg)} limit", box, "Save", {
-            val mins = hourWheel.value * 60 + minWheel.value
             val opens = openValues[openWheel.value]
             if (mins == 0 && opens == 0) {
                 Toast.makeText(this, "Set a time or open limit", Toast.LENGTH_SHORT).show()
@@ -1190,14 +1421,47 @@ class MainActivity : Activity() {
         page.addView(Ui.text(this, "Apps are blocked automatically at these times.", 14f, Ui.MUTED))
         page.addView(Ui.spacer(this, 14))
 
+        val next = Prefs.nextRoutine(this)
+        if (next != null) {
+            val nextCard = Ui.card(this, Ui.ELEVATED)
+            nextCard.addView(Ui.text(this, "NEXT ROUTINE", 12f, Ui.ORANGE, bold = true).apply {
+                letterSpacing = 0.16f
+            })
+            nextCard.addView(Ui.spacer(this, 6))
+            nextCard.addView(Ui.text(
+                this, "${next.third} · ${Ui.fmtClockTime(next.first)}",
+                19f, Ui.CREAM, bold = true
+            ))
+            nextCard.addView(Ui.text(
+                this, "Blocks until ${Ui.fmtClockTime(next.second)} · warning 5 min before",
+                13f, Ui.MUTED
+            ))
+            page.addView(nextCard)
+        }
+
         if (routines.isEmpty()) {
-            val card = Ui.card(this)
-            card.addView(Ui.text(this, "No routine yet", 15f, Ui.MUTED))
+            val card = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            card.addView(TreeView(this).apply {
+                growth = 0.35f
+                val size = Ui.dp(this@MainActivity, 96)
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            })
+            card.addView(Ui.text(this, "No routine yet", 18f, Ui.CREAM, bold = true).apply {
+                gravity = Gravity.CENTER
+            })
+            card.addView(Ui.spacer(this, 4))
+            card.addView(Ui.text(
+                this, "Create a routine and BlockOn will block apps automatically — class time, study time, sleep.",
+                14f, Ui.MUTED
+            ).apply { gravity = Gravity.CENTER })
             page.addView(card)
         }
         routines.forEachIndexed { index, r ->
             val card = Ui.card(this)
-            card.addView(Ui.text(this, "${r.name} · ${daysLabel(r.days)}", 14f, Ui.MUTED))
+            card.addView(Ui.text(this, r.name, 18f, Ui.CREAM, bold = true))
+            card.addView(Ui.text(this, daysLabel(r.days) + if (r.on) " · Active" else " · Off", 13f, if (r.on) Ui.ORANGE else Ui.MUTED, bold = true))
             card.addView(Ui.spacer(this, 4))
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1270,6 +1534,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun rangesOverlap(aStart: Int, aEnd: Int, bStart: Int, bEnd: Int): Boolean {
+        fun segments(start: Int, end: Int): List<IntRange> =
+            if (end > start) listOf(start until end) else listOf(start until 1440, 0 until end)
+        return segments(aStart, aEnd).any { a ->
+            segments(bStart, bEnd).any { b -> a.first < b.last + 1 && b.first < a.last + 1 }
+        }
+    }
+
     private fun daysLabel(days: Set<Int>): String {
         if (days.size == 7) return "Every day"
         val names = mapOf(1 to "Su", 2 to "Mo", 3 to "Tu", 4 to "We", 5 to "Th", 6 to "Fr", 7 to "Sa")
@@ -1308,7 +1580,8 @@ class MainActivity : Activity() {
                 chip.setTextColor(if (day in days) Ui.DARK_TEXT else Ui.CREAM)
             }
             chip.textSize = 13f
-            chip.setPadding(0, Ui.dp(this@MainActivity, 10), 0, Ui.dp(this@MainActivity, 10))
+            chip.setPadding(0, Ui.dp(this@MainActivity, 13), 0, Ui.dp(this@MainActivity, 13))
+            chip.minimumHeight = Ui.dp(this@MainActivity, 48)
             chip.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { rightMargin = Ui.dp(this@MainActivity, 4) }
             dayRow.addView(chip)
@@ -1350,6 +1623,15 @@ class MainActivity : Activity() {
                     false
                 } else {
                     val name = nameInput.text.toString().trim().ifEmpty { "Routine" }
+                    // Overlap warning: overlapping routines are merged automatically.
+                    val overlaps = Prefs.routines(this).withIndex().any { (i, other) ->
+                        i != editIndex && other.on && other.days.intersect(days).isNotEmpty() &&
+                            rangesOverlap(startMin, endMin, other.startMin, other.endMin)
+                    }
+                    if (overlaps) Toast.makeText(
+                        this, "Overlaps another routine — they will merge into one block",
+                        Toast.LENGTH_LONG
+                    ).show()
                     val list = Prefs.routines(this)
                     val routine = Routine(name, days, startMin, endMin, existing?.on ?: true)
                     if (editIndex in list.indices) list[editIndex] = routine
@@ -1362,80 +1644,101 @@ class MainActivity : Activity() {
         )
     }
 
-    // ---------------- Stats ----------------
+    // ---------------- Stats (all analytics live here, not Home) ----------------
     private fun buildStats(page: LinearLayout) {
-        header(page, "Stats", "This week")
-        val now = System.currentTimeMillis()
-        val today = Prefs.statsForDay(this, now)
-        val weekCal = Calendar.getInstance()
-        weekCal.add(Calendar.DAY_OF_YEAR, -6)
-        val week = Prefs.statsSince(this, weekCal.timeInMillis)
+        val periodNames = listOf("Today", "This Week", "This Month")
+        header(page, "Stats", periodNames[statsPeriod])
+
+        // Period selector
+        val periodRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.rounded(Ui.TILE, 999, this@MainActivity)
+            val pad = Ui.dp(this@MainActivity, 5)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = Ui.dp(this@MainActivity, 14) }
+        }
+        periodNames.forEachIndexed { i, name ->
+            periodRow.addView(Ui.pillButton(this, name, filled = i == statsPeriod) {
+                statsPeriod = i
+                showTab(3)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 4) }
+                contentDescription = "Show $name statistics"
+            })
+        }
+        page.addView(periodRow)
+
+        val days = when (statsPeriod) { 0 -> 1; 1 -> 7; else -> 30 }
+        val series = Prefs.dailySeries(this, if (days == 1) 7 else days)
+        val periodTotal = if (days == 1) Prefs.statsForDay(this, System.currentTimeMillis())
+            else series.sumOf { it.second }
         val streak = Prefs.streak(this)
+        val sessions = Prefs.completions(this)
+        val history = Prefs.history(this)
+        val avgMin = if (history.isNotEmpty()) history.map { it.minutes }.average().toLong() else 0L
 
         val card = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        card.addView(Ui.text(this, "FOCUSED TODAY", 13f, Ui.MUTED, bold = true).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.18f
-        })
+        card.addView(Ui.text(
+            this,
+            when (statsPeriod) { 0 -> "FOCUSED TODAY"; 1 -> "FOCUSED THIS WEEK"; else -> "FOCUSED THIS MONTH" },
+            13f, Ui.MUTED, bold = true
+        ).apply { gravity = Gravity.CENTER; letterSpacing = 0.18f })
         card.addView(Ui.spacer(this, 8))
-        card.addView(Ui.text(this, Ui.fmtMinutes(today), 56f, Ui.PEACH, bold = true).apply {
+        card.addView(Ui.text(this, Ui.fmtMinutes(periodTotal), 54f, Ui.CREAM, bold = true).apply {
             gravity = Gravity.CENTER
         })
-        card.addView(Ui.spacer(this, 18))
+        card.addView(Ui.spacer(this, 16))
 
-        val days = (6 downTo 0).map { offset ->
-            val c = Calendar.getInstance(); c.add(Calendar.DAY_OF_YEAR, -offset)
-            c to Prefs.statsForDay(this, c.timeInMillis)
-        }
-        val maxVal = days.maxOf { it.second }.coerceAtLeast(1)
-        val barRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-        }
         val dayLetters = arrayOf("S", "M", "T", "W", "T", "F", "S")
-        for ((index, pair) in days.withIndex()) {
-            val (c, value) = pair
-            val isToday = index == days.lastIndex
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val barH = (14 + (value.toFloat() / maxVal) * 110).toInt()
-            col.addView(View(this).apply {
-                background = Ui.rounded(
-                    if (isToday) Ui.ORANGE else Color.parseColor("#8A7364"),
-                    999, this@MainActivity
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    Ui.dp(this@MainActivity, 34), Ui.dp(this@MainActivity, barH)
-                ).apply { gravity = Gravity.CENTER_HORIZONTAL }
-            })
-            col.addView(Ui.spacer(this, 6))
-            col.addView(Ui.text(this, dayLetters[c.get(Calendar.DAY_OF_WEEK) - 1], 13f, Ui.MUTED).apply {
-                gravity = Gravity.CENTER
-            })
-            barRow.addView(col)
+        val chartValues = series.map { it.second }
+        val chartLabels = series.map { (ts, _) ->
+            val c = Calendar.getInstance(); c.timeInMillis = ts
+            if (days == 30) "${c.get(Calendar.DAY_OF_MONTH)}"
+            else dayLetters[c.get(Calendar.DAY_OF_WEEK) - 1]
         }
-        card.addView(barRow)
+        val selectedLabel = Ui.text(this, "Tap a bar to see that day", 13f, Ui.MUTED).apply {
+            gravity = Gravity.CENTER
+        }
+        val chart = BarChartView(this).apply {
+            values = chartValues
+            labels = chartLabels
+            selectedIndex = chartValues.lastIndex
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 190)
+            )
+            onSelect = { idx ->
+                val (ts, value) = series[idx]
+                val date = java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.US)
+                    .format(java.util.Date(ts))
+                selectedLabel.text = "$date · ${Ui.fmtMinutes(value)} focused"
+                selectedLabel.setTextColor(Ui.ORANGE)
+            }
+        }
+        card.addView(chart)
+        card.addView(Ui.spacer(this, 8))
+        card.addView(selectedLabel)
         page.addView(card)
 
         val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val statCards = listOf(
             Triple("$streak", "day streak", true),
-            Triple(Ui.fmtMinutes(week), "this week", false),
-            Triple("${Prefs.completions(this)}", "sessions", false)
+            Triple("$sessions", "sessions", false),
+            Triple(if (avgMin > 0) Ui.fmtMinutes(avgMin) else "—", "avg session", false)
         )
         for ((value, label, highlight) in statCards) {
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = Ui.rounded(if (highlight) Ui.CREAM else Ui.TILE, 24, this@MainActivity)
+                background = Ui.rounded(if (highlight) Ui.ORANGE else Ui.TILE, 24, this@MainActivity)
                 setPadding(0, Ui.dp(this@MainActivity, 18), 0, Ui.dp(this@MainActivity, 18))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { rightMargin = Ui.dp(this@MainActivity, 10) }
             }
             col.addView(Ui.text(
-                this, value, 26f, if (highlight) Ui.DARK_TEXT else Ui.CREAM, bold = true
+                this, value, 25f, if (highlight) Ui.DARK_TEXT else Ui.CREAM, bold = true
             ).apply { gravity = Gravity.CENTER })
             col.addView(Ui.text(
                 this, label, 13f, if (highlight) Ui.DARK_TEXT else Ui.MUTED
@@ -1445,7 +1748,7 @@ class MainActivity : Activity() {
         page.addView(statsRow)
         page.addView(Ui.spacer(this, 14))
 
-        // Badge + tree
+        // Badge + tree (achievements)
         val badgeCard = Ui.card(this)
         val (badgeIcon, badgeLabel) = Prefs.badge(this)
         val badgeRow = LinearLayout(this).apply {
@@ -1454,10 +1757,10 @@ class MainActivity : Activity() {
         }
         badgeRow.addView(TreeView(this).apply {
             growth = when {
-                Prefs.completions(this@MainActivity) >= 25 -> 1f
-                Prefs.completions(this@MainActivity) >= 10 -> 0.8f
-                Prefs.completions(this@MainActivity) >= 5 -> 0.55f
-                Prefs.completions(this@MainActivity) >= 1 -> 0.3f
+                sessions >= 25 -> 1f
+                sessions >= 10 -> 0.8f
+                sessions >= 5 -> 0.55f
+                sessions >= 1 -> 0.3f
                 else -> 0.05f
             }
             val size = Ui.dp(this@MainActivity, 72)
@@ -1465,23 +1768,69 @@ class MainActivity : Activity() {
                 .apply { rightMargin = Ui.dp(this@MainActivity, 14) }
         })
         val badgeTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        badgeTexts.addView(Ui.text(this, "$badgeIcon  Badge", 17f, Ui.CREAM, bold = true))
+        badgeTexts.addView(Ui.text(this, "$badgeIcon  Achievement", 17f, Ui.CREAM, bold = true))
         badgeTexts.addView(Ui.text(this, badgeLabel, 14f, Ui.MUTED))
         badgeRow.addView(badgeTexts)
         badgeCard.addView(badgeRow)
         page.addView(badgeCard)
 
-        val most = Prefs.mostBlockedToday(this)
+        // Most blocked (blocked attempts, not usage)
+        val most = Prefs.mostBlocked(this, days)
         val mostCard = Ui.card(this)
         mostCard.addView(Ui.text(this, "Most blocked", 17f, Ui.CREAM, bold = true))
         mostCard.addView(Ui.spacer(this, 4))
-        mostCard.addView(Ui.text(
-            this,
-            if (most != null) "${Apps.label(this, most.first)}, ${most.second} tries today"
-            else "Nothing blocked yet today",
-            14f, Ui.MUTED
-        ))
+        if (most != null) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(ImageView(this).apply {
+                val size = Ui.dp(this@MainActivity, 38)
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 12) }
+                Apps.icon(this@MainActivity, most.first)?.let { setImageDrawable(it) }
+            })
+            row.addView(Ui.text(
+                this,
+                "${Apps.label(this, most.first)} · ${most.second} blocked ${if (most.second == 1) "try" else "tries"}",
+                15f, Ui.MUTED
+            ))
+            mostCard.addView(row)
+        } else {
+            mostCard.addView(Ui.text(this, "Nothing blocked in this period yet", 14f, Ui.MUTED))
+        }
         page.addView(mostCard)
+
+        // Focus history (real recorded sessions)
+        val historyCard = Ui.card(this)
+        historyCard.addView(Ui.text(this, "Focus history", 17f, Ui.CREAM, bold = true))
+        historyCard.addView(Ui.spacer(this, 8))
+        if (history.isEmpty()) {
+            historyCard.addView(Ui.text(
+                this,
+                "No completed session recorded yet. Finish a session and it will appear here.",
+                14f, Ui.MUTED
+            ))
+        } else {
+            for (entry in history.take(10)) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, Ui.dp(this@MainActivity, 9), 0, Ui.dp(this@MainActivity, 9))
+                }
+                val dateText = java.text.SimpleDateFormat("EEE, d MMM · h:mm a", java.util.Locale.US)
+                    .format(java.util.Date(entry.startTs))
+                row.addView(Ui.text(this, dateText, 14f, Ui.CREAM).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(Ui.text(
+                    this, "${entry.type} · ${Ui.fmtMinutes(entry.minutes.toLong())} ✓",
+                    13f, Ui.ORANGE, bold = true
+                ))
+                historyCard.addView(row)
+            }
+        }
+        page.addView(historyCard)
     }
 
     // ---------------- Settings ----------------
@@ -1495,6 +1844,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, Ui.dp(this@MainActivity, 13), 0, Ui.dp(this@MainActivity, 13))
+            minimumHeight = Ui.dp(this@MainActivity, 52)
             if (onClick != null) {
                 isClickable = true
                 setOnClickListener { onClick() }
@@ -1526,7 +1876,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettings(page: LinearLayout) {
-        header(page, "Settings", "v1.2.0")
+        header(page, "Settings", "v1.3.0")
 
         // One-line permission row; tap expands the list.
         page.addView(permissionRow())
@@ -1544,10 +1894,10 @@ class MainActivity : Activity() {
 
         // Look customization
         val look = Ui.card(this)
-        look.addView(Ui.text(this, "Look", 17f, Ui.CREAM, bold = true))
+        look.addView(Ui.text(this, "General", 17f, Ui.CREAM, bold = true))
         look.addView(settingRow("Accent color", "●") {
             val colors = listOf(
-                "Orange" to "#FF8A2A", "Green" to "#4CAF50", "Blue" to "#42A5F5",
+                "Orange" to "#FF922E", "Green" to "#55C878", "Blue" to "#42A5F5",
                 "Purple" to "#AB7BE8", "Pink" to "#EC6FA5", "Teal" to "#26B8A6"
             )
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1592,6 +1942,10 @@ class MainActivity : Activity() {
                 showTab(4)
             }
         })
+        look.addView(settingRow("Haptic feedback", "", toggle = Switch(this).apply {
+            isChecked = Prefs.hapticsOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setHapticsOn(this@MainActivity, v) }
+        }))
         look.addView(settingRow(
             "Motivation line",
             Prefs.motivation(this).ifEmpty { "Not set" }
@@ -1615,7 +1969,7 @@ class MainActivity : Activity() {
 
         // Blocking extras
         val extras = Ui.card(this)
-        extras.addView(Ui.text(this, "Extra blocking", 17f, Ui.CREAM, bold = true))
+        extras.addView(Ui.text(this, "Focus", 17f, Ui.CREAM, bold = true))
         extras.addView(settingRow("5 second pause", "", toggle = Switch(this).apply {
             isChecked = Prefs.pauseOn(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setPauseOn(this@MainActivity, v) }
@@ -1706,12 +2060,74 @@ class MainActivity : Activity() {
         }
         page.addView(lockCard)
 
+        // App management
+        val appMgmt = Ui.card(this)
+        appMgmt.addView(Ui.text(this, "App management", 17f, Ui.CREAM, bold = true))
+        appMgmt.addView(settingRow("Allowed apps (Bag)", "${Prefs.bag(this).size}/${Prefs.MAX_BAG}") {
+            if (!sessionRunning()) { returnTab = 4; showTab(5) }
+            else Toast.makeText(this, "Bag cannot be edited during a session", Toast.LENGTH_SHORT).show()
+        })
+        appMgmt.addView(settingRow("Daily limits", "${Prefs.limits(this).size} apps") { showTab(1) })
+        appMgmt.addView(settingRow("Routines", "${Prefs.routines(this).size} routines") { showTab(2) })
+        page.addView(appMgmt)
+
+        // Notifications (real toggles; notifications are never blocked)
+        val notif = Ui.card(this)
+        notif.addView(Ui.text(this, "Notifications", 17f, Ui.CREAM, bold = true))
+        notif.addView(settingRow("Routine alerts", "", toggle = Switch(this).apply {
+            isChecked = Prefs.notifyRoutine(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setNotifyRoutine(this@MainActivity, v) }
+        }))
+        notif.addView(settingRow("Session done alert", "", toggle = Switch(this).apply {
+            isChecked = Prefs.notifyDone(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setNotifyDone(this@MainActivity, v) }
+        }))
+        notif.addView(Ui.text(
+            this, "BlockOn never blocks your notifications or notification shade.",
+            12f, Ui.MUTED
+        ))
+        page.addView(notif)
+
+        // Privacy & data
+        val privacy = Ui.card(this)
+        privacy.addView(Ui.text(this, "Privacy & data", 17f, Ui.CREAM, bold = true))
+        privacy.addView(Ui.spacer(this, 6))
+        privacy.addView(Ui.text(
+            this,
+            "No account. Bag, routines, limits, stats and history stay only on this device. Nothing is collected or sent anywhere.",
+            13f, Ui.MUTED
+        ))
+        privacy.addView(Ui.spacer(this, 12))
+        privacy.addView(Ui.pillButton(this, "Reset all BlockOn data", filled = false) {
+            if (sessionRunning()) {
+                Toast.makeText(this, "Cannot reset during a session", Toast.LENGTH_SHORT).show()
+                return@pillButton
+            }
+            val confirmBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            confirmBox.addView(Ui.text(
+                this,
+                "This deletes your Bag, routines, limits, stats, history and settings on this device. This cannot be undone.",
+                15f, Ui.CREAM
+            ))
+            bottomSheet("Reset everything?", confirmBox, "Yes, reset", {
+                Prefs.resetAll(this)
+                selectedMinutes = Prefs.lastMinutes(this)
+                pomoOn = false
+                settingsUnlocked = false
+                Ui.applyTheme(this)
+                Toast.makeText(this, "BlockOn data reset", Toast.LENGTH_SHORT).show()
+                showTab(8)
+                true
+            })
+        })
+        page.addView(privacy)
+
         val about = Ui.card(this)
-        about.addView(Ui.text(this, "BlockOn — Break your addiction", 16f, Ui.CREAM, bold = true))
+        about.addView(Ui.text(this, "About · BlockOn v1.3.0", 16f, Ui.CREAM, bold = true))
         about.addView(Ui.spacer(this, 6))
         about.addView(Ui.text(
             this,
-            "Free, offline, no account. All data stays on this device. Notifications are never blocked. The lock screen helps you keep your decision; it can still be turned off from Android Settings permissions.",
+            "Control your time. Protect your focus. Build your discipline.\nFree, offline, no account. All data stays on this device. Notifications are never blocked. The lock screen helps you keep your decision; it can still be turned off from Android Settings permissions.",
             13f, Ui.MUTED
         ))
         page.addView(about)
