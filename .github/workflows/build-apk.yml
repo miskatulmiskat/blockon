@@ -33,11 +33,13 @@ jobs:
         with:
           name: blockon-apk
           path: blockon.apk
-      - name: Release v2.1.0
+      - name: Release v2.2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: BlockOn v2.1.0
+          tag_name: v2.2.0
+          name: BlockOn v2.2.0
           body: |
-            BlockOn v2.1.0 - major update. Download blockon.apk below and install.
+            BlockOn v2.2.0 — focus guard, stats, notifications.
+            Download: https://blockon.pages.dev/blockon.apk
+            Site: https://blockon.pages.dev/
           files: blockon.apk
