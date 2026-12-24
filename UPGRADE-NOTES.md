@@ -1,3 +1,9 @@
+# BlockOn 4.10.0 (versionCode 414)
+
+- Landscape bug fix: digits were showing only in the top half — digit halves rebuilt with exact seam clipping, centred, sized to fit; flip from middle seam kept.
+- Controls no longer overlap date/seconds: reserved top/bottom bars, progress line clear of buttons.
+- Full bug revision pass.
+
 # BlockOn 4.9.0 (versionCode 413)
 
 - Pomodoro cards slightly bigger, gap filled; pen-only edit mark (Home + Study).
