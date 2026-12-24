@@ -1,6 +1,7 @@
 name: Temp unzip v3.0.0
 on:
-  workflow_dispatch:
+  push:
+    branches: [temp-v3.0.0]
 permissions:
   contents: write
 jobs:
