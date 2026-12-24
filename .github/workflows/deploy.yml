@@ -1,0 +1,73 @@
+name: Deploy blockon.zip to main
+
+on:
+  push:
+    branches:
+      - deploy
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: deploy-blockon-zip
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Unzip to main and trigger APK build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout deploy branch
+        uses: actions/checkout@v4
+        with:
+          ref: deploy
+          fetch-depth: 0
+
+      - name: Extract blockon.zip and push it to main
+        id: deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f blockon.zip ]; then
+            echo "::error::blockon.zip was not found at the root of the deploy branch."
+            exit 1
+          fi
+          extract_dir="$RUNNER_TEMP/blockon-extract"
+          rm -rf "$extract_dir"
+          mkdir -p "$extract_dir"
+          unzip -q -o blockon.zip -x '.github/*' -d "$extract_dir"
+          src="$extract_dir"
+          if [ ! -d "$src/app" ]; then
+            mapfile -t entries < <(find "$src" -mindepth 1 -maxdepth 1)
+            if [ "${#entries[@]}" -eq 1 ] && [ -d "${entries[0]}" ] && { [ -d "${entries[0]}/app" ] || [ -f "${entries[0]}/settings.gradle" ] || [ -f "${entries[0]}/settings.gradle.kts" ]; }; then
+              src="${entries[0]}"
+            fi
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main deploy
+          git checkout -B main origin/main
+          rsync -a --delete --exclude '.git/' --exclude '.github/' "$src"/ ./
+          rm -f blockon.zip
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to deploy to main."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Deploy blockon.zip to main"
+            git push origin main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          git checkout -B deploy origin/deploy
+          if [ -f blockon.zip ]; then
+            git rm -f blockon.zip
+            git commit -m "Remove blockon.zip after deploy [skip ci]"
+            git push origin deploy
+          fi
+
+      - name: Trigger APK build on main
+        if: steps.deploy.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build-apk.yml --ref main
