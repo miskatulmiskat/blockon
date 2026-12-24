@@ -19,20 +19,40 @@ import androidx.core.app.ServiceCompat
 
 object CallGuard {
     private val callApps = setOf(
-        "com.android.incallui", "com.android.server.telecom", "com.android.phone",
-        "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"
+        "com.android.incallui", "com.samsung.android.incallui",
+        "com.android.server.telecom", "com.android.telecom",
+        "com.samsung.android.telecom", "com.android.phone",
+        "com.google.android.dialer", "com.google.android.apps.dialer",
+        "com.samsung.android.dialer", "com.android.dialer"
     )
+    /**
+     * A real phone call only. AudioManager MODE_IN_COMMUNICATION is also
+     * set by VoIP apps (WhatsApp/Telegram calls in a non-bag app must not
+     * disable blocking), so it never exempts an arbitrary package; the
+     * telecom state plus a call/dialer package does.
+     */
+    fun phoneCallActive(c: Context): Boolean = try {
+        val tm = c.getSystemService(TelecomManager::class.java)
+        tm != null && (tm.isInCall || tm.isRinging)
+    } catch (_: Exception) { false }
     fun inCall(c: Context): Boolean {
+        if (phoneCallActive(c)) return true
         val mode = c.getSystemService(AudioManager::class.java)?.mode ?: return false
-        return mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL ||
-            mode == AudioManager.MODE_IN_COMMUNICATION
+        return mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
     }
     fun isCallScreen(c: Context, pkg: String): Boolean =
-        pkg in callApps || pkg == try {
-            c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
-        } catch (_: Exception) { null }
+        pkg in callApps || pkg == Apps.defaultPhone(c)
 }
 
+/**
+ * Strict-session guard. During a session only the bag apps, the
+ * dialer/call screen, the keyboard and the notification shade are
+ * usable; Home, Recents, floating/PiP/split windows, Gallery/pickers,
+ * Settings and every other app return to the session screen at once.
+ * Detection is layered so one missed signal cannot open an escape:
+ * window-state events, content/windows events, the interactive-window
+ * list, and a periodic watchdog that also finishes the session at 00.
+ */
 class BlockOnAccessibilityService : AccessibilityService() {
     private var foreground = ""
     private var lastBlockAt = 0L
@@ -44,7 +64,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastRecheckAt = 0L
     private var lastCountedPkg = ""
     private var lastCountedAt = 0L
-    private var lastWindowScanAt = 0L
+    private var lastWindowCheckAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private var watchdogOn = false
 
     // Apps where a selected Shorts/Reels/Clips surface is meaningful.
     private val reelsApps = setOf(
@@ -61,118 +83,290 @@ class BlockOnAccessibilityService : AccessibilityService() {
             if (Prefs.reconcileSession(this)) FocusService.start(this)
             Prefs.scheduleRoutines(this)
         } catch (_: Exception) {}
+        startWatchdog()
+        // The user may already be sitting in Gallery/another app when the
+        // service is switched on mid-session.
+        handler.postDelayed({ checkWindows() }, 250)
     }
 
     override fun onInterrupt() {}
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-        val pkg = event.packageName?.toString() ?: return
-        val cls = event.className?.toString() ?: ""
+    override fun onDestroy() {
+        watchdogOn = false
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 
-        // Calls always win, including the incoming-call screen over a session.
-        if (CallGuard.inCall(this) || CallGuard.isCallScreen(this, pkg)) return
+    override fun onUnbind(intent: Intent?): Boolean {
+        watchdogOn = false
+        handler.removeCallbacksAndMessages(null)
+        return super.onUnbind(intent)
+    }
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            onWindowState(pkg, cls)
-            return
-        }
-        // Floating / PiP / split-screen windows may never become the tracked
-        // foreground app (BlockOn stays "foreground" underneath), so check
-        // the event package and the interactive-window list directly.
-        if (pkg != packageName && pkg !in Prefs.bag(this) &&
-            !Apps.isSystemSafe(this, pkg) && !Apps.isLauncher(this, pkg) && !isTransient(pkg, cls) &&
-            sessionBlocking()
-        ) {
-            showBlock("session", pkg)
-            return
-        }
-        val scanNow = System.currentTimeMillis()
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || scanNow - lastWindowScanAt >= 300) {
-            lastWindowScanAt = scanNow
-            if (checkFloatingWindows()) return
-        }
-        // Content / windows changes: re-check the real foreground app.
-        // Transient windows (shade, keyboard, pickers) never become foreground.
-        val fg = foreground
-        if (fg.isEmpty() || fg == packageName || Apps.isSystemSafe(this, fg)) return
-        val now = System.currentTimeMillis()
-        // Periodic re-check catches a routine starting, a limit being reached,
-        // or a session phase ending while the user stays inside one app.
-        if (now - lastRecheckAt >= 4000) {
-            lastRecheckAt = now
-            if (enforce(fg, countOpen = false)) return
-        }
-        if (now - lastScanAt >= 350) {
-            lastScanAt = now
-            scanContent(fg)
+    /**
+     * Periodic backstop: catches a floating/Gallery window that emitted
+     * no usable event, a routine starting while the user sits in one app,
+     * and finishes the session at 00 even if FocusService and the exact
+     * alarm were both killed. Near the end it wakes at the end itself.
+     */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!watchdogOn) return
+            var delay = 2000L
+            try {
+                val end = Prefs.sessionEnd(this@BlockOnAccessibilityService)
+                val now = System.currentTimeMillis()
+                when {
+                    end in 1..now -> Prefs.reconcileSession(this@BlockOnAccessibilityService)
+                    end > now -> {
+                        if (end - now <= 3000) delay = (end - now + 10).coerceAtLeast(50)
+                        if (Prefs.sessionBlockingNow(this@BlockOnAccessibilityService)) checkWindows()
+                    }
+                    else -> {
+                        // No session: a routine/limit may still begin while
+                        // the user stays inside one app with no events.
+                        val fg = foreground
+                        if (fg.isNotEmpty() && fg != packageName &&
+                            !Apps.isSystemSafe(this@BlockOnAccessibilityService, fg) &&
+                            !Apps.isLauncher(this@BlockOnAccessibilityService, fg) &&
+                            now - lastRecheckAt >= 4000
+                        ) {
+                            lastRecheckAt = now
+                            enforce(fg, countOpen = false, fromOpen = false)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            if (watchdogOn) handler.postDelayed(this, delay)
         }
     }
 
+    private fun startWatchdog() {
+        if (watchdogOn) return
+        watchdogOn = true
+        handler.postDelayed(watchdog, 1000)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg.isEmpty()) return
+        val cls = event.className?.toString() ?: ""
+        val type = event.eventType
+        val bag = Prefs.bag(this)
+
+        // Bag first: a bag app's own internal gallery/settings/keyboard
+        // surfaces keep the bag package and stay fully usable.
+        if (pkg in bag) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                foreground = pkg
+                // Outside a session the bag still obeys its daily/open
+                // limits and pause; inside one it is fully usable.
+                if (!sessionBlocking() && enforce(pkg, countOpen = true, fromOpen = true)) return
+                lastScanAt = System.currentTimeMillis(); scanContent(pkg)
+            } else if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+                // A floating non-bag window can still appear over the bag.
+                checkWindows()
+            } else if (pkg == foreground) maybeScan(pkg)
+            return
+        }
+        // Calls always win, including the incoming-call screen over a
+        // session. Only the call/dialer package is exempt, never an
+        // arbitrary app that happens to hold an audio mode.
+        if (CallGuard.isCallScreen(this, pkg)) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            return
+        }
+        if (pkg == packageName) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            // Floating/PiP windows over BlockOn may never take foreground.
+            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) scheduleWindowCheck()
+            return
+        }
+        // Keyboard: never blocked, never becomes foreground. Still verify
+        // what is underneath it during a session (Gallery + keyboard).
+        if (Apps.isKeyboard(this, pkg) || isKeyboardClass(cls)) {
+            scheduleWindowCheck()
+            return
+        }
+        // Recents overview during a strict session returns at once, like
+        // Home. Checked before the shade: both are SystemUI/launcher.
+        if (isRecents(pkg, cls)) {
+            // Only a visible recents surface returns; a stray background
+            // content event from the launcher must not kick out of the bag.
+            if (sessionBlocking() &&
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isVisibleAppWindow(pkg))
+            ) relaunchSession()
+            return
+        }
+        // Notification shade / quick settings / volume / keyguard stay
+        // usable. The window check only acts if a non-bag app (not the
+        // bag/session underneath the shade) is actually visible.
+        if (isShade(pkg, cls)) {
+            scheduleWindowCheck()
+            return
+        }
+        // Home / app drawer during a strict session returns at once.
+        if (Apps.isLauncher(this, pkg)) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            if (sessionBlocking() &&
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isVisibleAppWindow(pkg))
+            ) relaunchSession()
+            return
+        }
+
+        val blocking = sessionBlocking()
+        if (blocking) {
+            // Strict: Bag/Call/keyboard/shade only (handled above) plus
+            // consent dialogs a bag app may need. Gallery, pickers,
+            // Settings, installers and every other app return instantly,
+            // on any event type, not just window-state.
+            if (Apps.isSessionTransientSafe(pkg)) return
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || pkg == foreground ||
+                isVisibleAppWindow(pkg)
+            ) {
+                foreground = pkg
+                showBlock("session", pkg)
+                scheduleWindowCheck(350)
+            } else {
+                // Content event from an app with no visible window (a
+                // background update): verify via the window list instead
+                // of kicking the user out of the bag/session.
+                scheduleWindowCheck(60)
+            }
+            return
+        }
+
+        // ---- No strict session: routine / limit / pause / content ----
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (isTransient(pkg, cls)) return // shade, keyboard, settings, pickers, dialogs
+            foreground = pkg
+            lastScanAt = System.currentTimeMillis()
+            if (!enforce(pkg, countOpen = true, fromOpen = true)) scanContent(pkg)
+            return
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) scheduleWindowCheck(60)
+        val fg = foreground
+        if (fg.isEmpty() || fg == packageName || Apps.isSystemSafe(this, fg)) return
+        val now = System.currentTimeMillis()
+        // Periodic re-check catches a routine starting or a limit being
+        // reached while the user stays inside one app.
+        if (now - lastRecheckAt >= 2000) {
+            lastRecheckAt = now
+            if (enforce(fg, countOpen = false, fromOpen = false)) return
+        }
+        maybeScan(fg)
+    }
+
+    private fun maybeScan(pkg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastScanAt >= 250) {
+            lastScanAt = now
+            scanContent(pkg)
+        }
+    }
+
+    private var windowCheckDueAt = 0L
+    private val windowCheckRunnable = Runnable {
+        windowCheckDueAt = 0L
+        checkWindows()
+    }
+    /** Coalesced: repeated events never push the check further out. */
+    private fun scheduleWindowCheck(delayMs: Long = 120) {
+        val due = System.currentTimeMillis() + delayMs
+        if (windowCheckDueAt in 1..due) return
+        handler.removeCallbacks(windowCheckRunnable)
+        windowCheckDueAt = due
+        handler.postDelayed(windowCheckRunnable, delayMs)
+    }
+
+    /** Is [pkg] a visible application window right now (not a bubble)? */
+    private fun isVisibleAppWindow(pkg: String): Boolean {
+        return try {
+            val bounds = Rect()
+            val dm = resources.displayMetrics
+            val screenArea = dm.widthPixels.toLong() * dm.heightPixels.toLong()
+            windows?.any { w ->
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
+                val root = try { w.root } catch (_: Exception) { null } ?: return@any false
+                if (root.packageName?.toString() != pkg) return@any false
+                try { w.getBoundsInScreen(bounds) } catch (_: Exception) { return@any false }
+                val area = bounds.width().toLong() * bounds.height().toLong()
+                screenArea <= 0 || area * 200 >= screenArea
+            } ?: false
+        } catch (_: Exception) { false }
+    }
 
     /**
-     * Best-effort floating-window guard: a focused/active application window
-     * from a non-bag app (floating window, PiP, split-screen pane) during a
-     * strict session returns to the block/session screen. System, keyboard,
-     * call and bag windows are never touched.
+     * Interactive-window guard: the topmost visible application windows
+     * decide, whatever the tracked foreground says. A focused/active or
+     * large non-bag window (floating window, PiP, split-screen pane,
+     * Gallery opened over the session) returns to the session screen.
+     * Bag, call, keyboard, shade and consent windows are never touched,
+     * and tiny bubbles/toasts do not kick the user out of the bag.
      */
-    private fun checkFloatingWindows(): Boolean {
-        if (!sessionBlocking()) return false
-        if (CallGuard.inCall(this)) return false
+    private fun checkWindows() {
+        if (!sessionBlocking()) return
+        val now = System.currentTimeMillis()
+        if (now - lastWindowCheckAt < 150) {
+            scheduleWindowCheck(160 - (now - lastWindowCheckAt))
+            return
+        }
+        lastWindowCheckAt = now
         val bag = Prefs.bag(this)
         val bounds = Rect()
         val dm = resources.displayMetrics
         val screenArea = dm.widthPixels.toLong() * dm.heightPixels.toLong()
         try {
-            val wins = windows ?: return false
+            val wins = windows ?: return
+            // Bounds of a higher-layer bag/session/call window: a covered
+            // background window underneath it (some OEMs still list it) is
+            // not an escape, while a floating window above it is seen
+            // first and still returns.
+            var safeCover: Rect? = null
             for (w in wins.sortedByDescending { it.layer }) {
-                // OEM floating windows (e.g. Gmail pop-up view) are often
-                // neither focused nor active while BlockOn stays underneath,
-                // so any visible non-bag application window counts.
                 if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val root = try { w.root } catch (_: Exception) { null } ?: continue
                 val wpkg = root.packageName?.toString() ?: continue
-                if (wpkg == packageName || wpkg in bag) continue
-                if (Apps.isSystemSafe(this, wpkg) || Apps.isLauncher(this, wpkg)) continue
-                if (CallGuard.isCallScreen(this, wpkg)) continue
                 try { w.getBoundsInScreen(bounds) } catch (_: Exception) { continue }
+                if (wpkg == packageName || wpkg in bag || CallGuard.isCallScreen(this, wpkg)) {
+                    if (safeCover == null && (w.isFocused || w.isActive)) safeCover = Rect(bounds)
+                    continue
+                }
+                if (Apps.isKeyboard(this, wpkg) || Apps.isSessionTransientSafe(wpkg)) continue
+                if (wpkg.startsWith("com.android.systemui")) continue // shade over session/bag
                 val area = bounds.width().toLong() * bounds.height().toLong()
-                if (screenArea > 0 && area * 50 < screenArea) continue // tiny bubble
+                val frac = if (screenArea > 0) area.toDouble() / screenArea else 1.0
+                if (!w.isFocused && !w.isActive && safeCover != null && area > 0) {
+                    val inter = Rect(bounds)
+                    if (inter.intersect(safeCover) &&
+                        inter.width().toLong() * inter.height().toLong() * 20 >= area * 17
+                    ) continue // >=85% covered by bag/session/call above it
+                }
+                if (Apps.isLauncher(this, wpkg)) {
+                    // Home/recents visible with no bag/session above it.
+                    if (frac > 0.25) { relaunchSession(); return }
+                    continue
+                }
+                // Focused/active windows always count; an unfocused one
+                // (OEM floating window) must be large enough to use.
+                // Small bubbles, toasts and edge panels are ignored.
+                // Gallery/picker floating windows count even when small.
+                val minUnfocused = if (Apps.isGalleryOrPicker(wpkg)) 0.02 else 0.08
+                if (!w.isFocused && !w.isActive && frac < minUnfocused) continue
+                if (frac < 0.005) continue
+                foreground = wpkg
                 showBlock("session", wpkg, force = true)
-                // Floating windows can survive one relaunch; re-check and
-                // bring the session front again until it is gone.
-                Handler(Looper.getMainLooper()).postDelayed({ checkFloatingWindows() }, 600)
-                return true
+                // Floating windows can survive one relaunch; verify again.
+                scheduleWindowCheck(500)
+                return
             }
         } catch (_: Exception) {}
-        return false
     }
 
-    private fun onWindowState(pkg: String, cls: String) {
-        // Recents overview during a strict session returns to the session,
-        // like Home. The notification shade / quick settings stay usable.
-        if (isRecents(pkg, cls)) {
-            if (sessionBlocking()) relaunchSession()
-            return
-        }
-        if (isTransient(pkg, cls)) return // shade, keyboard, settings, pickers, dialogs
-
-        if (pkg == packageName) { foreground = pkg; return }
-
-        // Home / Back to the launcher during a strict session returns to
-        // BlockOn. Bag apps are reached from the session screen instead.
-        if (Apps.isLauncher(this, pkg)) {
-            foreground = pkg
-            if (sessionBlocking()) relaunchSession()
-            return
-        }
-
-        foreground = pkg
-        lastScanAt = System.currentTimeMillis()
-        if (!enforce(pkg, countOpen = true)) scanContent(pkg)
-    }
-
-    /** Shade, keyboard, settings, permission and picker windows are safe. */
+    /** Shade, keyboard, settings, permission and picker windows are safe
+     *  outside a strict session (inside one, only consent dialogs are). */
     private fun isTransient(pkg: String, cls: String): Boolean {
         if (Apps.isSystemSafe(this, pkg)) return true
         val c = cls.lowercase()
@@ -181,41 +375,63 @@ class BlockOnAccessibilityService : AccessibilityService() {
             c.contains("pickeractivity") || c.contains("resolveractivity") ||
             c.contains("chooseractivity") || c.contains("permissionactivity") ||
             c.contains("grantpermissions") || c.contains("settingsactivity") ||
-            c.contains("inputmethod") || c.contains("softinputwindow")
+            isKeyboardClass(cls)
+    }
+
+    private fun isKeyboardClass(cls: String): Boolean {
+        val c = cls.lowercase()
+        return c.contains("inputmethod") || c.contains("softinputwindow") ||
+            c.contains("keyboardview") || c.contains("honeyboard")
+    }
+
+    private fun isShade(pkg: String, cls: String): Boolean {
+        if (pkg.startsWith("com.android.systemui")) return true
+        val c = cls.lowercase()
+        return c.contains("statusbar") || c.contains("notificationpanel") ||
+            c.contains("quicksettings") || c.contains("keyguard")
     }
 
     private fun isRecents(pkg: String, cls: String): Boolean {
         val c = cls.lowercase()
-        return (pkg == "com.android.systemui" || Apps.isLauncher(this, pkg)) &&
-            (c.contains("recents") || c.contains("overview"))
+        val host = pkg.startsWith("com.android.systemui") || Apps.isLauncher(this, pkg) ||
+            pkg.contains("quickstep") || pkg.contains("recents")
+        return host && (c.contains("recents") || c.contains("recent") ||
+            c.contains("overview") || c.contains("taskview") || c.contains("task_view"))
     }
 
     /** Strict session is running and apps are not open for a Pomodoro break. */
-    private fun sessionBlocking(): Boolean {
-        if (!Prefs.reconcileSession(this)) return false
-        if (Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pomoAppsOpenBreak", true)) return false
-        return true
-    }
+    private fun sessionBlocking(): Boolean = Prefs.sessionBlockingNow(this)
 
     private fun relaunchSession() {
         val now = System.currentTimeMillis()
-        if (now - lastRelaunchAt < 1500) return
+        if (now - lastRelaunchAt < 400) {
+            // A repeat Home/Recents press inside the throttle still gets a
+            // verified return instead of a free pass to tap an app icon.
+            scheduleWindowCheck(450)
+            return
+        }
         lastRelaunchAt = now
         try {
             startActivity(
                 Intent(this, MainActivity::class.java).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
                 )
             )
         } catch (_: Exception) {}
+        // If the launcher/recents is still visible shortly after (launch
+        // swallowed by an OEM), the window check relaunches again.
+        scheduleWindowCheck(500)
     }
 
     /**
-     * Session / routine / limit / pause enforcement for a real foreground app.
-     * Returns true when a block or pause screen was shown.
+     * Session / routine / limit / pause enforcement for a real foreground
+     * app. Returns true when a block or pause screen was shown. The
+     * 5-second pause only fires on a fresh open ([fromOpen]), never
+     * mid-use from a periodic re-check.
      */
-    private fun enforce(pkg: String, countOpen: Boolean): Boolean {
+    private fun enforce(pkg: String, countOpen: Boolean, fromOpen: Boolean): Boolean {
         if (pkg == packageName || Apps.isSystemSafe(this, pkg) || Apps.isLauncher(this, pkg)) return false
         val now = System.currentTimeMillis()
         if (countOpen && !(pkg == lastCountedPkg && now - lastCountedAt < 10000)) {
@@ -240,7 +456,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     showBlock("limit", pkg); return true
                 }
                 // 5-second pause before chosen apps (not in a session/break).
-                if (!Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pauseOn") &&
+                if (fromOpen && !Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pauseOn") &&
                     pkg in Prefs.getSet(this, "pauseApps")
                 ) {
                     val cooldownUntil = Prefs.getLong(this, "pauseCooldown_$pkg")
@@ -402,14 +618,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun showBlock(reason: String, key: String, force: Boolean = false) {
         val now = System.currentTimeMillis()
         val k = "$reason:$key"
-        if (!force && k == lastBlockKey && now - lastBlockAt < 1200) return
-        if (force && k == lastBlockKey && now - lastBlockAt < 400) return
+        if (!force && k == lastBlockKey && now - lastBlockAt < 450) return
+        if (force && k == lastBlockKey && now - lastBlockAt < 300) return
         lastBlockKey = k; lastBlockAt = now
         try {
             startActivity(
                 Intent(this, BlockActivity::class.java)
                     .putExtra("reason", reason).putExtra("key", key)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             )
         } catch (_: Exception) {}
     }
@@ -422,7 +638,13 @@ class FocusService : Service() {
         override fun run() {
             // Reconcile from wall-clock timestamps: survives process death,
             // reboot and the phone being off past the end of a phase.
-            if (!Prefs.reconcileSession(this@FocusService)) { stopSelf(); return }
+            // This is the primary finish-at-00 path; the exact alarm, its
+            // watchdog and the accessibility watchdog are backups, and
+            // finishSession is idempotent across all of them.
+            if (!Prefs.reconcileSession(this@FocusService)) {
+                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+                stopSelf(); return
+            }
             val end = Prefs.sessionEnd(this@FocusService)
             val now = System.currentTimeMillis()
             val left = (((end - now) / 60000).toInt() + 1).coerceAtLeast(1)
@@ -437,10 +659,15 @@ class FocusService : Service() {
                     getSystemService(android.app.NotificationManager::class.java)
                         ?.notify(7, Notify.sessionNotification(this@FocusService, label))
                 } catch (_: Exception) {}
+                // Re-arm the exact end alarm once a minute in case an OEM
+                // cleared it or exact-alarm permission was just granted.
+                Prefs.scheduleSessionEnd(this@FocusService)
             }
-            // Wake exactly at the phase end for the break/finish notification,
-            // otherwise at most every 15 seconds.
-            handler.postDelayed(this, (end - now).coerceIn(250L, 15000L))
+            // Wake exactly at the phase end (00) for the finish/break,
+            // otherwise at most every 15 seconds. No minimum-delay
+            // overshoot past the end.
+            val remaining = end - System.currentTimeMillis()
+            handler.postDelayed(this, remaining.coerceIn(1L, 15000L))
         }
     }
 
@@ -464,7 +691,9 @@ class FocusService : Service() {
         } catch (_: Exception) {}
         Prefs.scheduleSessionEnd(this)
         handler.removeCallbacks(tick)
-        handler.postDelayed(tick, 500)
+        // Immediate tick: if the end is already due it finishes now
+        // instead of half a second later.
+        handler.post(tick)
         return START_STICKY
     }
 
@@ -491,7 +720,7 @@ class BlockOnReceiver : BroadcastReceiver() {
                 // phase, purely from the stored timestamps.
                 if (Prefs.reconcileSession(c)) {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
-                }
+                } else FocusService.stop(c)
             }
             "routine" -> {
                 if (Prefs.getBool(c, "remindRoutine", true)) {
@@ -508,9 +737,12 @@ class BlockOnReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_USER_PRESENT, "android.intent.action.QUICKBOOT_POWERON" -> {
                 Prefs.scheduleRoutines(c)
+                // Clock/timezone changes also land here: reconcile finishes
+                // a session the jump passed, scheduleSessionEnd re-arms the
+                // alarm at the (possibly moved) wall-clock end.
                 if (Prefs.reconcileSession(c)) {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
-                }
+                } else FocusService.stop(c)
             }
         }
     }

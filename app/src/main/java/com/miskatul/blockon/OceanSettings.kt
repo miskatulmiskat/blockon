@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
@@ -74,34 +76,54 @@ import java.util.*
         contentScale = ContentScale.Crop)
 }
 
+/** Compact badge label: 30m, 1.5h, 365h. */
+private fun badgeLabel(min: Int): String = when {
+    min < 60 -> "${min}m"
+    min % 60 == 0 -> "${min / 60}h"
+    else -> String.format(Locale.US, "%.1fh", min / 60f).replace(".0h", "h")
+}
+
 @Composable fun OceanTab(onPage: (String) -> Unit) {
-    // Achievement: exactly 3 rows (Daily / Weekly / Monthly), badges
-    // unlocked by real study totals from Prefs.dailyMs.
+    // Achievement: 4 compact rows (Daily / Weekly / Monthly / Yearly).
+    // Badge targets derive from the daily-goal target: daily = 1/4, 1/2,
+    // 1x and 2x the goal; weekly/monthly/yearly scale by 7 / 30 / 365.
+    // No goal set -> fall back to a 2h/day target and say so.
     val ctx = LocalContext.current
-    fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
-        val c = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
-        Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
+    val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
+    val targetMin = if (goalMin > 0) goalMin else 120
+    val rows = remember(targetMin) {
+        fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
+            val c = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
+            Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
+        }
+        listOf("Daily" to 1, "Weekly" to 7, "Monthly" to 30, "Yearly" to 365).map { (label, days) ->
+            Triple(label, studySum(days),
+                listOf(0.25, 0.5, 1.0, 2.0).map { f ->
+                    Math.round(targetMin * days * f).toInt().coerceAtLeast(1)
+                })
+        }
     }
-    val rows = listOf(
-        Triple("Daily", studySum(1), listOf(30, 60, 120, 240)),
-        Triple("Weekly", studySum(7), listOf(180, 420, 840, 1680)),
-        Triple("Monthly", studySum(30), listOf(600, 1500, 3000, 6000)))
     Column(Modifier.fillMaxSize()) {
         Header("Achievement", onPage)
         Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CompactCardO(Modifier.weight(1f)) {
+                T(if (goalMin > 0) "Badges from your daily goal · ${fmtMin(goalMin)}/day"
+                  else "Set a daily goal in Settings · showing ${fmtMin(targetMin)}/day",
+                    12, Ocean.Muted, true)
+                Spacer(Modifier.height(4.dp))
                 rows.forEachIndexed { index, (label, totalMs, thresholds) ->
                     Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Column(Modifier.width(64.dp)) {
-                            T(label, 16, Ocean.Text, true)
-                            T(fmtMs(totalMs), 12, Ocean.Orange, true)
+                        Column(Modifier.width(62.dp)) {
+                            T(label, 15, Ocean.Text, true)
+                            T(fmtMs(totalMs), 11, Ocean.Orange, true)
                         }
                         thresholds.forEach { needMin ->
                             val unlocked = totalMs >= needMin * 60000L
+                            val badge = badgeLabel(needMin)
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(50.dp).clip(CircleShape)
+                                Box(Modifier.size(46.dp).clip(CircleShape)
                                     .background(if (unlocked)
                                         Brush.verticalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))
                                         else Brush.verticalGradient(listOf(Color(0xFF2A1A0C), Color(0xFF2A1A0C))))
@@ -112,8 +134,8 @@ import java.util.*
                                         Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
                                             if (unlocked) "$label badge unlocked" else "$label badge locked",
                                             tint = if (unlocked) Color(0xFF1A0E00) else Ocean.Muted,
-                                            modifier = Modifier.size(19.dp))
-                                        T(if (needMin < 60) "${needMin}m" else "${needMin / 60}h", 10,
+                                            modifier = Modifier.size(17.dp))
+                                        T(badge, if (badge.length > 4) 9 else 10,
                                             if (unlocked) Color(0xFF1A0E00) else Ocean.Muted, true)
                                     }
                                 }
@@ -151,9 +173,10 @@ import java.util.*
 }
 
 @Composable fun SupportPage(onBack: () -> Unit) {
-    // One compact page, orange theme: both method cards stretch to fill
-    // the page (no empty gap), warning pinned at the bottom.
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+    // Compact donation page: why, how, then bKash / Nagad / Rocket —
+    // every method uses the same number, Prefs.DONATION (01788576615).
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -161,14 +184,23 @@ import java.util.*
                 modifier = Modifier.size(28.dp).clickable { onBack() })
             Spacer(Modifier.width(12.dp)); T("Support BlockOn", 24, Ocean.Text, true)
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoImage(64)
-            Spacer(Modifier.height(8.dp))
-            T("Free for everyone — no ads, no locked features.", 14, Ocean.Muted)
-            T("A small donation keeps it free ❤️", 15, Ocean.Orange, true)
+        CompactCardO {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LogoImage(44); Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    T("Why donate?", 16, Ocean.Text, true)
+                    Text("BlockOn is free for everyone — no ads, no locked features. " +
+                        "A small donation helps keep it free and updated ❤️",
+                        color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk, lineHeight = 18.sp)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            T("How: 1. Copy the number  2. Open Send Money  3. Paste, enter any amount, confirm.",
+                13, Ocean.Orange, true)
         }
-        SupportCard("bKash", "*247#", "com.bKash.customerapp", Modifier.weight(1f))
-        SupportCard("Nagad", "*167#", "com.konasl.nagad", Modifier.weight(1f))
+        SupportCard("bKash", "*247#", "com.bKash.customerapp")
+        SupportCard("Nagad", "*167#", "com.konasl.nagad")
+        SupportCard("Rocket", "*322#", null)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(Ocean.Danger.copy(alpha = .12f))
             .border(1.dp, Ocean.Danger.copy(alpha = .4f), RoundedCornerShape(18.dp))
@@ -181,38 +213,34 @@ import java.util.*
     }
 }
 
-@Composable fun SupportCard(method: String, code: String, pkg: String, modifier: Modifier = Modifier) {
+@Composable fun SupportCard(method: String, code: String, pkg: String?) {
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
-    CompactCardO(modifier) {
+    CompactCardO {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T(method, 18, Ocean.Text, true, Modifier.weight(1f))
-            T("Send Money · $code", 12, Ocean.Orange, true)
-        }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF140B04))
-            .border(1.dp, Ocean.Orange.copy(alpha = .35f), RoundedCornerShape(16.dp))
-            .clickable { copyText(ctx, Prefs.DONATION); copied = true }.padding(vertical = 16.dp),
-            contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T(Prefs.DONATION, 32, Ocean.Orange, true)
-                T(if (copied) "✓ Number copied" else "Tap to copy", 12, Ocean.Muted)
+            Column(Modifier.weight(1f)) {
+                T(method, 17, Ocean.Text, true)
+                T("Send Money · $code", 12, Ocean.Orange, true)
             }
+            T(Prefs.DONATION, 21, Ocean.Orange, true)
         }
-        Spacer(Modifier.weight(1f))
-        T("Copy → $method Send Money → paste → amount", 13, Ocean.Muted)
-        val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
-        if (launch != null) {
-            Spacer(Modifier.height(8.dp))
-            SmallBtn("Open $method app", Ocean.Orange) { ctx.startActivity(launch) }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallBtn(if (copied) "✓ Copied" else "Copy number", Ocean.Orange) {
+                copyText(ctx, Prefs.DONATION); copied = true
+            }
+            val launch = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+            if (launch != null) SmallBtn("Open $method app", Ocean.Orange) { ctx.startActivity(launch) }
         }
     }
 }
 
 @Composable fun AboutPage(onBack: () -> Unit, onSupport: () -> Unit) {
-    // Compact one page (no scroll, no empty gaps): cards stretch to fill.
+    // Scrollable with natural card heights, so no text is clipped on
+    // small screens or large font sizes.
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange,
@@ -224,22 +252,33 @@ import java.util.*
             }
         }
         // 1) Profile
-        CompactCardO(Modifier.weight(1.15f)) {
-            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                DeveloperPhoto(84, 3)
+        CompactCardO {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                DeveloperPhoto(96, 3)
+                Spacer(Modifier.height(12.dp))
+                Text("Miskatul Islam Miskat", color = Ocean.Text, fontSize = 22.sp,
+                    fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, lineHeight = 27.sp)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Orange.copy(alpha = .14f))
+                    .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    T("Student · Learner · Tech Enthusiast", 12, Ocean.Orange, true)
+                }
                 Spacer(Modifier.height(10.dp))
-                T("Miskatul Islam Miskat", 21, Ocean.Text, true)
-                T("Student · Learner · Tech Enthusiast", 13, Ocean.Orange, true)
-                Spacer(Modifier.height(6.dp))
-                T("I build simple, useful apps for students — BlockOn for focus, MCQix for HSC prep.",
-                    13, Ocean.Muted)
+                Text("I build simple, useful apps for students — BlockOn for focus " +
+                    "and study discipline, MCQix for HSC prep.",
+                    color = Ocean.Muted, fontSize = 14.sp, fontFamily = SpaceGrotesk,
+                    textAlign = TextAlign.Center, lineHeight = 20.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp))
             }
         }
         // 2) Website + social
-        CompactCardO(Modifier.weight(1f)) {
+        CompactCardO {
             T("Connect", 15, Ocean.Orange, true)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(12.dp))
             PrimaryBtn("miskatulmiskat.pages.dev", Modifier.fillMaxWidth()) {
                 openUrl(ctx, "https://miskatulmiskat.pages.dev/")
             }
@@ -256,12 +295,11 @@ import java.util.*
                     catch (_: Exception) { copyText(ctx, "mail.miskatt@gmail.com", "Email copied") }
                 }
             }
-            Spacer(Modifier.weight(1f))
         }
         // 3) MCQix + WhatsApp Channel + Support in one card
-        CompactCardO(Modifier.weight(1.2f)) {
-            Row(Modifier.fillMaxWidth().weight(1f).clickable { openUrl(ctx, "https://mcqix.pages.dev/") },
-                verticalAlignment = Alignment.CenterVertically) {
+        CompactCardO {
+            Row(Modifier.fillMaxWidth().clickable { openUrl(ctx, "https://mcqix.pages.dev/") }
+                .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.MenuBook, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -271,9 +309,9 @@ import java.util.*
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
-            Row(Modifier.fillMaxWidth().weight(1f)
-                .clickable { openUrl(ctx, "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X") },
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth()
+                .clickable { openUrl(ctx, "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X") }
+                .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Campaign, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -283,7 +321,7 @@ import java.util.*
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
-            Row(Modifier.fillMaxWidth().weight(1f).clickable { onSupport() },
+            Row(Modifier.fillMaxWidth().clickable { onSupport() }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
@@ -294,7 +332,7 @@ import java.util.*
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.5.1 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.6.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -305,8 +343,8 @@ import java.util.*
         "Study" to "Goal, exam countdown and manual time. Only Study sessions count as study time. Study dives are always Strict too.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
         "Shield" to "Routines, app limits, websites, Reels/Shorts and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
-        "Stats" to "Study time, goal chart, calendar and sessions. Download or share your weekly report card.",
-        "Achievement" to "Daily, weekly and monthly study badges. Meet the creator and Support live here.",
+        "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
+        "Achievement" to "Daily, weekly, monthly and yearly study badges from your daily goal. Meet the creator and Support live here.",
         "Landscape timer" to "Flip clock for study and focus. Controls hide; tap to show them.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -493,7 +531,7 @@ import java.util.*
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.5.1") {}
+                CompactRow("Version", "4.6.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }

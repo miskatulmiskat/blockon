@@ -4,14 +4,15 @@ import android.content.*
 import android.net.Uri
 import android.widget.ImageView
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.miskatul.blockon.ui.DialerIcon
 import com.miskatul.blockon.ui.Ocean
 import com.miskatul.blockon.ui.SpaceGrotesk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -252,7 +254,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
  */
 @Composable fun HourMinutePicker(title: String = "Set time", initialMinutes: Int, maxMinutes: Int = 720,
                              minMinutes: Int = 1, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
-    var total by remember { mutableStateOf(initialMinutes.coerceIn(minMinutes, maxMinutes)) }
+    var total by remember(initialMinutes, minMinutes, maxMinutes) { mutableStateOf(initialMinutes.coerceIn(minMinutes, maxMinutes)) }
     Sheet(title, onDismiss) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             HourMinuteFields(total, maxMinutes, minMinutes) { total = it }
@@ -281,95 +283,138 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 
 /**
  * Vertical scroll wheel: the selected value sits centred in a highlighted
- * pill, drag or tap a row to choose, snaps to the nearest value with a
- * haptic tick on every step. [onSelect] fires as the centred value changes
- * while scrolling, so callers stay in sync live. Default height shows five
- * rows (180dp max, even inside a fill-height column — a bounded but
- * tall parent must never stretch the wheel full-page); a shorter
- * height in [modifier] shrinks the rows to fit.
+ * pill; drag/fling or tap a row to choose. Built on LazyColumn with snap
+ * fling, so scrolling is smooth, settles exactly on a value, and nested
+ * scrolling inside a sheet/page works. [onSelect] fires live as the
+ * centred value changes while scrolling; external [selectedIndex]
+ * changes (chips, presets) animate the wheel without echoing
+ * intermediate values back. Default height shows five rows (180dp max,
+ * even inside a fill-height column — a bounded but tall parent must
+ * never stretch the wheel full-page); a shorter height in [modifier]
+ * shrinks the rows to fit.
  */
 @Composable fun WheelPicker(values: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val totalH = if (maxHeight == Dp.Infinity) 180.dp else maxHeight.coerceAtMost(180.dp)
-        val itemH = (totalH / 5).coerceIn(34.dp, 40.dp)
         if (values.isEmpty()) { Box(Modifier.fillMaxWidth().height(totalH)); return@BoxWithConstraints }
+        val itemH = totalH / 5
         val density = LocalDensity.current
-        val itemPx = with(density) { itemH.toPx() }
-        val centerPx = with(density) { (totalH / 2).toPx() }
+        val itemPx = with(density) { itemH.toPx() }.coerceAtLeast(1f)
         val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
         val select by rememberUpdatedState(onSelect)
-        var dragging by remember { mutableStateOf(false) }
-        val scroll = remember(values.size, itemPx) {
-            Animatable(selectedIndex.coerceIn(0, values.lastIndex) * itemPx)
+        val selected by rememberUpdatedState(selectedIndex)
+        val state = rememberLazyListState(
+            initialFirstVisibleItemIndex = selectedIndex.coerceIn(0, values.lastIndex)
+        )
+        // Last index this wheel reported (or was told to go to). An
+        // external change is one that differs from it; our own reports
+        // coming back through the parent must not re-animate the wheel.
+        var lastReported by remember { mutableIntStateOf(selectedIndex.coerceIn(0, values.lastIndex)) }
+        // Non-null while animating to an external/tapped target: centre
+        // changes in between are not reported, so the parent value (and
+        // this wheel) cannot chase intermediate rows.
+        var programmaticTarget by remember { mutableStateOf<Int?>(null) }
+
+        fun centerIndex(): Int {
+            val pos = state.firstVisibleItemIndex +
+                state.firstVisibleItemScrollOffset / itemPx
+            return pos.roundToInt().coerceIn(0, values.lastIndex)
         }
-        var lastIndex by remember(values.size) { mutableStateOf(selectedIndex.coerceIn(0, values.lastIndex)) }
-        // follow external changes (chips, presets) when the user is not dragging
+
+        // Live reporting while the user scrolls/flings.
+        LaunchedEffect(state, values.size, itemPx) {
+            snapshotFlow { centerIndex() }.collect { i ->
+                if (programmaticTarget == null && i != lastReported) {
+                    lastReported = i
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    select(i)
+                }
+            }
+        }
+        // Follow external changes when not scrolling; also recover if the
+        // value list shrank below the current position.
         LaunchedEffect(selectedIndex, values.size) {
             val target = selectedIndex.coerceIn(0, values.lastIndex)
-            if (!dragging && (scroll.value / itemPx).roundToInt() != target) {
-                lastIndex = target
-                scroll.animateTo(target * itemPx, tween(240))
+            if (target != lastReported && !state.isScrollInProgress) {
+                lastReported = target
+                programmaticTarget = target
+                try {
+                    state.animateScrollToItem(target)
+                } catch (_: CancellationException) {
+                    // User grabbed the wheel mid-animation; reporting
+                    // resumes from wherever it settles.
+                } finally {
+                    if (programmaticTarget == target) programmaticTarget = null
+                }
             }
         }
-        fun report(px: Float) {
-            val i = (px / itemPx).roundToInt().coerceIn(0, values.lastIndex)
-            if (i != lastIndex) {
-                lastIndex = i
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                select(i)
+        // Snap backstop: if a scroll ends between rows (snap fling
+        // normally prevents this), settle exactly on the nearest value
+        // and make sure the parent holds that value.
+        LaunchedEffect(state.isScrollInProgress, values.size) {
+            if (!state.isScrollInProgress && programmaticTarget == null) {
+                val i = centerIndex()
+                val offset = state.firstVisibleItemIndex * itemPx +
+                    state.firstVisibleItemScrollOffset
+                if (abs(offset - i * itemPx) > 1f) {
+                    programmaticTarget = i
+                    try { state.animateScrollToItem(i) }
+                    catch (_: CancellationException) {}
+                    finally { if (programmaticTarget == i) programmaticTarget = null }
+                }
+                if (i != lastReported) { lastReported = i; select(i) }
+                else if (selected.coerceIn(0, values.lastIndex) != i) select(i)
             }
         }
-        fun settle() {
-            val i = (scroll.value / itemPx).roundToInt().coerceIn(0, values.lastIndex)
-            lastIndex = i; select(i)
-            scope.launch { scroll.animateTo(i * itemPx, tween(220)) }
-        }
-        Box(Modifier.fillMaxWidth().height(totalH).clip(RoundedCornerShape(18.dp))
-            .pointerInput(values.size, itemPx) {
-                scope.launch {
-                    detectTapGestures { offset ->
-                        val i = ((scroll.value + offset.y - size.height / 2f) / itemPx)
-                            .roundToInt().coerceIn(0, values.lastIndex)
-                        lastIndex = i; select(i)
-                        scope.launch { scroll.animateTo(i * itemPx, tween(240)) }
-                    }
-                }
-                scope.launch {
-                    detectVerticalDragGestures(
-                        onDragStart = { dragging = true; scope.launch { scroll.stop() } },
-                        onDragEnd = { dragging = false; settle() },
-                        onDragCancel = { dragging = false; settle() }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        scope.launch {
-                            val next = (scroll.value - dragAmount).coerceIn(0f, values.lastIndex * itemPx)
-                            scroll.snapTo(next); report(next)
-                        }
-                    }
-                }
-            }, contentAlignment = Alignment.Center) {
+
+        Box(Modifier.fillMaxWidth().height(totalH).clip(RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center) {
             // highlighted pill exactly on the centre row
             Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
                 .background(Ocean.Orange.copy(alpha = .16f))
                 .border(1.dp, Ocean.Orange.copy(alpha = .65f), RoundedCornerShape(999.dp)))
-            val centerIndex = (scroll.value / itemPx).roundToInt()
-            for (i in (centerIndex - 3)..(centerIndex + 3)) {
-                if (i !in values.indices) continue
-                val dist = abs(i * itemPx - scroll.value) / itemPx
-                val yDp = with(density) {
-                    (centerPx - itemPx / 2 + i * itemPx - scroll.value).toDp()
+            // Continuous centre position for distance-based fade/scale.
+            val centerPos by remember(state, itemPx) {
+                derivedStateOf {
+                    state.firstVisibleItemIndex +
+                        state.firstVisibleItemScrollOffset / itemPx
                 }
-                Box(Modifier.align(Alignment.TopCenter).offset(y = yDp)
-                    .fillMaxWidth().height(itemH), contentAlignment = Alignment.Center) {
-                    Text(values[i],
-                        color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
-                        fontSize = if (dist < 0.5f) 22.sp else 19.sp,
-                        fontWeight = if (dist < 0.5f) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = SpaceGrotesk, maxLines = 1,
-                        modifier = Modifier.graphicsLayer(
-                            alpha = (1f - dist * 0.28f).coerceIn(0.25f, 1f),
-                            scaleX = 1f - dist * 0.07f, scaleY = 1f - dist * 0.07f))
+            }
+            LazyColumn(
+                state = state,
+                flingBehavior = rememberSnapFlingBehavior(state),
+                contentPadding = PaddingValues(vertical = (totalH - itemH) / 2),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(values.size) { i ->
+                    val dist = abs(i - centerPos)
+                    Box(Modifier.fillMaxWidth().height(itemH)
+                        .clickable(remember { MutableInteractionSource() }, null) {
+                            if (i != centerIndex()) {
+                                lastReported = i
+                                programmaticTarget = i
+                                select(i)
+                                scope.launch {
+                                    try { state.animateScrollToItem(i) }
+                                    catch (_: CancellationException) {}
+                                    finally {
+                                        if (programmaticTarget == i) programmaticTarget = null
+                                    }
+                                }
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Text(values[i],
+                            color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
+                            fontSize = (if (dist < 0.5f)
+                                (itemH.value * 0.6f).coerceIn(14f, 22f)
+                            else (itemH.value * 0.52f).coerceIn(12f, 19f)).sp,
+                            fontWeight = if (dist < 0.5f) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = SpaceGrotesk, maxLines = 1,
+                            modifier = Modifier.graphicsLayer(
+                                alpha = (1f - dist * 0.28f).coerceIn(0.25f, 1f),
+                                scaleX = 1f - dist * 0.07f, scaleY = 1f - dist * 0.07f))
+                    }
                 }
             }
         }
@@ -387,6 +432,11 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     val m = minutes.coerceIn(0, 59)
     val hourValues = remember(maxH) { (0..maxH).map { it.toString().padStart(2, '0') } }
     val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
+    // Latest values for the wheel callbacks: a fast scroll must not
+    // report the other wheel's value from an older composition.
+    val curH by rememberUpdatedState(h)
+    val curM by rememberUpdatedState(m)
+    val change by rememberUpdatedState(onChange)
     BoxWithConstraints(modifier) {
         val wheelW = if (maxWidth == Dp.Infinity) 84.dp
             else ((maxWidth - 22.dp) / 2).coerceIn(52.dp, 96.dp)
@@ -394,7 +444,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             horizontalArrangement = Arrangement.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("hours", 12, Ocean.Muted, true) }
-                WheelPicker(hourValues, h, { onChange(it, m) }, Modifier.width(wheelW).height(wheelHeight))
+                WheelPicker(hourValues, h, { change(it, curM) }, Modifier.width(wheelW).height(wheelHeight))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp))
@@ -404,7 +454,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
-                WheelPicker(minuteValues, m, { onChange(h, it) }, Modifier.width(wheelW).height(wheelHeight))
+                WheelPicker(minuteValues, m, { change(curH, it) }, Modifier.width(wheelW).height(wheelHeight))
             }
         }
     }
@@ -480,8 +530,8 @@ object InboxStore {
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
         if (!Prefs.getBool(c, "inboxSeed450")) {
-            list.add(0, InboxItem("v451", "BlockOn 4.5.1 is here",
-                "Logo orange theme, Achievement badges, Bag fix and Start Study landscape flip timer.",
+            list.add(0, InboxItem("v460", "BlockOn 4.6.0 is here",
+                "Session finish, Pomodoro, Study, Shield, Achievement and Donation improved. Smooth everywhere.",
                 System.currentTimeMillis(), false))
             save(c, list); Prefs.setBool(c, "inboxSeed450", true)
         }

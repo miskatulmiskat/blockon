@@ -1,4 +1,12 @@
-# BlockOn 4.5.1 — floating window fix (versionCode 409)
+# BlockOn 4.6.0 (versionCode 410)
+
+- Session end Congratulations + Exit; Home/Recent/floating/Gallery instant return, Bag/Call only.
+- Pomodoro total box, compact edit cards, Home/Study independent; Study compact, Sessions under Start Study, Study Pomodoro no block.
+- Shield routine time only + total hours, wave selects; Stats Add/Sessions removed.
+- Achievement Yearly, badges from daily target; About fixed; Donation compact why/how, Rocket added.
+- Session Start Study landscape, Back Pause auto-save; scroll/wheel bugs fixed, full revision.
+
+# BlockOn 4.6.0 — floating window fix (versionCode 409)
 
 - Accessibility window scan: any visible non-bag application window during a strict session counts, even when neither focused nor active (OEM pop-up/floating view).
 - Scan on every windows-changed event and at most every 300ms otherwise; session brought front with reorder-to-front and re-checked after 600ms until the floating window is gone.

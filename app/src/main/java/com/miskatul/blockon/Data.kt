@@ -146,6 +146,8 @@ object Prefs {
         // compatibility and ignored); strict sessions cap at 4 hours.
         val mins = minutes.coerceIn(1, 240)
         val now = System.currentTimeMillis()
+        // commit(), not apply(): the end timestamp must survive an immediate
+        // process kill / reboot so the session still finishes at 00.
         p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + mins * 60000L)
             .putInt("sessionMinutes", mins).putBoolean("sessionStudy", studyMode)
             // Focus is never study: no subject is recorded for focus sessions.
@@ -153,25 +155,60 @@ object Prefs {
             .putBoolean("sessionStrict", true).putBoolean("sessionPomodoro", pomodoro)
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
             .putInt("pomoCycle", 1).putBoolean("pomoBreak", false)
-            .putBoolean("pomodoroBreak", false).apply()
+            .putBoolean("pomodoroBreak", false)
+            .putBoolean("sessionFinishedPending", false)
+            .putInt("lastSessionFinishedMinutes", 0).commit()
         FocusService.start(c); scheduleSessionEnd(c)
     }
     fun scheduleSessionEnd(c: Context) {
-        val end = sessionEnd(c); if (end <= 0) return
+        val end = sessionEnd(c)
+        // Never arm an alarm in the past: that fires immediately and can
+        // loop. An already-due end is reconcileSession()'s job.
+        if (end <= System.currentTimeMillis()) return
         val am = c.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(c, 9001, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        try {
-            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, pi)
-            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, pi)
-        } catch (_: Exception) {}
+        // Primary exact alarm at the end (00) plus a +1.5s watchdog with a
+        // different request code, in case the first delivery is dropped
+        // (OEM battery killers do this). Reconcile is idempotent, and a
+        // watchdog that lands in the next Pomodoro phase is a no-op.
+        for ((code, at) in listOf(9001 to end, 9002 to end + 1500L)) {
+            val pi = PendingIntent.getBroadcast(c, code, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            try {
+                if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } catch (_: SecurityException) {
+                try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) } catch (_: Exception) {}
+            } catch (_: Exception) {}
+        }
     }
     fun cancelSessionAlarm(c: Context) {
         try {
             val am = c.getSystemService(AlarmManager::class.java) ?: return
-            val pi = PendingIntent.getBroadcast(c, 9001, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            am.cancel(pi)
+            for (code in listOf(9001, 9002)) {
+                val pi = PendingIntent.getBroadcast(c, code, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                am.cancel(pi)
+            }
         } catch (_: Exception) {}
     }
+    /**
+     * True while a strict session must block. Fast path avoids the
+     * synchronized reconcile on every accessibility event; reconcile only
+     * runs once the stored end has actually been reached, which is what
+     * finishes the session at 00 even if the service/alarm was killed.
+     */
+    fun sessionBlockingNow(c: Context): Boolean {
+        val end = sessionEnd(c)
+        if (end <= 0) return false
+        if (end <= System.currentTimeMillis()) {
+            if (!reconcileSession(c)) return false
+        }
+        return !(isPomodoroBreak(c) && getBool(c, "pomoAppsOpenBreak", true))
+    }
+    /** Minutes of the just-finished session, for the Congratulations UI. */
+    fun lastSessionFinishedMinutes(c: Context) = getInt(c, "lastSessionFinishedMinutes")
+    fun sessionFinishedPending(c: Context) = getBool(c, "sessionFinishedPending")
+    fun clearSessionFinishedPending(c: Context) =
+        p(c).edit().putBoolean("sessionFinishedPending", false).apply()
     // No pausing a strict session. Kept as no-ops for existing call sites;
     // resume only clears a legacy paused flag without shifting timestamps.
     fun pauseSession(c: Context) {}
@@ -219,7 +256,7 @@ object Prefs {
                         .putBoolean("sessionPaused", false)
                         .putLong("sessionStartMs", end)
                         .putLong("sessionEndMs", end + breakMin * 60000L)
-                        .putInt("sessionMinutes", breakMin).apply()
+                        .putInt("sessionMinutes", breakMin).commit()
                     if (System.currentTimeMillis() < end + breakMin * 60000L)
                         Notify.show(c, 43, "Break time", "$breakMin min break. Cycle $cycle of $cycles done.", high = true)
                     scheduleSessionEnd(c)
@@ -230,7 +267,7 @@ object Prefs {
                         .putInt("pomoCycle", cycle + 1)
                         .putLong("sessionStartMs", end)
                         .putLong("sessionEndMs", end + focusMin * 60000L)
-                        .putInt("sessionMinutes", focusMin).apply()
+                        .putInt("sessionMinutes", focusMin).commit()
                     if (System.currentTimeMillis() < end + focusMin * 60000L)
                         Notify.show(c, 44, "Back to focus", "Cycle ${cycle + 1} of $cycles started.", high = true)
                     scheduleSessionEnd(c)
@@ -239,16 +276,34 @@ object Prefs {
             return sessionEnd(c) > System.currentTimeMillis()
         } finally { reconciling = false }
     }
-    fun finishSession(c: Context, completed: Boolean): Int {
+    /**
+     * Finish exactly once. Synchronized with reconcileSession (same
+     * monitor, reentrant) so the UI, FocusService tick, exact alarm and
+     * accessibility watchdog racing at 00 cannot double-record history,
+     * daily totals or the finish notification. A duplicate call after
+     * another path already finished returns the recorded minutes (while
+     * the Congratulations pending flag is set) instead of 0.
+     * Returns -1, leaving the session untouched, if a completed finish is
+     * attempted before the scheduled end (clock moved back, early tick).
+     */
+    @Synchronized fun finishSession(c: Context, completed: Boolean): Int {
         val start = getLong(c, "sessionStartMs"); val planned = getInt(c, "sessionMinutes")
         val scheduledEnd = sessionEnd(c)
-        if (start <= 0 && scheduledEnd <= 0) return 0
+        if (start <= 0 && scheduledEnd <= 0)
+            return if (sessionFinishedPending(c)) lastSessionFinishedMinutes(c) else 0
         val now = System.currentTimeMillis()
+        if (completed && scheduledEnd > now + 200) return -1
         // A break segment is never recorded as focus/study time.
         val onBreak = isPomodoroBreak(c)
-        val end = if (completed && scheduledEnd > 0) minOf(scheduledEnd, maxOf(now, start)) else now
-        val actualMin = if (!onBreak && start > 0 && end > start)
-            ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0)) else 0
+        // Completed: credit the full scheduled segment, anchored to its
+        // end, however late this runs (phone off past 00 included).
+        val end = if (completed && scheduledEnd > 0) scheduledEnd else now
+        val actualMin = when {
+            onBreak || start <= 0 || end <= start -> 0
+            completed -> (((end - start) + 30000) / 60000).toInt()
+                .coerceIn(0, planned.coerceAtLeast(0))
+            else -> ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0))
+        }
         if (actualMin > 0) {
             val studyMode = getBool(c, "sessionStudy")
             val subject = ""
@@ -257,9 +312,15 @@ object Prefs {
             if (studyMode && subject.isNotBlank()) addSubjectMinutes(c, subject, actualMin)
             if (studyMode) bumpStreak(c)
         }
+        // commit(): a kill right after 00 must not resurrect the session
+        // or lose the pending Congratulations minutes.
         p(c).edit().remove("sessionEndMs").remove("sessionStartMs")
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
-            .putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false).apply()
+            .putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false)
+            .putBoolean("sessionFinishedPending", completed && !onBreak)
+            .putInt("lastSessionFinishedMinutes", if (completed && !onBreak) actualMin else 0)
+            .putLong("lastSessionFinishedEndMs", if (completed) scheduledEnd else 0)
+            .putLong("lastSessionFinishedAtMs", now).commit()
         cancelSessionAlarm(c)
         FocusService.stop(c)
         if (actualMin > 0 && getBool(c, "remindDone", true))
@@ -334,7 +395,7 @@ object Prefs {
             val curMs = try { if (cur != null && cur.startsWith("{")) JSONObject(cur).optLong("total", 0) else (cur?.toLongOrNull() ?: 0) } catch (_: Exception) { 0 }
             e.putString(prefix + k, (curMs + ms).toString())
         }
-        e.apply()
+        e.commit() // session-end credit must survive an immediate kill
     }
     fun dailyMs(c: Context, key: String, studyMode: Boolean): Long {
         val pref = if (studyMode) study(c) else p(c); val prefix = if (studyMode) "daily_" else "focusDaily_"
@@ -422,6 +483,7 @@ object Prefs {
             if (keepPin.isNotEmpty()) p(c).edit().putString("settingsPinHash", keepPin).commit()
             // Restored data obeys current rules and timestamps.
             p(c).edit().putBoolean("sessionStrict", true).putBoolean("sessionPaused", false)
+                .putBoolean("sessionFinishedPending", false)
                 .putBoolean("pomodoroBreak", p(c).getBoolean("pomoBreak", false)).apply()
             if (reconcileSession(c)) { FocusService.start(c); scheduleSessionEnd(c) }
             scheduleRoutines(c)
@@ -431,7 +493,12 @@ object Prefs {
 }
 
 object Apps {
-    fun defaultPhone(c: Context): String? = try { c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }
+    fun defaultPhone(c: Context): String? {
+        // Cached: this is checked on the accessibility hot path.
+        cachedDialer?.let { return it }
+        val v = try { c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }
+        cachedDialer = v; return v
+    }
     fun defaultSms(c: Context): String? = try { Telephony.Sms.getDefaultSmsPackage(c) } catch (_: Exception) { null }
     fun label(c: Context, pkg: String): String = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
     private val iconCache = mutableMapOf<String, Drawable?>()
@@ -455,17 +522,21 @@ object Apps {
         } catch (_: Exception) { 0 }
     }
     // Cached package roles: accessibility events arrive far too often to
-    // query PackageManager on every one.
+    // query PackageManager on every one. Known OEM packages are checked
+    // first (no IPC at all); the queried sets only add whatever the
+    // known lists miss, refreshed at most every few minutes. A failed /
+    // empty query (package visibility) must not retry on every event.
     @Volatile private var roleCacheAt = 0L
     @Volatile private var launcherPkgs: Set<String> = emptySet()
     @Volatile private var keyboardPkgs: Set<String> = emptySet()
     @Volatile private var browserPkgs: Set<String> = emptySet()
+    @Volatile private var cachedDialer: String? = null
 
     private fun refreshRoles(c: Context) {
         val now = System.currentTimeMillis()
-        if (now - roleCacheAt < 60000 && launcherPkgs.isNotEmpty()) return
+        if (now - roleCacheAt < 300000) return
         synchronized(this) {
-            if (now - roleCacheAt < 60000 && launcherPkgs.isNotEmpty()) return
+            if (now - roleCacheAt < 300000) return
             roleCacheAt = now
             try {
                 val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -475,6 +546,9 @@ object Apps {
             try {
                 val imm = c.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 keyboardPkgs = imm?.enabledInputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
+            } catch (_: Exception) {}
+            try {
+                cachedDialer = c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
             } catch (_: Exception) {}
             try {
                 // Known browsers plus the user's default browser. Deliberately
@@ -491,15 +565,59 @@ object Apps {
         }
     }
     fun isLauncher(c: Context, pkg: String): Boolean {
+        if (pkg in knownLaunchers) return true
         refreshRoles(c); return pkg in launcherPkgs
     }
     fun isKeyboard(c: Context, pkg: String): Boolean {
+        if (pkg in knownKeyboards || pkg.contains("inputmethod") ||
+            pkg.contains("honeyboard") || pkg.endsWith(".keyboard")) return true
         refreshRoles(c); return pkg in keyboardPkgs
     }
     fun isBrowser(c: Context, pkg: String): Boolean {
         if (pkg in knownBrowsers) return true
         refreshRoles(c); return pkg in browserPkgs
     }
+    /**
+     * Gallery / photo-picker / file-picker surfaces. During a strict
+     * session these return to the session like any non-bag app (a bag
+     * app's own internal picker keeps the bag package and stays usable);
+     * outside a session pickers remain transient system UI.
+     */
+    fun isGalleryOrPicker(pkg: String): Boolean =
+        pkg in galleryPkgs || pkg.contains("gallery") ||
+            pkg.endsWith(".photos") || pkg.contains("photopicker")
+    private val galleryPkgs = setOf(
+        "com.google.android.apps.photos", "com.google.android.apps.photosgo",
+        "com.android.gallery3d", "com.android.gallery", "com.sec.android.gallery3d",
+        "com.samsung.android.gallery", "com.miui.gallery", "com.coloros.gallery3d",
+        "com.oneplus.gallery", "com.oppo.gallery3d", "com.vivo.gallery",
+        "com.heytap.gallery", "com.transsion.gallery", "com.motorola.gallery",
+        "com.sonymobile.album", "com.lge.gallery", "com.asus.gallery",
+        "com.huawei.photos", "com.hihonor.photos", "org.lineageos.glimpse",
+        "com.google.android.photopicker", "com.android.photopicker",
+        "com.android.documentsui", "com.google.android.documentsui",
+        "com.google.android.providers.media.module", "com.android.providers.media.module"
+    )
+    private val knownLaunchers = setOf(
+        "com.google.android.apps.nexuslauncher", "com.android.launcher3",
+        "com.android.launcher", "com.sec.android.app.launcher",
+        "com.samsung.android.app.launcher", "com.miui.home",
+        "com.huawei.android.launcher", "com.oneplus.launcher",
+        "com.oppo.launcher", "com.coloros.launcher", "com.heytap.launcher",
+        "com.vivo.launcher", "com.iqoo.launcher", "com.transsion.hilauncher",
+        "com.transsion.XOSLauncher", "com.microsoft.launcher",
+        "com.teslacoilsw.launcher", "org.lineageos.trebuchet",
+        "com.motorola.launcher3", "com.sonymobile.home", "com.lge.launcher3",
+        "com.asus.launcher", "com.nothing.launcher", "com.zte.mifavor.launcher",
+        "com.android.quickstep", "com.google.android.apps.launcher"
+    )
+    private val knownKeyboards = setOf(
+        "com.google.android.inputmethod.latin", "com.samsung.android.honeyboard",
+        "com.touchtype.swiftkey", "com.baidu.input", "com.sohu.inputmethod.sogou",
+        "com.iflytek.inputmethod", "org.futo.inputmethod.latin",
+        "com.helium314.keyboard", "com.menny.android.anysoftkeyboard",
+        "com.miui.inputmethod", "com.coloros.inputmethod", "com.vivo.inputmethod"
+    )
     private val nonBrowserHandlers = setOf(
         "com.google.android.youtube", "com.instagram.android", "com.facebook.katana",
         "com.facebook.lite", "com.twitter.android", "com.zhiliaoapp.musically",
@@ -548,7 +666,10 @@ object Apps {
         "com.android.setupwizard", "com.google.android.setupwizard",
         "com.android.shell", "com.google.android.credentialmanager",
         "com.android.credentialmanager", "com.google.android.gms",
-        "com.google.android.gsf", "com.android.keyguard"
+        "com.google.android.gsf", "com.android.keyguard",
+        "com.samsung.android.incallui", "com.google.android.apps.dialer",
+        "com.android.telecom", "com.samsung.android.telecom",
+        "com.android.mms.service", "com.google.android.apps.restore"
     )
     /**
      * Never blocked: BlockOn itself, calls/dialer, notification shade and
@@ -557,10 +678,26 @@ object Apps {
      */
     fun isSystemSafe(c: Context, pkg: String): Boolean {
         if (pkg == c.packageName || pkg in safePkgs) return true
+        if (pkg.startsWith("com.android.systemui")) return true
         if (pkg == defaultPhone(c)) return true
         if (isKeyboard(c, pkg)) return true
         return false
     }
+    /**
+     * The only system surfaces allowed over a strict session besides the
+     * bag, the dialer/call screen, the keyboard and the shade: consent
+     * dialogs a bag app may need (permission, credential, keyguard).
+     * Settings, Gallery, pickers and installers are NOT in this set, so
+     * a strict session returns from them like from any other app.
+     */
+    fun isSessionTransientSafe(pkg: String): Boolean = pkg in sessionTransientPkgs
+    private val sessionTransientPkgs = setOf(
+        "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+        "com.google.android.credentialmanager", "com.android.credentialmanager",
+        "com.android.keyguard", "com.android.bluetooth", "com.android.nfc",
+        "com.android.captiveportallogin", "com.android.vpndialogs",
+        "com.android.emergency", "com.google.android.apps.safetyhub"
+    )
 }
 
 object Perms {
