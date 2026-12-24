@@ -777,3 +777,48 @@ object Prefs {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 }
+
+// Session/break helpers referenced by UI and services (v3.0.0 compile fix).
+private fun blockonPrefs(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
+fun Prefs.sessionPaused(c: Context): Boolean = blockonPrefs(c).getBoolean("sessionPaused", false)
+fun Prefs.isBreakActive(c: Context): Boolean = Prefs.pomoPhase(c) == "break" && (Prefs.sessionUntil(c) > System.currentTimeMillis() || Prefs.sessionPaused(c))
+fun Prefs.isBreakTime(c: Context): Boolean = Prefs.isBreakActive(c)
+fun Prefs.isHardLocked(c: Context): Boolean = Prefs.sessionUntil(c) > System.currentTimeMillis() && !Prefs.sessionPaused(c) && Prefs.pomoPhase(c) != "break"
+fun Prefs.pauseSession(c: Context) {
+    val until = Prefs.sessionUntil(c)
+    val now = System.currentTimeMillis()
+    if (until > now && !Prefs.sessionPaused(c)) {
+        blockonPrefs(c).edit().putBoolean("sessionPaused", true).putLong("pausedRemainingMs", until - now).apply()
+    }
+}
+fun Prefs.resumeSession(c: Context) {
+    if (!Prefs.sessionPaused(c)) return
+    val remaining = blockonPrefs(c).getLong("pausedRemainingMs", 0L).coerceAtLeast(0L)
+    blockonPrefs(c).edit().putBoolean("sessionPaused", false).putLong("pausedRemainingMs", 0L).putLong("sessionUntil", System.currentTimeMillis() + remaining).apply()
+    try { Prefs.scheduleAlarms(c) } catch (_: Exception) { }
+}
+fun Prefs.startBreak(c: Context, minutes: Int) {
+    val now = System.currentTimeMillis()
+    blockonPrefs(c).edit().putString("pomoPhase", "break").putLong("sessionStart", now).putLong("sessionUntil", now + minutes.coerceAtLeast(1) * 60_000L).putBoolean("sessionPaused", false).putLong("pausedRemainingMs", 0L).apply()
+    try { Prefs.scheduleAlarms(c) } catch (_: Exception) { }
+}
+fun Prefs.startBreak(c: Context) = Prefs.startBreak(c, Prefs.pomoBreakMin(c))
+fun Prefs.startBreak(c: Context, minutes: Int, cyclesLeft: Int) {
+    blockonPrefs(c).edit().putInt("pomoCyclesLeft", cyclesLeft.coerceAtLeast(0)).apply()
+    Prefs.startBreak(c, minutes)
+}
+fun Prefs.skipBreak(c: Context) {
+    val now = System.currentTimeMillis()
+    val left = Prefs.pomoCyclesLeft(c)
+    if (left > 0) {
+        blockonPrefs(c).edit().putString("pomoPhase", "focus").putInt("pomoCyclesLeft", left - 1).putLong("sessionStart", now).putLong("sessionUntil", now + Prefs.pomoBlockMin(c) * 60_000L).putBoolean("sessionPaused", false).putLong("pausedRemainingMs", 0L).apply()
+    } else {
+        Prefs.endSessionEarly(c)
+        return
+    }
+    try { Prefs.scheduleAlarms(c) } catch (_: Exception) { }
+}
+fun Prefs.endSessionEarly(c: Context) {
+    blockonPrefs(c).edit().putLong("sessionUntil", 0L).putString("pomoPhase", "").putInt("pomoCyclesLeft", 0).putBoolean("sessionPaused", false).putLong("pausedRemainingMs", 0L).apply()
+    try { Prefs.scheduleAlarms(c) } catch (_: Exception) { }
+}
