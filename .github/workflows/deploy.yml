@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - deploy
+    paths:
+      - blockon.zip
 
 permissions:
   contents: write
@@ -30,8 +32,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -f blockon.zip ]; then
-            echo "::error::blockon.zip was not found at the root of the deploy branch."
-            exit 1
+            echo "::notice::blockon.zip is not present on the deploy branch; nothing to deploy."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           extract_dir="$RUNNER_TEMP/blockon-extract"
           rm -rf "$extract_dir"
