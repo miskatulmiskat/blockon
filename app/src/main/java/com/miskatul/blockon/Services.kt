@@ -33,7 +33,7 @@ object CallGuard {
      */
     fun phoneCallActive(c: Context): Boolean = try {
         val tm = c.getSystemService(TelecomManager::class.java)
-        tm != null && (tm.isInCall || tm.isRinging)
+        tm != null && tm.isInCall
     } catch (_: Exception) { false }
     fun inCall(c: Context): Boolean {
         if (phoneCallActive(c)) return true
