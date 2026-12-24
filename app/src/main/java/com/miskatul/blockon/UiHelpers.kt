@@ -530,7 +530,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 
 /* ---------------- Local inbox (bell) ---------------- */
 
-data class InboxItem(val id: String, val title: String, val body: String, val at: Long, val read: Boolean)
+data class InboxItem(val id: String, val title: String, val body: String, val at: Long, val read: Boolean,
+    val link: String = "", val linkTitle: String = "")
 
 object InboxStore {
     private fun load(c: Context): MutableList<InboxItem> {
@@ -538,51 +539,38 @@ object InboxStore {
         try {
             val a = JSONArray(Prefs.getStr(c, "inboxJson", "[]"))
             for (i in 0 until a.length()) { val o = a.getJSONObject(i)
-                out.add(InboxItem(o.optString("id"), o.optString("title"), o.optString("body"), o.optLong("at"), o.optBoolean("read"))) }
+                out.add(InboxItem(o.optString("id"), o.optString("title"), o.optString("body"), o.optLong("at"), o.optBoolean("read"),
+                    o.optString("link"), o.optString("linkTitle"))) }
         } catch (_: Exception) {}
         return out
     }
     private fun save(c: Context, list: List<InboxItem>) {
         val a = JSONArray()
         list.take(50).forEach { val o = JSONObject()
-            o.put("id", it.id); o.put("title", it.title); o.put("body", it.body); o.put("at", it.at); o.put("read", it.read); a.put(o) }
+            o.put("id", it.id); o.put("title", it.title); o.put("body", it.body); o.put("at", it.at); o.put("read", it.read)
+            o.put("link", it.link); o.put("linkTitle", it.linkTitle); a.put(o) }
         Prefs.setStr(c, "inboxJson", a.toString())
     }
-    /** Seeds update notes once, locally. Returns all items, newest first. */
+    /**
+     * Notification preview inbox. One-time reset (4.8.0): all old
+     * notifications are deleted and a single Welcome notification is
+     * seeded, with a WhatsApp Channel link card. Future notifications
+     * can carry any link card via [InboxItem.link] / [InboxItem.linkTitle].
+     * Returns all items, newest first.
+     */
     fun items(c: Context): List<InboxItem> {
-        val list = load(c)
-        if (!Prefs.getBool(c, "inboxSeed470")) {
-            list.add(0, InboxItem("v470", "BlockOn 4.7.0 is here",
-                "Bag full-screen, Study goal and Sessions fixed, scroll time pickers back, correct app icons, and a new landscape timer.",
-                System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed470", true)
+        if (!Prefs.getBool(c, "inboxWelcome480")) {
+            val welcome = InboxItem(
+                "welcome", "Welcome to BlockOn",
+                "Break your addiction, focus deep, and watch your study grow.\n\n" +
+                "Join the WhatsApp Channel for app updates, new features and study tips.",
+                System.currentTimeMillis(), false,
+                "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X", "Miskatul Miskat \u26A1")
+            save(c, listOf(welcome))
+            Prefs.setBool(c, "inboxWelcome480", true)
+            return listOf(welcome)
         }
-        if (!Prefs.getBool(c, "inboxSeed450")) {
-            list.add(0, InboxItem("v460", "BlockOn 4.6.0 is here",
-                "Session finish, Pomodoro, Study, Shield, Achievement and Donation improved. Smooth everywhere.",
-                System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed450", true)
-        }
-        if (!Prefs.getBool(c, "inboxSeed432")) {
-            list.add(0, InboxItem("v433", "BlockOn 4.3.3 is here",
-                "New Pomodoro — big Focus card, Break and Cycles cards, a journey bar, and an animated wave slider to set your time.",
-                System.currentTimeMillis(), false))
-            list.add(0, InboxItem("v432", "BlockOn 4.3.2 is here",
-                "A redesigned weekly study report card, smoother keyboard, " +
-                "and setup and block-screen fixes. " +
-                "Thank you for diving with BlockOn.",
-                System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed432", true)
-        }
-        if (!Prefs.getBool(c, "inboxSeed430")) {
-            list.add(0, InboxItem("v430", "BlockOn 4.3.0 is here",
-                "Scroll-wheel time pickers, a cleaner header and bottom bar, and " +
-                "a flip timer with Pomodoro built in. " +
-                "Thank you for diving with BlockOn.",
-                System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed430", true)
-        }
-        return list.sortedByDescending { it.at }
+        return load(c).sortedByDescending { it.at }
     }
     fun unread(c: Context): Int = items(c).count { !it.read }
     fun markAllRead(c: Context) { save(c, load(c).map { it.copy(read = true) }) }

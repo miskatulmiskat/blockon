@@ -1,3 +1,10 @@
+# BlockOn 4.8.0 (versionCode 412)
+
+- Study today/exam cards bigger, goal text not cut, Sessions scroll.
+- Study Pomodoro cards normal height; Add/Start/Sessions visible.
+- Routine boxes smaller and cleaner.
+- Home Pomodoro text clean, one preset line, Bag at bottom.
+
 # BlockOn 4.7.0 (versionCode 411)
 
 - Bag sheet full-screen (top/Done/count fixed, no Bag/Sessions boxes); Home Pomodoro gap filled.

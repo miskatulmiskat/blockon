@@ -90,12 +90,12 @@ import java.util.*
     fun emit(h: Int, m: Int, isPm: Boolean) = onChange(((h % 12) + if (isPm) 12 else 0) * 60 + m)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
         .border(1.dp, Ocean.Orange.copy(alpha = .25f), RoundedCornerShape(18.dp))
-        .padding(horizontal = 12.dp, vertical = 10.dp)) {
+        .padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 T(label, 12, Ocean.Muted, true)
-                T(fmtClockMin(mins), 19, Ocean.Text, true)
+                T(fmtClockMin(mins), 18, Ocean.Text, true)
             }
             Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))) {
@@ -104,31 +104,22 @@ import java.util.*
                     Box(Modifier.clip(RoundedCornerShape(999.dp))
                         .background(if (sel) Ocean.Orange else Color.Transparent)
                         .clickable { emit(h12, minute, ap == "PM") }
-                        .padding(horizontal = 10.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+                        .padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                         T(ap, 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
                     }
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.Top) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T("hours", 12, Ocean.Muted, true)
-                WheelPicker((1..12).map { it.toString().padStart(2, '0') }, h12 - 1,
-                    { emit(it + 1, minute, pm) }, Modifier.width(92.dp).height(132.dp))
+            verticalAlignment = Alignment.CenterVertically) {
+            WheelPicker((1..12).map { it.toString().padStart(2, '0') }, h12 - 1,
+                { emit(it + 1, minute, pm) }, Modifier.width(80.dp).height(96.dp))
+            Box(Modifier.width(20.dp).height(96.dp), contentAlignment = Alignment.Center) {
+                T(":", 24, Ocean.Muted, true)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(18.dp))
-                Box(Modifier.width(22.dp).height(132.dp), contentAlignment = Alignment.Center) {
-                    T(":", 26, Ocean.Muted, true)
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T("minutes", 12, Ocean.Muted, true)
-                WheelPicker((0..59).map { it.toString().padStart(2, '0') }, minute,
-                    { emit(h12, it, pm) }, Modifier.width(92.dp).height(132.dp))
-            }
+            WheelPicker((0..59).map { it.toString().padStart(2, '0') }, minute,
+                { emit(h12, it, pm) }, Modifier.width(80.dp).height(96.dp))
         }
     }
 }
@@ -423,19 +414,19 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             T(if (existing == null) "New routine" else "Edit routine", 20, Ocean.Text, true)
             Spacer(Modifier.height(12.dp))
             RoundedField("Routine name", name) { name = it }
-            Spacer(Modifier.height(14.dp))
-            WaveTimeRow("Start", start) { start = it }
             Spacer(Modifier.height(10.dp))
+            WaveTimeRow("Start", start) { start = it }
+            Spacer(Modifier.height(8.dp))
             WaveTimeRow("End", end) { end = it }
             Spacer(Modifier.height(10.dp))
             T("Total ${fmtMin(totalMin)}" + if (end <= start) " · ends next day" else "",
                 13, Ocean.Orange, true)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (1..7).forEach { d ->
                     val sel = d in days
-                    Box(Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                    Box(Modifier.weight(1f).height(36.dp).clip(CircleShape)
                         .background(if (sel) Ocean.Orange else Ocean.Bg)
                         .border(1.dp, if (sel) Ocean.Orange else Ocean.Muted.copy(alpha = .35f), CircleShape)
                         .clickable { days = if (d in days) days - d else days + d },
@@ -444,7 +435,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             PrimaryBtn("Save routine", Modifier.fillMaxWidth()) {
                 when {
                     days.isEmpty() -> toast(ctx, "Pick at least one day")

@@ -375,14 +375,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 
 /**
  * App header: logo + BlockOn (or the tab title), a small Support pill with a
- * heart on Dive, the bell inbox (seeded locally, red dot when unread,
- * opening marks everything read) and the custom sliders settings icon.
+ * heart on Dive, the bell notification preview (red dot when unread,
+ * tap a preview to read it full; link cards open their link)
+ * and the custom sliders settings icon.
  */
 @Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false) {
     val ctx = LocalContext.current
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
     var inboxItems by remember { mutableStateOf<List<InboxItem>>(emptyList()) }
+    var expandedId by remember { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == "BlockOn") { LogoImage(32); Spacer(Modifier.width(9.dp)) }
         T(title, 24, Ocean.Text, true, Modifier.weight(1f))
@@ -400,8 +402,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             Spacer(Modifier.width(8.dp))
         }
         Box(Modifier.size(36.dp).clickable {
-            inboxItems = InboxStore.items(ctx)
-            InboxStore.markAllRead(ctx); unread = 0; showInbox = true
+            // Preview first: opening shows previews, nothing is marked
+            // read until a notification is tapped open.
+            inboxItems = InboxStore.items(ctx); expandedId = null; showInbox = true
         }, contentAlignment = Alignment.Center) {
             BellIcon(Modifier.size(24.dp))
             if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF3B30))
@@ -413,21 +416,61 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         }
     }
     if (showInbox) {
-        Sheet("Inbox", { showInbox = false }) {
-            if (inboxItems.isEmpty()) T("No messages yet.", 15, Ocean.Muted)
+        Sheet("Notifications", { showInbox = false; unread = InboxStore.unread(ctx) }) {
+            if (inboxItems.isEmpty()) T("No notifications yet.", 15, Ocean.Muted)
             inboxItems.forEach { item ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Box(Modifier.padding(top = 6.dp).size(9.dp).clip(CircleShape)
-                        .background(if (item.read) Ocean.Muted.copy(alpha = .35f) else Color(0xFFFF3B30)))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        T(item.title, 16, Ocean.Text, true)
-                        Spacer(Modifier.height(3.dp)); T(item.body, 14, Ocean.Muted)
-                        Spacer(Modifier.height(4.dp))
-                        T(SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(item.at)), 12, Ocean.Muted)
+                val expanded = expandedId == item.id
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(if (item.read) Color.Transparent else Ocean.Orange.copy(alpha = .07f))
+                    .clickable {
+                        expandedId = if (expanded) null else item.id
+                        if (!item.read) {
+                            InboxStore.markRead(ctx, item.id)
+                            inboxItems = inboxItems.map { if (it.id == item.id) it.copy(read = true) else it }
+                            unread = inboxItems.count { !it.read }
+                        }
+                    }.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape)
+                            .background(if (item.read) Ocean.Muted.copy(alpha = .35f) else Color(0xFFFF3B30)))
+                        Spacer(Modifier.width(10.dp))
+                        T(item.title, 16, Ocean.Text, true, Modifier.weight(1f))
+                        T(if (expanded) "\u2303" else "\u2304", 16, Ocean.Muted, true)
                     }
+                    Spacer(Modifier.height(5.dp))
+                    // Preview (first part) until tapped, then the full text.
+                    val preview = item.body.replace("\n", " ").let {
+                        if (it.length > 96) it.take(96).trimEnd() + "\u2026" else it }
+                    T(if (expanded) item.body else preview, 14, Ocean.Muted)
+                    if (item.link.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        // Link card: tap opens the link (e.g. WhatsApp Channel).
+                        val isWhatsApp = item.link.contains("whatsapp.com")
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(Ocean.Bg).border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(16.dp))
+                            .clickable {
+                                try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link))) }
+                                catch (_: Exception) {}
+                            }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(42.dp).clip(CircleShape)
+                                .background(if (isWhatsApp) Color(0xFF25D366) else Ocean.Orange),
+                                contentAlignment = Alignment.Center) {
+                                Icon(if (isWhatsApp) Icons.Filled.Chat else Icons.Filled.Link,
+                                    null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                T(item.linkTitle.ifBlank { item.link }, 15, Ocean.Text, true)
+                                T(if (isWhatsApp) "WhatsApp Channel \u00B7 Tap to join" else "Tap to open",
+                                    12, Ocean.Muted)
+                            }
+                            T("\u203A", 24, Ocean.Orange, true)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    T(SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(item.at)), 12, Ocean.Muted)
                 }
-                HorizontalDivider(color = Ocean.Muted.copy(alpha = .15f))
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
