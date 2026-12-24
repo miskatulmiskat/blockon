@@ -323,7 +323,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         }
         Box(Modifier.fillMaxWidth().height(totalH).clip(RoundedCornerShape(18.dp))
             .pointerInput(values.size, itemPx) {
-                launch {
+                scope.launch {
                     detectTapGestures { offset ->
                         val i = ((scroll.value + offset.y - size.height / 2f) / itemPx)
                             .roundToInt().coerceIn(0, values.lastIndex)
@@ -331,7 +331,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                         scope.launch { scroll.animateTo(i * itemPx, tween(240)) }
                     }
                 }
-                launch {
+                scope.launch {
                     detectVerticalDragGestures(
                         onDragStart = { dragging = true; scope.launch { scroll.stop() } },
                         onDragEnd = { dragging = false; settle() },
