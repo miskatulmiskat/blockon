@@ -25,20 +25,28 @@ import kotlinx.coroutines.delay
 @Composable fun ShieldBadge() { LogoImage(104) }
 
 /**
- * The one and only block surface: the default Session page.
- * Whatever the block reason (session, routine, limit, reels, website)
- * the same Session design is shown — logo + "Focus mode on", the big
- * session countdown, locked-until, progress, and the Bag pinned to the
- * bottom. There is no separate block page and no "Back to focus" page;
- * Back returns to the Session page in MainActivity.
+ * Block surface. Session/routine/limit blocks use the default Session
+ * design with its countdown. Reels and website blocks use the same
+ * beautiful card and Bag, but deliberately show no timer at all — only
+ * what was blocked, so a content block never looks like a dead session.
  */
 class BlockActivity : ComponentActivity() {
+    // singleTop: a Reels/website hit can arrive while this screen is
+    // already open, so reason/key are state and update in onNewIntent.
+    private val blockReason = mutableStateOf("session")
+    private val blockKey = mutableStateOf("")
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        blockReason.value = intent.getStringExtra("reason") ?: "session"
+        blockKey.value = intent.getStringExtra("key") ?: ""
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The reason/key extras are accepted for compatibility with the
-        // blocking service but never change what is shown.
-        @Suppress("UNUSED_VARIABLE") val reason = intent.getStringExtra("reason") ?: "session"
-        @Suppress("UNUSED_VARIABLE") val key = intent.getStringExtra("key") ?: ""
+        blockReason.value = intent.getStringExtra("reason") ?: "session"
+        blockKey.value = intent.getStringExtra("key") ?: ""
         // Capture the session before reconciling: if it already ended,
         // this screen must still show Congratulations + Exit reliably
         // instead of a dead 00:00:00. A block with no session at all
@@ -141,6 +149,55 @@ class BlockActivity : ComponentActivity() {
                             Spacer(Modifier.weight(1f))
                             PrimaryBtn("Exit", Modifier.fillMaxWidth()) { exitToMain() }
                             Spacer(Modifier.height(8.dp))
+                        }
+                    } else if (blockReason.value == "reels" || blockReason.value == "website") {
+                        // Content block: no timer, no locked-until, no
+                        // progress — just what was blocked, beautifully.
+                        val isReels = blockReason.value == "reels"
+                        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                LogoImage(42)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    T("BlockOn", 18, Ocean.Text, true)
+                                    T("Focus mode on", 14, Ocean.Orange, true)
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                .background(Brush.verticalGradient(
+                                    listOf(Ocean.Orange.copy(alpha = .18f), Ocean.Card, Ocean.Bg)))
+                                .border(1.dp, Ocean.Orange.copy(alpha = .5f),
+                                    RoundedCornerShape(32.dp))
+                                .padding(horizontal = 24.dp, vertical = 30.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(104.dp).clip(CircleShape)
+                                    .background(Ocean.Orange.copy(alpha = .14f))
+                                    .border(1.dp, Ocean.Orange.copy(alpha = .45f), CircleShape),
+                                    contentAlignment = Alignment.Center) {
+                                    LogoImage(72)
+                                }
+                                Spacer(Modifier.height(18.dp))
+                                Box(Modifier.clip(RoundedCornerShape(999.dp))
+                                    .background(Ocean.Orange.copy(alpha = .16f))
+                                    .border(1.dp, Ocean.Orange.copy(alpha = .55f),
+                                        RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 14.dp, vertical = 5.dp)) {
+                                    T(if (isReels) "Reels / Shorts" else "Website",
+                                        14, Ocean.Orange, true)
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                T(if (isReels) "Reels blocked for focus" else "Website blocked",
+                                    29, Ocean.Text, true)
+                                Spacer(Modifier.height(8.dp))
+                                T(if (isReels) "Stay focused" else blockKey.value,
+                                    16, Ocean.Orange, true)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                BagCard(launch = true, slot = 50)
+                            }
                         }
                     } else {
                         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),

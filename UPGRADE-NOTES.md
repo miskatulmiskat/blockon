@@ -1,3 +1,11 @@
+# BlockOn 4.11.0 (versionCode 415)
+
+- Achievement beautiful compact redesign: summary hero with unlocked count/progress, Daily/Weekly/Monthly/Yearly medal badges (goal-based) with next-badge progress; About + Support one compact card on same page.
+- Landscape digits close together as one pair, extra bold, bigger; GenericShape import synced.
+- Pomodoro demo layout Home + Study: total box bigger with cycle dots, Focus/Break/Cycles big icon up top, value in the middle, pen corner.
+- Study Pomodoro same demo size/layout as Home; Today's sessions removed below Study Pomodoro only (Stopwatch keeps sessions).
+- Reels/Website block screen: no timer — "Reels blocked for focus" / "Website blocked" card with Bag.
+
 # BlockOn 4.10.0 (versionCode 414)
 
 - Landscape bug fix: digits were showing only in the top half — digit halves rebuilt with exact seam clipping, centred, sized to fit; flip from middle seam kept.

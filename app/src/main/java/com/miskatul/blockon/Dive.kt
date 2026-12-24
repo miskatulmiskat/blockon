@@ -16,7 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -436,30 +441,39 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     Column(modifier.fillMaxWidth()) {
         Spacer(Modifier.height(10.dp))
         // Total box at the top: total + ends, before the cards.
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Brush.horizontalGradient(
-                listOf(Ocean.Orange.copy(alpha = .20f), Ocean.Card)))
-            .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = if (fillHeight) 18.dp else 10.dp),
+                listOf(Ocean.Orange.copy(alpha = .26f), Ocean.Card)))
+            .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 18.dp, vertical = if (fillHeight) 20.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                T("TOTAL", 11, Ocean.Orange, true)
-                T(fmtMin(totalElapsed), 24, Ocean.Text, true)
+                T("TOTAL", 12, Ocean.Orange, true)
+                T(fmtMin(totalElapsed), if (fillHeight) 34 else 30, Ocean.Text, true)
+                Spacer(Modifier.height(7.dp))
+                // One dot per cycle, joined by a thin line.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(cycles.coerceAtMost(8)) { i ->
+                        if (i > 0) Box(Modifier.width(11.dp).height(2.dp)
+                            .background(Ocean.Orange.copy(alpha = .45f)))
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange))
+                    }
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
-                T("ENDS AT", 11, Ocean.Muted, true)
-                T(clock(now + totalElapsed * 60000L), 20, Ocean.Text, true)
-                T("$cycles cycles", 11, Ocean.Muted)
+                T("ENDS AT", 12, Ocean.Muted, true)
+                T(clock(now + totalElapsed * 60000L), if (fillHeight) 24 else 22, Ocean.Text, true)
+                T("$cycles cycles", 12, Ocean.Muted)
             }
         }
         Spacer(Modifier.height(10.dp))
         // Compact Focus / Break / Cycles cards, same normal height on
         // Home and Study (never stretched full-page).
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val cardMod = Modifier.weight(1f).height(if (fillHeight) 136.dp else 104.dp)
-            PomoCard("FOCUS", fmtMin(focus), Ocean.Aqua, cardMod) { sheet = "focus" }
-            PomoCard("BREAK", fmtMin(breakMin), Ocean.Orange, cardMod) { sheet = "break" }
-            PomoCard("CYCLES", "$cycles", Ocean.Aqua, cardMod) { sheet = "cycles" }
+            val cardMod = Modifier.weight(1f).height(if (fillHeight) 158.dp else 122.dp)
+            PomoCard("FOCUS", fmtMin(focus), Icons.Filled.GpsFixed, Ocean.Aqua, fillHeight, cardMod) { sheet = "focus" }
+            PomoCard("BREAK", fmtMin(breakMin), Icons.Filled.Coffee, Ocean.Orange, fillHeight, cardMod) { sheet = "break" }
+            PomoCard("CYCLES", "$cycles", Icons.Filled.Autorenew, Ocean.Aqua, fillHeight, cardMod) { sheet = "cycles" }
         }
         if (fillHeight) {
             // One ready preset line fills the middle; Bag sits at the
@@ -526,14 +540,21 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         onCancel = { confirm = false }) { confirm = false; start() }
 }
 
-/** One compact Pomodoro card; the whole card is the edit target. */
-@Composable private fun PomoCard(label: String, value: String, accent: Color,
+/**
+ * One Pomodoro card (demo layout, Home + Study): label top-left,
+ * pen mark top-right, a big icon up top, and the value in the
+ * middle under it. The whole card is the edit target.
+ */
+@Composable private fun PomoCard(label: String, value: String, icon: ImageVector,
+                               accent: Color, big: Boolean,
                                modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(22.dp))
-        .background(Ocean.Card)
+        .background(Brush.verticalGradient(
+            listOf(accent.copy(alpha = .13f), Ocean.Card)))
         .border(1.dp, accent.copy(alpha = .45f), RoundedCornerShape(22.dp))
-        .clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        .clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             T(label, 11, accent, true)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(24.dp).clip(CircleShape)
@@ -543,8 +564,17 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 T("✎", 12, accent, true)
             }
         }
-        Spacer(Modifier.weight(1f))
-        T(value, 27, Ocean.Text, true)
+        Spacer(Modifier.weight(0.7f))
+        Box(Modifier.size(if (big) 72.dp else 54.dp).clip(CircleShape)
+            .background(accent.copy(alpha = .13f))
+            .border(1.dp, accent.copy(alpha = .35f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = accent,
+                modifier = Modifier.size(if (big) 42.dp else 32.dp))
+        }
+        Spacer(Modifier.height(if (big) 10.dp else 7.dp))
+        T(value, if (big) 30 else 26, Ocean.Text, true)
+        Spacer(Modifier.weight(0.5f))
     }
 }
 
@@ -763,11 +793,14 @@ private fun examDaysLeft(examMs: Long): Int {
             SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) { mode = it }
             Spacer(Modifier.height(10.dp))
             if (mode == "Pomodoro") {
+                // Same demo layout/sizes as Home Pomodoro. No
+                // Today's sessions under Study Pomodoro (Stopwatch
+                // keeps its sessions list).
                 PomodoroSection(study = true, onSession = onSession,
+                    modifier = Modifier.weight(1f), fillHeight = true,
                     onAddManual = { showManual = true },
                     studyActive = studyActive, studyActionLabel = pomoLabel,
                     onStudyPause = { pauseStudy() })
-                RecentStudySessions(refresh + manualTick + resumeTick, Modifier.weight(1f))
             } else {
                 // Compact one page: today, exam, add, Start Study,
                 // then the recent Sessions list under Start Study.

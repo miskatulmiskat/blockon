@@ -144,14 +144,17 @@ private val ControlBg = Color(0xFF241407)
  */
 @Composable
 private fun DigitRow(value: String, fontSize: Int) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    // Digits sit close together as one pair in the centre of the
+    // card (not spread to the edges), extra bold and big.
+    Row(Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         value.padStart(2, '0').takeLast(2).forEach { digit ->
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Box(Modifier.width((fontSize * 0.66f).dp).fillMaxHeight(),
+                contentAlignment = Alignment.Center) {
                 Text("$digit", color = Color.White, fontSize = fontSize.sp,
                     lineHeight = fontSize.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+                    fontWeight = FontWeight.ExtraBold, fontFamily = SpaceGrotesk,
                     maxLines = 1, softWrap = false,
                     style = TextStyle(fontFeatureSettings = "tnum",
                         platformStyle = PlatformTextStyle(includeFontPadding = false)))
@@ -582,9 +585,10 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         val gap = 18.dp
         val cardW = (maxWidth - gap - 36.dp) / 2
         val cardH = (maxHeight - 140.dp).coerceAtLeast(160.dp)
-        // Digits sized to fit BOTH halves with room for date/seconds.
-        val fontSize = minOf(cardW.value * 0.72f, cardH.value * 0.78f)
-            .toInt().coerceIn(64, 300)
+        // Digits big, filling the card, still fitting BOTH halves
+        // with room for the date/weekday and seconds pills.
+        val fontSize = minOf(cardW.value * 0.82f, cardH.value * 0.92f)
+            .toInt().coerceIn(64, 320)
 
         // two ember flip cards: date inside the hour card,
         // weekday and small seconds inside the minute card

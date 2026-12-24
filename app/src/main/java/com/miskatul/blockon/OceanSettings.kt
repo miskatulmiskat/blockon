@@ -83,11 +83,33 @@ private fun badgeLabel(min: Int): String = when {
     else -> String.format(Locale.US, "%.1fh", min / 60f).replace(".0h", "h")
 }
 
+@Composable private fun AchievementBadge(label: String, needMin: Int, unlocked: Boolean, tier: Int) {
+    val ring = listOf(Color(0xFFB87333), Color(0xFFD9DEE6), Color(0xFFFFC94D), Color(0xFFFF8A2B))[tier]
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(54.dp).clip(CircleShape)
+            .background(if (unlocked) Brush.radialGradient(listOf(Color(0xFFFFD9A8), ring, Color(0xFF8A3D00)))
+                else Brush.radialGradient(listOf(Color(0xFF3A2412), Color(0xFF1D1107))))
+            .border(2.dp, if (unlocked) ring else Ocean.Muted.copy(alpha = .28f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(CircleShape)
+                .border(1.dp, if (unlocked) Color.White.copy(alpha = .55f) else Ocean.Orange.copy(alpha = .16f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
+                    if (unlocked) "$label badge unlocked" else "$label badge locked",
+                    tint = if (unlocked) Color(0xFF2A1400) else Ocean.Muted.copy(alpha = .75f),
+                    modifier = Modifier.size(if (unlocked) 24.dp else 19.dp))
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        T(badgeLabel(needMin), 10, if (unlocked) Ocean.Orange else Ocean.Muted, true)
+    }
+}
+
 @Composable fun OceanTab(onPage: (String) -> Unit) {
-    // Achievement: 4 compact rows (Daily / Weekly / Monthly / Yearly).
-    // Badge targets derive from the daily-goal target: daily = 1/4, 1/2,
-    // 1x and 2x the goal; weekly/monthly/yearly scale by 7 / 30 / 365.
-    // No goal set -> fall back to a 2h/day target and say so.
+    // Achievement: beautiful compact Daily / Weekly / Monthly / Yearly
+    // badges. Targets derive from the daily goal (1/4, 1/2, 1x, 2x,
+    // scaled by 7 / 30 / 365); no goal -> 2h/day fallback, said plainly.
+    // About + Support stay on this same page, one compact card.
     val ctx = LocalContext.current
     val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
     val targetMin = if (goalMin > 0) goalMin else 120
@@ -103,69 +125,109 @@ private fun badgeLabel(min: Int): String = when {
                 })
         }
     }
+    val unlockedCount = rows.sumOf { (_, totalMs, thresholds) ->
+        thresholds.count { totalMs >= it * 60000L }
+    }
+    val periodIcons = listOf(Icons.Filled.Whatshot, Icons.Filled.DateRange,
+        Icons.Filled.CalendarMonth, Icons.Filled.EmojiEvents)
     Column(Modifier.fillMaxSize()) {
         Header("Achievement", onPage)
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactCardO(Modifier.weight(1f)) {
-                T(if (goalMin > 0) "Badges from your daily goal · ${fmtMin(goalMin)}/day"
-                  else "Set a daily goal in Settings · showing ${fmtMin(targetMin)}/day",
-                    12, Ocean.Muted, true)
-                Spacer(Modifier.height(4.dp))
-                rows.forEachIndexed { index, (label, totalMs, thresholds) ->
-                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Column(Modifier.width(62.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Summary hero
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF4A2405), Color(0xFF211307), Color(0xFF160C04))))
+                .border(1.dp, Ocean.Orange.copy(alpha = .4f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(Color(0xFFFFD9A8), Ocean.Orange, Color(0xFF8A3D00)))),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.EmojiEvents, null, tint = Color(0xFF2A1400),
+                        modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    T("$unlockedCount / 16 badges", 21, Ocean.Text, true)
+                    T(if (goalMin > 0) "From your daily goal · ${fmtMin(goalMin)}/day"
+                      else "Set a daily goal in Settings · showing ${fmtMin(targetMin)}/day",
+                        12, Ocean.Muted)
+                    Spacer(Modifier.height(7.dp))
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = .12f))) {
+                        Box(Modifier.fillMaxWidth(unlockedCount / 16f).fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                    }
+                }
+            }
+            // One compact card per period: label + progress left, medals right.
+            rows.forEachIndexed { index, (label, totalMs, thresholds) ->
+                val nextNeed = thresholds.firstOrNull { totalMs < it * 60000L }
+                val progress = if (nextNeed == null) 1f
+                    else (totalMs.toFloat() / (nextNeed * 60000f)).coerceIn(0f, 1f)
+                Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF2A1808), Color(0xFF1B1006))))
+                    .border(1.dp, Ocean.Orange.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(84.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(periodIcons[index], null, tint = Ocean.Orange,
+                                modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
                             T(label, 15, Ocean.Text, true)
-                            T(fmtMs(totalMs), 11, Ocean.Orange, true)
                         }
-                        thresholds.forEach { needMin ->
-                            val unlocked = totalMs >= needMin * 60000L
-                            val badge = badgeLabel(needMin)
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(46.dp).clip(CircleShape)
-                                    .background(if (unlocked)
-                                        Brush.verticalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))
-                                        else Brush.verticalGradient(listOf(Color(0xFF2A1A0C), Color(0xFF2A1A0C))))
-                                    .border(1.dp, if (unlocked) Color(0xFFFFB36E)
-                                        else Ocean.Muted.copy(alpha = .3f), CircleShape),
-                                    contentAlignment = Alignment.Center) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
-                                            if (unlocked) "$label badge unlocked" else "$label badge locked",
-                                            tint = if (unlocked) Color(0xFF1A0E00) else Ocean.Muted,
-                                            modifier = Modifier.size(17.dp))
-                                        T(badge, if (badge.length > 4) 9 else 10,
-                                            if (unlocked) Color(0xFF1A0E00) else Ocean.Muted, true)
-                                    }
-                                }
-                            }
+                        Spacer(Modifier.height(3.dp))
+                        T(fmtMs(totalMs), 12, Ocean.Orange, true)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = .1f))) {
+                            Box(Modifier.fillMaxWidth(progress).fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        T(if (nextNeed == null) "All unlocked 🎉" else "Next ${badgeLabel(nextNeed)}",
+                            10, Ocean.Muted, true)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        thresholds.forEachIndexed { tier, needMin ->
+                            AchievementBadge(label, needMin, totalMs >= needMin * 60000L, tier)
                         }
                     }
-                    if (index < rows.lastIndex)
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
                 }
             }
-            CompactCardO(onClick = { onPage("About") }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DeveloperPhoto(52)
+            // About + Support: one compact card, same page.
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF211307))
+                .border(1.dp, Ocean.Orange.copy(alpha = .22f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { onPage("About") }.padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    DeveloperPhoto(44)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Meet the creator", 17, Ocean.Text, true)
-                        T("Miskatul Islam Miskat", 13, Ocean.Muted)
+                        T("Meet the creator", 16, Ocean.Text, true)
+                        T("Miskatul Islam Miskat", 12, Ocean.Muted)
                     }
-                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
                 }
-            }
-            CompactCardO(onClick = { onPage("Support") }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(34.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
+                Row(Modifier.fillMaxWidth().clickable { onPage("Support") }.padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape)
+                        .background(Ocean.Orange.copy(alpha = .14f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Support BlockOn ❤️", 17, Ocean.Text, true)
-                        T("Free for everyone. No ads.", 13, Ocean.Muted)
+                        T("Support BlockOn ❤️", 16, Ocean.Text, true)
+                        T("Free for everyone. No ads.", 12, Ocean.Muted)
                     }
-                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -332,7 +394,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.10.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.11.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -531,7 +593,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.10.0") {}
+                CompactRow("Version", "4.11.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }
