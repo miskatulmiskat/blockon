@@ -13,6 +13,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -24,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -49,13 +52,16 @@ import java.util.*
 /** Rounded search / text field. */
 @Composable private fun RoundedField(label: String, value: String, modifier: Modifier = Modifier,
                                    numeric: Boolean = false, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         value = if (numeric) value.filter { it.isDigit() } else value,
         onValueChange = { onChange(if (numeric) it.filter { ch -> ch.isDigit() } else it) },
         label = { Text(label, fontFamily = SpaceGrotesk) },
         singleLine = true,
         shape = RoundedCornerShape(18.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+            imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
             focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted.copy(alpha = .6f),
@@ -288,7 +294,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     val apps = remember { Apps.launchable(ctx) }
     RoundedField("Search pause apps", query) { query = it }
     Spacer(Modifier.height(6.dp))
-    apps.filter { it.label.contains(query, true) }.take(12).forEach { app ->
+    val debounced = rememberDebounced(query)
+    val shown = remember(debounced, apps) { apps.filter { it.label.contains(debounced, true) }.take(12) }
+    shown.forEach { app ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(app.pkg, 30); Spacer(Modifier.width(10.dp))
             T(app.label, 14, modifier = Modifier.weight(1f))
@@ -310,7 +318,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
         if (pkg == null) {
             RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
-            apps.filter { it.label.contains(query, true) }.take(25).forEach { app ->
+            val debounced = rememberDebounced(query)
+            val shown = remember(debounced, apps) { apps.filter { it.label.contains(debounced, true) }.take(20) }
+            shown.forEach { app ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
                     .clickable { pkg = app.pkg }.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -357,9 +367,13 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var end by remember { mutableStateOf(existing?.endMin ?: 23 * 60) }
     var days by remember { mutableStateOf(existing?.days ?: setOf(2, 3, 4, 5, 6)) }
     var editingStart by remember { mutableStateOf(true) }
-    ModalBottomSheet(onDismissRequest = onDone, containerColor = Ocean.Card) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding()
-            .padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = Ocean.Card,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // No fixed 0.9 height + imePadding (that shrank/jumped with keyboard):
+        // natural height, scrolls, IME padding lifts Save above keyboard.
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp)
+            .verticalScroll(rememberScrollState())) {
             T(if (existing == null) "New routine" else "Edit routine", 20, Ocean.Text, true)
             Spacer(Modifier.height(12.dp))
             RoundedField("Routine name", name) { name = it }
@@ -384,7 +398,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(18.dp))
             PrimaryBtn("Save routine", Modifier.fillMaxWidth()) {
                 when {
                     days.isEmpty() -> toast(ctx, "Pick at least one day")

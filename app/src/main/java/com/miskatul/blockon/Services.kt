@@ -14,6 +14,7 @@ import android.os.Looper
 import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.app.ServiceCompat
 
 object CallGuard {
@@ -43,6 +44,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastRecheckAt = 0L
     private var lastCountedPkg = ""
     private var lastCountedAt = 0L
+    private var lastWindowScanAt = 0L
 
     // Apps where a selected Shorts/Reels/Clips surface is meaningful.
     private val reelsApps = setOf(
@@ -75,6 +77,21 @@ class BlockOnAccessibilityService : AccessibilityService() {
             onWindowState(pkg, cls)
             return
         }
+        // Floating / PiP / split-screen windows may never become the tracked
+        // foreground app (BlockOn stays "foreground" underneath), so check
+        // the event package and the interactive-window list directly.
+        if (pkg != packageName && pkg !in Prefs.bag(this) &&
+            !Apps.isSystemSafe(this, pkg) && !Apps.isLauncher(this, pkg) && !isTransient(pkg, cls) &&
+            sessionBlocking()
+        ) {
+            showBlock("session", pkg)
+            return
+        }
+        val scanNow = System.currentTimeMillis()
+        if (scanNow - lastWindowScanAt >= 700) {
+            lastWindowScanAt = scanNow
+            if (checkFloatingWindows()) return
+        }
         // Content / windows changes: re-check the real foreground app.
         // Transient windows (shade, keyboard, pickers) never become foreground.
         val fg = foreground
@@ -90,6 +107,40 @@ class BlockOnAccessibilityService : AccessibilityService() {
             lastScanAt = now
             scanContent(fg)
         }
+    }
+
+
+    /**
+     * Best-effort floating-window guard: a focused/active application window
+     * from a non-bag app (floating window, PiP, split-screen pane) during a
+     * strict session returns to the block/session screen. System, keyboard,
+     * call and bag windows are never touched.
+     */
+    private fun checkFloatingWindows(): Boolean {
+        if (!sessionBlocking()) return false
+        if (CallGuard.inCall(this)) return false
+        val bag = Prefs.bag(this)
+        val bounds = Rect()
+        val dm = resources.displayMetrics
+        val screenArea = dm.widthPixels.toLong() * dm.heightPixels.toLong()
+        try {
+            val wins = windows ?: return false
+            for (w in wins.sortedByDescending { it.layer }) {
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                if (!w.isFocused && !w.isActive) continue
+                val root = try { w.root } catch (_: Exception) { null } ?: continue
+                val wpkg = root.packageName?.toString() ?: continue
+                if (wpkg == packageName || wpkg in bag) continue
+                if (Apps.isSystemSafe(this, wpkg) || Apps.isLauncher(this, wpkg)) continue
+                if (CallGuard.isCallScreen(this, wpkg)) continue
+                try { w.getBoundsInScreen(bounds) } catch (_: Exception) { continue }
+                val area = bounds.width().toLong() * bounds.height().toLong()
+                if (screenArea > 0 && area * 50 < screenArea) continue // tiny bubble
+                showBlock("session", wpkg)
+                return true
+            }
+        } catch (_: Exception) {}
+        return false
     }
 
     private fun onWindowState(pkg: String, cls: String) {

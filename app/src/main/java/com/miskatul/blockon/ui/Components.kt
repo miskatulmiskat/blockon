@@ -2,6 +2,8 @@ package com.miskatul.blockon.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -9,6 +11,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -30,26 +35,14 @@ object Ocean {
 }
 val SpaceGrotesk = FontFamily(Font(R.font.space_grotesk))
 
-/** BlockOn shield mark (replaces the old mascot everywhere in these files). */
+/** Official BlockOn logo (supplied artwork, undistorted) — used wherever
+ *  the logo is needed. [color] kept for call-site compatibility, ignored:
+ *  the orange logo is never recolored. */
 @Composable
 fun ShieldMark(modifier: Modifier = Modifier, color: Color = Ocean.Orange) {
-    Canvas(modifier.size(120.dp)) {
-        val u = size.minDimension / 100f
-        fun p(x: Float, y: Float) = Offset(x * u, y * u)
-        val shield = Path().apply {
-            moveTo(50f * u, 4f * u)
-            cubicTo(62f * u, 12f * u, 74f * u, 15f * u, 88f * u, 16f * u)
-            cubicTo(88f * u, 48f * u, 80f * u, 78f * u, 50f * u, 96f * u)
-            cubicTo(20f * u, 78f * u, 12f * u, 48f * u, 12f * u, 16f * u)
-            cubicTo(26f * u, 15f * u, 38f * u, 12f * u, 50f * u, 4f * u)
-            close()
-        }
-        drawPath(shield, Brush.verticalGradient(listOf(color, color.copy(alpha = .72f))))
-        // power symbol cut into the shield
-        drawArc(Color(0xFF1A0E00), -55f, 290f, false, p(33f, 30f), Size(34f * u, 34f * u),
-            style = Stroke(7f * u, cap = StrokeCap.Round))
-        drawLine(Color(0xFF1A0E00), p(50f, 24f), p(50f, 46f), 7f * u, StrokeCap.Round)
-    }
+    Image(painter = painterResource(R.drawable.logo_flat), contentDescription = "BlockOn logo",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(120.dp).clip(RoundedCornerShape(24.dp)))
 }
 
 /** Custom, distinct dialer icon: green rounded square + white handset. */

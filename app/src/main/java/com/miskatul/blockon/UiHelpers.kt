@@ -9,6 +9,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +31,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -122,8 +128,19 @@ import kotlin.math.roundToInt
 }
 @Composable fun AppIcon(pkg: String, size: Int = 44) {
     val ctx = LocalContext.current
-    AndroidView(factory = { c -> ImageView(c).apply { setImageDrawable(Apps.icon(c, pkg)) } },
-        modifier = Modifier.size(size.dp), update = { it.setImageDrawable(Apps.icon(ctx, pkg)) })
+    // Load once per package: reloading the drawable on every recomposition
+    // (e.g. each keystroke in search) is a main source of keyboard lag.
+    val icon = remember(pkg) { Apps.icon(ctx, pkg) }
+    AndroidView(factory = { c -> ImageView(c).apply { setImageDrawable(icon) } },
+        modifier = Modifier.size(size.dp))
+}
+
+/** Debounced copy of [value] for search filtering: typing stays instant,
+ *  the (heavier) list filter runs only after a short pause. */
+@Composable fun rememberDebounced(value: String, delayMs: Long = 180): String {
+    var out by remember { mutableStateOf(value) }
+    LaunchedEffect(value) { delay(delayMs); out = value }
+    return out
 }
 @Composable fun LogoImage(size: Int = 44) {
     androidx.compose.foundation.Image(
@@ -165,22 +182,31 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ocean.Card) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ocean.Card,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp)
             .verticalScroll(rememberScrollState())) {
             T(title, 20, Ocean.Text, true); Spacer(Modifier.height(12.dp)); content()
         }
     }
 }
 @Composable fun NumField(label: String, value: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(value, { onChange(it.filter { ch -> ch.isDigit() }) }, label = { Text(label, fontFamily = SpaceGrotesk) },
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        singleLine = true, shape = RoundedCornerShape(18.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
             focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Aqua, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
 }
 @Composable fun TextFieldOcean(label: String, value: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(value, onChange, label = { Text(label, fontFamily = SpaceGrotesk) },
+        singleLine = true, shape = RoundedCornerShape(18.dp),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
             focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Aqua, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
@@ -297,7 +323,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         }
         Box(Modifier.fillMaxWidth().height(totalH).clip(RoundedCornerShape(18.dp))
             .pointerInput(values.size, itemPx) {
-                scope.launch {
+                launch {
                     detectTapGestures { offset ->
                         val i = ((scroll.value + offset.y - size.height / 2f) / itemPx)
                             .roundToInt().coerceIn(0, values.lastIndex)
@@ -305,7 +331,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                         scope.launch { scroll.animateTo(i * itemPx, tween(240)) }
                     }
                 }
-                scope.launch {
+                launch {
                     detectVerticalDragGestures(
                         onDragStart = { dragging = true; scope.launch { scroll.stop() } },
                         onDragEnd = { dragging = false; settle() },

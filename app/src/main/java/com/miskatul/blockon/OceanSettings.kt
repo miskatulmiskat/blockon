@@ -23,6 +23,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 import com.miskatul.blockon.ui.*
@@ -51,8 +56,11 @@ import java.util.*
 }
 
 @Composable private fun RoundedFieldO(label: String, value: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(value, onChange, label = { Text(label, fontFamily = SpaceGrotesk) },
         singleLine = true, shape = RoundedCornerShape(18.dp),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
             focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted.copy(alpha = .6f),
@@ -326,7 +334,7 @@ import java.util.*
                     Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(22.dp))
                 }
             }
-            T("BlockOn 4.3.0 · Break your addiction", 12, Ocean.Muted,
+            T("BlockOn 4.3.1 · Break your addiction", 12, Ocean.Muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(20.dp))
         }
@@ -526,7 +534,7 @@ import java.util.*
                 CompactRow("App guide") { SmallBtn("Open") { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open") { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open") { onPage("Support") } }
-                CompactRow("Version", "4.3.0") {}
+                CompactRow("Version", "4.3.1") {}
             }
             Spacer(Modifier.height(20.dp))
         }

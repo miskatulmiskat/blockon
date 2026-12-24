@@ -383,7 +383,12 @@ object Apps {
     fun defaultPhone(c: Context): String? = try { c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }
     fun defaultSms(c: Context): String? = try { Telephony.Sms.getDefaultSmsPackage(c) } catch (_: Exception) { null }
     fun label(c: Context, pkg: String): String = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
-    fun icon(c: Context, pkg: String): Drawable? = try { c.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
+    private val iconCache = mutableMapOf<String, Drawable?>()
+    fun icon(c: Context, pkg: String): Drawable? = synchronized(iconCache) {
+        if (pkg !in iconCache) iconCache[pkg] =
+            try { c.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
+        iconCache[pkg]
+    }
     fun launchable(c: Context): List<AppInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return c.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)

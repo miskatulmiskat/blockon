@@ -1,11 +1,15 @@
-# BlockOn 4.3.0 — wheel pickers, balanced chrome, full table timer (versionCode 403)
+# BlockOn 4.3.1 — keyboard smoothness fix (versionCode 404)
+
+- Onboarding finish fixed: completion is now Compose state in `App()` (was pref write + unread counter, so final Continue / Skip setup never navigated Home); last-step Continue/Skip always retryable.
+
+- Removed 1s global recomposition tick (SessionScreen ticks itself); AppIcon drawable cached per package; search filtering debounced 180ms + remembered; sheets use imePadding/navigationBarsPadding + skipPartiallyExpanded, Routine sheet no fixed-height jump; all text fields singleLine with Done clearing focus; bottom bar hides while keyboard up; manifest adjustResize|stateHidden on all activities.
 
 - `HoldButton` parameters reordered so `onComplete` is last and trailing-lambda call sites bind to it (`onShortTap` now sits before it with a default).
 - New reusable `WheelPicker` / `DurationWheel` in `UiHelpers.kt`: vertical scroll wheel, selected value centred in a highlighted pill, drag or tap to choose, snap-to-nearest with a haptic tick per step, live `onSelect` while scrolling; the duration version pairs hours/minutes wheels with labels and both centre pills (and the colon) on one aligned row.
 - Bottom nav: all five tabs the same size (Dive has no raised circle), shared 62 dp bar, 22 dp icons. Header: balanced 58 dp row, small 32 dp Support pill, bell and settings in matching 36 dp targets with 24 dp icons.
 - Table timer rebuilt to the flip-clock reference: two charcoal cards on black, date inside the top of the hour card, weekday inside the top of the minute card, seconds small inside the minute card's bottom-right, bold condensed digits, thin seam, flip animation on minute change, and no subject text on the face. Controls (X top-left; Subject / Pomodoro / Stop bottom-left; green play-pause bottom-right) show on tap and hide after 3 s.
 - Table timer controls now cover pause/resume, stop, subject change (the finished segment is saved first via `Prefs.addManual` + streak, leftover seconds carry into the next segment, study stopwatch recording otherwise unchanged), and a Pomodoro panel (Focus/Break/Cycle) to set and run a Pomodoro inside the timer. Breaks auto-pause the study stopwatch so break time is never recorded. Phase/cycle and the "It's break time" rest animation appear only while a Pomodoro (local or session) is running; the Pomodoro panel is hidden while a strict session runs.
-- Developer photo replaced with the new picture, centre-square cropped to 512x512 in both the app (`developer_photo.png`) and the site (`developer.png`). Inbox seed updated to the 4.3.0 note; site latest version and APK link point to v4.3.0.
+- Developer photo replaced with the new picture, centre-square cropped to 512x512 in both the app (`developer_photo.png`) and the site (`developer.png`). Inbox seed updated to the 4.3.1 note; site latest version and APK link point to v4.3.1.
 - English only, no panda, support number unchanged (bKash/Nagad Send Money 01788576615). Not compiled locally; first compile is GitHub Actions, phone test pending.
 
 # BlockOn 4.2.0 — always strict, stronger blocking (versionCode 402)
@@ -30,3 +34,5 @@ Built fresh per the v4 master prompt (phases 1–8), native Kotlin + Jetpack Com
 Implemented: splash, onboarding (welcome, 3 slides, 6 permission screens, bag, goal/exam, first dive), Dive/Shield/Stats/Ocean liquid-pill nav, Depth Dial, subjects, Pomodoro, Bag Phone+4, session + call guard, block/pause screens, Shield limits/routines/websites/Reels/pause, Stats + calendar + manual + weekly report share, Ocean creatures, Support, About, Settings (permissions, PIN + 24h forgot reset, reminders, feel, backup export/import, hold-to-reset, guide, version), table timer.
 
 Known limitations: website/Reels detection is accessibility best-effort; not compiled locally (no Android SDK on VM) — first compile is GitHub Actions; phone test pending (Huawei Y9s Android 10 target).
+
+- Official supplied orange logo used undistorted everywhere: app/adaptive/round icon (green-screen chroma-keyed foreground), splash, header, onboarding permissions, empty states, block screen, Support, notification silhouette, site logo + favicon. Teal shield drawings removed.

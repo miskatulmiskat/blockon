@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -48,10 +49,17 @@ class MainActivity : ComponentActivity() {
     val ctx = LocalContext.current
     var splash by remember { mutableStateOf(true) }
     var refresh by remember { mutableStateOf(0) }
+    // Onboarding completion MUST be Compose state read here. Previously
+    // finish() only wrote the pref and did refresh++, but `refresh` is not
+    // read on the onboarding branch, so nothing recomposed and the final
+    // Continue / Skip setup appeared to do nothing (stuck on Permission 6/6).
+    var onboardDone by remember { mutableStateOf(Prefs.getBool(ctx, "onboardDone")) }
     LaunchedEffect(Unit) { delay(1200); splash = false }
-    LaunchedEffect(Unit) { while (true) { delay(1000); refresh++ } }
+    // No 1s global tick: it recomposed the whole tree (incl. open sheets /
+    // text fields) every second and made the keyboard lag. SessionScreen
+    // ticks itself; other screens refresh via bump() after actions.
     if (splash) { Splash(); return }
-    if (!Prefs.getBool(ctx, "onboardDone")) { Onboarding { refresh++ }; return }
+    if (!onboardDone) { Onboarding { onboardDone = true; refresh++ }; return }
     MainShell(refresh) { refresh++ }
 }
 
@@ -191,11 +199,18 @@ class MainActivity : ComponentActivity() {
     Spacer(Modifier.height(18.dp))
     if (granted) {
         T("✓ Allowed", 18, Ocean.Aqua, true); Spacer(Modifier.height(12.dp))
-        PrimaryBtn("Continue", Modifier.fillMaxWidth()) { if (!advanced) { advanced = true; onNext() } }
+        // Manual Continue always works on the last step: auto-advance may
+        // already have set `advanced`, and finish() is idempotent, so a tap
+        // here must never be a dead button.
+        PrimaryBtn("Continue", Modifier.fillMaxWidth()) {
+            if (!advanced || index == 5) { advanced = true; onNext() }
+        }
     } else {
         PrimaryBtn("Allow", Modifier.fillMaxWidth()) { awaitingReturn = true; openPermission(ctx, index) }
         Spacer(Modifier.height(12.dp))
-        SmallBtn("Skip this permission", Ocean.Muted) { if (!advanced) { advanced = true; onNext() } }
+        SmallBtn("Skip this permission", Ocean.Muted) {
+            if (!advanced || index == 5) { advanced = true; onNext() }
+        }
     }
     Spacer(Modifier.height(12.dp))
     T("Permission ${index + 1} of 6", 13, Ocean.Muted)
@@ -269,7 +284,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     Spacer(Modifier.height(10.dp))
     TextFieldOcean("Search apps", query) { query = it }
     Spacer(Modifier.height(8.dp))
-    apps.filter { it.label.contains(query, true) && it.pkg !in bag && it.pkg != phone }.take(30).forEach { app ->
+    val debounced = rememberDebounced(query)
+    val shown = remember(debounced, apps, bag) {
+        apps.filter { it.label.contains(debounced, true) && it.pkg !in bag && it.pkg != phone }.take(30)
+    }
+    shown.forEach { app ->
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ocean.Card).clickable {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
             else { bag = (bag + app.pkg).toMutableSet(); Prefs.setSet(ctx, "bagApps", bag) }
@@ -308,7 +327,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     else -> OceanTab(onPage = { page = it })
                 }
             }
-            if (page == null && !showSession) BottomBar(tab) { tab = it }
+            // Hide bottom bar while keyboard is up: no jump, field stays visible
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            if (page == null && !showSession && !imeVisible) BottomBar(tab) { tab = it }
         }
     }
 }

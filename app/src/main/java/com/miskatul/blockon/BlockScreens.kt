@@ -23,16 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
 
-@Composable fun ShieldBadge() {
-    Box(contentAlignment = Alignment.Center) {
-        LogoImage(150)
-        Box(Modifier.align(Alignment.BottomEnd).size(52.dp).clip(CircleShape)
-            .background(Ocean.Card).border(2.dp, Ocean.Aqua, CircleShape),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Shield, "Strict shield", tint = Ocean.Aqua, modifier = Modifier.size(30.dp))
-        }
-    }
-}
+@Composable fun ShieldBadge() { LogoImage(104) }
 
 class BlockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,16 +36,16 @@ class BlockActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
                         ShieldBadge()
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(16.dp))
                         val left = ((Prefs.sessionEnd(this@BlockActivity) - System.currentTimeMillis()) / 60000).toInt().coerceAtLeast(0)
                         val (title, sub) = when (reason) {
-                            "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} resets at midnight. Strict limit is on."
-                            "reels" -> "Short videos are off" to "Reels / Shorts are Strict-blocked by Shield."
-                            "website" -> "Website blocked" to "$key is on your Strict blocked list."
-                            "routine" -> "Routine time" to "This app is Strict-blocked during your routine."
-                            else -> "Strict dive running" to "$left min left. Strict mode is always on — back to focus."
+                            "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} · resets at midnight"
+                            "reels" -> "Short videos are off" to "Reels / Shorts blocked"
+                            "website" -> "Website blocked" to key
+                            "routine" -> "Routine time" to "Back after your routine"
+                            else -> "Focus running" to "$left min left"
                         }
-                        T(title, 30, Ocean.Text, true)
+                        T(title, 27, Ocean.Text, true)
                         Spacer(Modifier.height(6.dp))
                         T(sub, 16, Ocean.Muted)
                         if (reason == "limit") {
@@ -70,15 +61,10 @@ class BlockActivity : ComponentActivity() {
                                     .background(Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))))
                             }
                         }
-                        Spacer(Modifier.height(28.dp))
-                        PrimaryBtn("Back to focus", Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(22.dp))
+                        PrimaryBtn("Back to focus", Modifier.fillMaxWidth(0.72f)) {
                             startActivity(Intent(this@BlockActivity, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                            finish()
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        GhostBtn("Go home") {
-                            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             finish()
                         }
                     }
