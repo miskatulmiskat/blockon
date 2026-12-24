@@ -1,3 +1,11 @@
+# BlockOn 4.7.0 (versionCode 411)
+
+- Bag sheet full-screen (top/Done/count fixed, no Bag/Sessions boxes); Home Pomodoro gap filled.
+- Study goal progress visible, Sessions small scroll list, Add manually before Start, orange Study Cracker layout.
+- Routine/App limit: wave removed, old scroll hours+minutes back.
+- App icons correct per package (cache + row rebind fix).
+- Landscape timer brand-new ember face, focus-first; Services isRinging removal synced.
+
 # BlockOn 4.6.0 (versionCode 410)
 
 - Session end Congratulations + Exit; Home/Recent/floating/Gallery instant return, Bag/Call only.

@@ -503,9 +503,15 @@ object Apps {
     fun label(c: Context, pkg: String): String = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
     private val iconCache = mutableMapOf<String, Drawable?>()
     fun icon(c: Context, pkg: String): Drawable? = synchronized(iconCache) {
+        // Cache strictly by package, but never hand out the shared
+        // cached Drawable itself: AndroidView/ImageView can keep or
+        // mutate drawable state, which made one app show another
+        // app's icon in shifting lists. Each caller gets its own copy.
         if (pkg !in iconCache) iconCache[pkg] =
             try { c.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
-        iconCache[pkg]
+        val cached = iconCache[pkg] ?: return@synchronized null
+        try { cached.constantState?.newDrawable(c.resources)?.mutate() ?: cached }
+        catch (_: Exception) { cached }
     }
     fun launchable(c: Context): List<AppInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

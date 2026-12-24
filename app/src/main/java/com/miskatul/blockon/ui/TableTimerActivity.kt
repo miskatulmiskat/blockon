@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -48,13 +51,13 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 /**
- * Landscape flip timer (immersive, black).
+ * Landscape flip timer (immersive, warm black ember face).
  * Extras: mode = "study" (stopwatch with Start / Pause / Save, no subject),
  * "pomodoro" / "focus" (countdown to the running session end).
  * The subject extra is accepted for call-site compatibility and ignored —
  * there is no subject UI anywhere.
  *
- * Face: two charcoal cards on a black background, big white hour/minute
+ * Face: two ember cards on a warm-black glow, big white hour/minute
  * digits, the date inside the top of the hour card, the weekday inside
  * the top of the minute card, small orange seconds inside the
  * bottom-right of the minute card, a thin seam across each card and a
@@ -86,25 +89,34 @@ class TableTimerActivity : ComponentActivity() {
     }
 }
 
-// Black face, charcoal cards, white digits, orange accent — no green/aqua.
-private val CardTop = Color(0xFF232323)
-private val CardBottom = Color(0xFF141414)
-private val FaceGray = Color(0xFF9A9A9A)
-private val ControlBg = Color(0xFF1C1C1C)
+// Brand-new landscape face: warm black, ember glow, white digits,
+// orange accent only — calm and focus-first, no green/aqua.
+private val CardTop = Color(0xFF2A1A0C)
+private val CardBottom = Color(0xFF120B06)
+private val FaceGray = Color(0xFFC9A98A)
+private val ControlBg = Color(0xFF241407)
 
-/** One charcoal flip card; [topLabel] sits inside its top, [seconds] inside its bottom-right. */
+/** One ember flip card; [topLabel] pill inside its top, [seconds] pill bottom-right. */
 @Composable
 private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boolean,
                      seconds: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(28.dp))
+    Box(modifier.clip(RoundedCornerShape(36.dp))
         .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
-        .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(28.dp))) {
+        .border(1.dp, Ocean.Orange.copy(alpha = .38f), RoundedCornerShape(36.dp))) {
+        // soft ember glow behind the digits
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Brush.radialGradient(
+                listOf(Ocean.Orange.copy(alpha = .20f), Color.Transparent)),
+                radius = size.minDimension * .62f, center = center)
+            drawCircle(Ocean.Orange.copy(alpha = .10f), radius = size.minDimension * .46f,
+                center = center, style = Stroke(1.5f))
+        }
         AnimatedContent(targetState = value, label = "flip", modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                (slideInVertically(tween(420)) { -it / 2 } + fadeIn(tween(420)) +
-                    scaleIn(tween(420), initialScale = .96f))
-                    .togetherWith(slideOutVertically(tween(420)) { it / 2 } + fadeOut(tween(420)) +
-                    scaleOut(tween(420), targetScale = .96f))
+                (slideInVertically(tween(460)) { -it / 2 } + fadeIn(tween(460)) +
+                    scaleIn(tween(460), initialScale = .95f))
+                    .togetherWith(slideOutVertically(tween(460)) { it / 2 } + fadeOut(tween(460)) +
+                    scaleOut(tween(460), targetScale = .95f))
             }) { v ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(v, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold,
@@ -114,19 +126,28 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
                     modifier = Modifier.graphicsLayer(scaleX = 0.82f))
             }
         }
-        // thin flip seam across the middle, with a faint highlight under it
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Ocean.Orange.copy(alpha = .55f))
+        // thin flip seam across the middle, ember line with faint highlight
+        Box(Modifier.fillMaxWidth().height(2.dp)
+            .background(Brush.horizontalGradient(listOf(
+                Color.Transparent, Ocean.Orange.copy(alpha = .75f), Color.Transparent)))
             .align(Alignment.Center))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .06f))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .07f))
             .align(Alignment.Center).offset(y = 2.dp))
-        Text(topLabel, color = FaceGray, fontSize = 17.sp, fontFamily = SpaceGrotesk, maxLines = 1,
-            modifier = Modifier.align(if (topEnd) Alignment.TopEnd else Alignment.TopStart)
-                .padding(horizontal = 22.dp, vertical = 16.dp))
+        Box(Modifier.align(if (topEnd) Alignment.TopEnd else Alignment.TopStart)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = .38f))
+            .border(1.dp, Ocean.Orange.copy(alpha = .30f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 13.dp, vertical = 6.dp)) {
+            Text(topLabel, color = FaceGray, fontSize = 15.sp, fontFamily = SpaceGrotesk, maxLines = 1)
+        }
         if (seconds != null) {
-            Text(seconds, color = Ocean.Orange, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.SansSerif, maxLines = 1,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 14.dp))
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 14.dp)
+                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
+                .padding(horizontal = 13.dp, vertical = 5.dp)) {
+                Text(seconds, color = Color(0xFF1A0E00), fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.SansSerif, maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = "tnum"))
+            }
         }
     }
 }
@@ -411,22 +432,76 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     // Pomodoro can be set here unless a strict session is already running
     val canSetPomodoro = congratulations == null && !sessionActive
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+    // Progress for the slim ember line under the cards (focus stays
+    // on the digits; the line is quiet). Study stopwatch fills toward
+    // the daily goal when one is set, otherwise it stays full-dim.
+    val progressFrac = when {
+        congratulations != null -> 1f
+        pomoRunning -> {
+            val phaseMin = if (pomoPhase == "Break") breakInput else focusInput
+            1f - (pomoLeftMs.toFloat() / (phaseMin * 60000f).coerceAtLeast(1f))
+        }
+        sessionActive -> 1f - ((sessionEnd - now).toFloat() /
+            (sessionPlannedTotal * 60000f).coerceAtLeast(1f))
+        mode == "study" -> {
+            val goal = Prefs.getInt(ctx, "dailyGoalMin", 0)
+            if (goal > 0) (Prefs.dailyMs(ctx, Prefs.dayKey(now), true).toFloat() /
+                (goal * 60000f)) else 0f
+        }
+        else -> 0f
+    }.coerceIn(0f, 1f)
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val pulseAlpha by pulse.animateFloat(.35f, 1f,
+        infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulseAlpha")
+
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .background(Brush.radialGradient(
+            listOf(Color(0xFF2B1708), Color(0xFF0D0703), Color.Black)))
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
-        val gap = 14.dp
-        val cardW = (maxWidth - gap - 28.dp) / 2
-        val cardH = maxHeight * 0.92f
+        // faint ember dust, static and calm
+        Canvas(Modifier.fillMaxSize()) {
+            for (i in 0 until 26) {
+                val x = size.width * ((i * 37 % 97) / 97f)
+                val y = size.height * ((i * 53 % 89) / 89f)
+                drawCircle(Ocean.Orange.copy(alpha = .10f + (i % 4) * .035f),
+                    radius = 1.6f + (i % 3) * 1.1f, center = Offset(x, y))
+            }
+        }
+        val gap = 18.dp
+        val cardW = (maxWidth - gap - 36.dp) / 2
+        val cardH = maxHeight * 0.86f
         val fontSize = minOf(cardW.value * 0.92f, cardH.value * 0.98f).toInt().coerceIn(72, 360)
 
-        // two charcoal flip cards on black: date inside the hour card,
+        // two ember flip cards: date inside the hour card,
         // weekday and small seconds inside the minute card
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(Modifier.align(Alignment.Center).padding(bottom = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.CenterVertically) {
             FlipCard(hh, fontSize,
                 SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
                 topEnd = false, seconds = null, modifier = Modifier.size(cardW, cardH))
             FlipCard(mm, fontSize,
                 SimpleDateFormat("EEEE", Locale.US).format(Date(now)),
                 topEnd = true, seconds = ss, modifier = Modifier.size(cardW, cardH))
+        }
+
+        // pulsing colon dots between the cards
+        Column(Modifier.align(Alignment.Center).padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            repeat(2) {
+                Box(Modifier.size(13.dp).clip(CircleShape)
+                    .background(Ocean.Orange.copy(alpha = pulseAlpha)))
+            }
+        }
+        // slim progress line under the cards
+        Box(Modifier.align(Alignment.BottomCenter)
+            .padding(horizontal = 64.dp, vertical = 16.dp)
+            .fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp))
+            .background(Color.White.copy(alpha = .10f))) {
+            if (progressFrac > 0f) Box(Modifier.fillMaxWidth(progressFrac).fillMaxHeight()
+                .clip(RoundedCornerShape(99.dp))
+                .background(Brush.horizontalGradient(
+                    listOf(Color(0xFFFFB36E), Ocean.Orange))))
         }
 
         // Break indicator stays visible even while controls are hidden

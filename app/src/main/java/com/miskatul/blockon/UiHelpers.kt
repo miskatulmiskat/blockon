@@ -133,8 +133,17 @@ import kotlin.math.roundToInt
     // Load once per package: reloading the drawable on every recomposition
     // (e.g. each keystroke in search) is a main source of keyboard lag.
     val icon = remember(pkg) { Apps.icon(ctx, pkg) }
-    AndroidView(factory = { c -> ImageView(c).apply { setImageDrawable(icon) } },
-        modifier = Modifier.size(size.dp))
+    // key(pkg) + update: when a list row is reused for a different
+    // package (search/filter shifting rows), the ImageView must be
+    // rebound to that package's icon, not keep the previous app's.
+    key(pkg) {
+        AndroidView(factory = { c -> ImageView(c).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setImageDrawable(icon)
+            } },
+            update = { it.setImageDrawable(icon) },
+            modifier = Modifier.size(size.dp))
+    }
 }
 
 /** Debounced copy of [value] for search filtering: typing stays instant,
@@ -188,11 +197,24 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ocean.Card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
-            .padding(horizontal = 20.dp).padding(bottom = 24.dp)
+        Column(Modifier.fillMaxWidth().statusBarsPadding().imePadding().navigationBarsPadding()
+            .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 24.dp)
             .verticalScroll(rememberScrollState())) {
             T(title, 20, Ocean.Text, true); Spacer(Modifier.height(12.dp)); content()
         }
+    }
+}
+/**
+ * Full-screen page (previous Bag layout): no bottom-sheet box, no
+ * clipped header/Done under the status bar. Content scrolls inside.
+ */
+@Composable fun FullScreenSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Bg)))
+            .statusBarsPadding().imePadding().navigationBarsPadding()
+            .padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 20.dp)
+            .verticalScroll(rememberScrollState()), content = content)
     }
 }
 @Composable fun NumField(label: String, value: String, onChange: (String) -> Unit) {
@@ -529,6 +551,12 @@ object InboxStore {
     /** Seeds update notes once, locally. Returns all items, newest first. */
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
+        if (!Prefs.getBool(c, "inboxSeed470")) {
+            list.add(0, InboxItem("v470", "BlockOn 4.7.0 is here",
+                "Bag full-screen, Study goal and Sessions fixed, scroll time pickers back, correct app icons, and a new landscape timer.",
+                System.currentTimeMillis(), false))
+            save(c, list); Prefs.setBool(c, "inboxSeed470", true)
+        }
         if (!Prefs.getBool(c, "inboxSeed450")) {
             list.add(0, InboxItem("v460", "BlockOn 4.6.0 is here",
                 "Session finish, Pomodoro, Study, Shield, Achievement and Donation improved. Smooth everywhere.",

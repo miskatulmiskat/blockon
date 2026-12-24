@@ -12,6 +12,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -84,9 +86,8 @@ import kotlin.math.sin
 @Composable fun BagCard(launch: Boolean, slot: Int = 46, bagVersion: Int = 0, onEdit: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val bag = remember(bagVersion) { Prefs.bag(ctx).toList() }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
-        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(20.dp))
-        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+    // No Bag box: header + slots directly on the page, full width.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Your bag", 13, Ocean.Text, true)
             Spacer(Modifier.width(8.dp))
@@ -348,7 +349,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         listOf(25, 45, 60, 120, 180, 240), { showPicker = false }) {
         minutes = it; Prefs.setInt(ctx, "focusMinutes", it); showPicker = false
     }
-    if (showBag) Sheet("Your bag", { showBag = false; bagVersion++ }) {
+    if (showBag) FullScreenSheet({ showBag = false; bagVersion++ }) {
         BagEditor { showBag = false; bagVersion++ }
     }
     if (confirm) StrictConfirm(minutes, "dive", onCancel = { confirm = false }) {
@@ -434,13 +435,13 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
     }
     Column(modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(10.dp))
+        if (fillHeight) Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(10.dp))
         // Total box at the top: total + ends, before the cards.
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(Brush.horizontalGradient(
                 listOf(Ocean.Orange.copy(alpha = .20f), Ocean.Card)))
             .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (fillHeight) 16.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("TOTAL", 11, Ocean.Orange, true)
@@ -452,15 +453,19 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 T("$cycles cycles · ${fmtMin(totalFocus)} focus", 11, Ocean.Muted)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        if (fillHeight) Spacer(Modifier.weight(.35f)) else Spacer(Modifier.height(10.dp))
         // Compact Focus / Break / Cycles cards, same on Home and Study.
+        // On Home they grow and the spacers share the height, so there
+        // is no big empty gap above HOLD TO DIVE.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PomoCard("FOCUS", fmtMin(focus), Ocean.Aqua, Modifier.weight(1f)) { sheet = "focus" }
-            PomoCard("BREAK", fmtMin(breakMin), Ocean.Orange, Modifier.weight(1f)) { sheet = "break" }
-            PomoCard("CYCLES", "$cycles", Ocean.Aqua, Modifier.weight(1f)) { sheet = "cycles" }
+            val cardMod = if (fillHeight) Modifier.weight(1f).height(118.dp) else Modifier.weight(1f)
+            PomoCard("FOCUS", fmtMin(focus), Ocean.Aqua, cardMod) { sheet = "focus" }
+            PomoCard("BREAK", fmtMin(breakMin), Ocean.Orange, cardMod) { sheet = "break" }
+            PomoCard("CYCLES", "$cycles", Ocean.Aqua, cardMod) { sheet = "cycles" }
         }
+        if (fillHeight) Spacer(Modifier.weight(.35f))
         footer()
-        if (fillHeight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(10.dp))
+        if (fillHeight) Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(10.dp))
         if (study) {
             if (onAddManual != null) {
                 Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(999.dp))
@@ -503,7 +508,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 /** One compact Pomodoro card; the whole card is the edit target. */
 @Composable private fun PomoCard(label: String, value: String, accent: Color,
                                modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.height(88.dp).clip(RoundedCornerShape(22.dp))
+    Column(modifier.heightIn(min = 88.dp).clip(RoundedCornerShape(22.dp))
         .background(Ocean.Card)
         .border(1.dp, accent.copy(alpha = .45f), RoundedCornerShape(22.dp))
         .clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp)) {
@@ -746,7 +751,7 @@ private fun examDaysLeft(examMs: Long): Int {
             } else {
                 // Compact one page: today, exam, add, Start Study,
                 // then the recent Sessions list under Start Study.
-                Column(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(24.dp))
+                Column(Modifier.fillMaxWidth().height(118.dp).clip(RoundedCornerShape(24.dp))
                     .background(Ocean.Card)
                     .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
                     .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -755,11 +760,12 @@ private fun examDaysLeft(examMs: Long): Int {
                     T("Studied today", 13, Ocean.Muted)
                     T(fmtMs(todayMs), 34, Ocean.Text, true)
                     Spacer(Modifier.height(7.dp))
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp))
-                        .background(Ocean.Bg)) {
+                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp))
+                        .background(Ocean.Bg)
+                        .border(1.dp, Ocean.Orange.copy(alpha = .35f), RoundedCornerShape(99.dp))) {
                         if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight()
                             .clip(RoundedCornerShape(99.dp))
-                            .background(Brush.horizontalGradient(listOf(Ocean.Aqua, Ocean.Orange))))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
                     }
                     Spacer(Modifier.height(7.dp))
                     T(when {
@@ -791,6 +797,19 @@ private fun examDaysLeft(examMs: Long): Int {
                             T(when { days < 0 -> "passed"; days == 0 -> "today"; days == 1 -> "day left"; else -> "days left" },
                                 11, Ocean.Muted)
                         }
+                    }
+                }
+                if (studyElapsedMs > 0 || pomoRunning) {
+                    Spacer(Modifier.height(9.dp))
+                    Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Ocean.Card)
+                        .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange))
+                        Spacer(Modifier.width(10.dp))
+                        T(if (studyActive) "Timer running" else "Timer paused", 15, Ocean.Text, true,
+                            Modifier.weight(1f))
+                        T(fmtHms(studyElapsedMs / 1000), 15, Ocean.Orange, true)
                     }
                 }
                 Spacer(Modifier.height(9.dp))
@@ -858,46 +877,49 @@ private fun examDaysLeft(examMs: Long): Int {
     }
 }
 
+private fun fmtHms(totalSec: Long): String =
+    "%d:%02d:%02d".format(totalSec / 3600, (totalSec / 60) % 60, totalSec % 60)
+
 /** Recent study sessions, shown under Start Study. */
 @Composable private fun RecentStudySessions(refreshKey: Int, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val sessions = remember(refreshKey) {
         Prefs.history(ctx).filter { it.type == "Study" && it.minutes > 0 }
-            .sortedByDescending { it.end }.take(3)
+            .sortedByDescending { it.end }.take(30)
     }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-        .background(Ocean.Card)
-        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
-        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+    // No big Sessions box: title + a small scrolling list only.
+    Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Sessions", 14, Ocean.Text, true)
+            T("Today's sessions", 15, Ocean.Text, true)
             Spacer(Modifier.width(8.dp))
             T("Recent study", 12, Ocean.Muted)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         if (sessions.isEmpty()) {
-            T("No study sessions yet — tap Start Study.", 13, Ocean.Muted)
+            T("No study time yet. Tap Start Study to begin!", 13, Ocean.Muted)
         } else {
-            sessions.forEachIndexed { index, s ->
-                if (index > 0) Spacer(Modifier.height(5.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(Ocean.Bg)
-                    .border(1.dp, Ocean.Muted.copy(alpha = .14f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(28.dp).clip(CircleShape)
-                        .background(Ocean.Orange.copy(alpha = .16f)),
-                        contentAlignment = Alignment.Center) { T("📚", 14) }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        T(sessionDayLabel(s.end) + if (s.manual) " · Manual" else "",
-                            13, Ocean.Text, true)
-                        T("${clock(s.start)} – ${clock(s.end)}", 12, Ocean.Muted)
-                    }
-                    Box(Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Orange.copy(alpha = .16f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)) {
-                        T(fmtMin(s.minutes), 13, Ocean.Orange, true)
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(sessions, key = { it.end.toString() + "_" + it.start }) { s ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(Ocean.Card)
+                        .border(1.dp, Ocean.Muted.copy(alpha = .14f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp).clip(CircleShape)
+                            .background(Ocean.Orange.copy(alpha = .16f)),
+                            contentAlignment = Alignment.Center) { T("📚", 14) }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            T(sessionDayLabel(s.end) + if (s.manual) " · Manual" else "",
+                                13, Ocean.Text, true)
+                            T("${clock(s.start)} – ${clock(s.end)}", 12, Ocean.Muted)
+                        }
+                        Box(Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(Ocean.Orange.copy(alpha = .16f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)) {
+                            T(fmtMin(s.minutes), 13, Ocean.Orange, true)
+                        }
                     }
                 }
             }

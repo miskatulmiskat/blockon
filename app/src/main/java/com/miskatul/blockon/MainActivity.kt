@@ -281,19 +281,18 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         }
         Spacer(Modifier.height(12.dp))
     }
-    OceanCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DialerIcon(Modifier.size(48.dp))
-            Spacer(Modifier.width(12.dp)); Column { T("Phone", 17, Ocean.Text, true); T("Always allowed", 13, Ocean.Muted) }
-        }
-        Spacer(Modifier.height(10.dp))
-        T(if (bag.size >= 4) "Bag full — remove one to add another" else "Add up to ${4 - bag.size} more apps",
-            14, Ocean.Aqua, true)
-        bag.forEach { pkg ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
-                GhostBtn("Remove", color = Ocean.Danger) { saveBag((bag - pkg).toMutableSet()) }
-            }
+    // No card box: full-screen Bag page, previous layout.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        DialerIcon(Modifier.size(48.dp))
+        Spacer(Modifier.width(12.dp)); Column { T("Phone", 17, Ocean.Text, true); T("Always allowed", 13, Ocean.Muted) }
+    }
+    Spacer(Modifier.height(10.dp))
+    T(if (bag.size >= 4) "Bag full — remove one to add another" else "Add up to ${4 - bag.size} more apps",
+        14, Ocean.Aqua, true)
+    bag.forEach { pkg ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
+            GhostBtn("Remove", color = Ocean.Danger) { saveBag((bag - pkg).toMutableSet()) }
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -304,7 +303,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         apps.filter { it.label.contains(debounced, true) && it.pkg !in bag && it.pkg != phone }.take(30)
     }
     shown.forEach { app ->
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ocean.Card).clickable {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
             else saveBag((bag + app.pkg).toMutableSet())
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

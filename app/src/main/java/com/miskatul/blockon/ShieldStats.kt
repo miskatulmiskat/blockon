@@ -79,52 +79,57 @@ import java.util.*
     }
 }
 
-// ---------- Wave-select time (routine) / duration (Study manual) ----------
+// ---------- Scroll time (routine) / duration (Study manual) ----------
 
-/** Routine time: no scroll wheels. Hour / minute open the existing
- *  WaveSelectSheet; AM/PM is a plain toggle. Value is minutes from midnight. */
+/** Routine time: old scroll style — hour + minute scroll wheels
+ *  side by side, AM/PM toggle. No wave slider, no Hour/Minute buttons.
+ *  Value is minutes from midnight. */
 @Composable fun WaveTimeRow(label: String, mins: Int, onChange: (Int) -> Unit) {
     val h24 = (mins / 60).coerceIn(0, 23); val minute = mins % 60
     val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-    var sheet by remember { mutableStateOf<String?>(null) }
     fun emit(h: Int, m: Int, isPm: Boolean) = onChange(((h % 12) + if (isPm) 12 else 0) * 60 + m)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
         .border(1.dp, Ocean.Orange.copy(alpha = .25f), RoundedCornerShape(18.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) {
-            T(label, 12, Ocean.Muted, true)
-            T(fmtClockMin(mins), 19, Ocean.Text, true)
-        }
-        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))) {
-            listOf("AM", "PM").forEach { ap ->
-                val sel = (ap == "PM") == pm
-                Box(Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(if (sel) Ocean.Orange else Color.Transparent)
-                    .clickable { emit(h12, minute, ap == "PM") }
-                    .padding(horizontal = 10.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-                    T(ap, 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+            Column(Modifier.weight(1f)) {
+                T(label, 12, Ocean.Muted, true)
+                T(fmtClockMin(mins), 19, Ocean.Text, true)
+            }
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))) {
+                listOf("AM", "PM").forEach { ap ->
+                    val sel = (ap == "PM") == pm
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Color.Transparent)
+                        .clickable { emit(h12, minute, ap == "PM") }
+                        .padding(horizontal = 10.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+                        T(ap, 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                    }
                 }
             }
         }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                SmallBtn("Hour $h12", Ocean.Orange) { sheet = "hour" }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.Top) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                T("hours", 12, Ocean.Muted, true)
+                WheelPicker((1..12).map { it.toString().padStart(2, '0') }, h12 - 1,
+                    { emit(it + 1, minute, pm) }, Modifier.width(92.dp).height(132.dp))
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                SmallBtn("Minute ${String.format(Locale.US, "%02d", minute)}", Ocean.Orange) { sheet = "minute" }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(18.dp))
+                Box(Modifier.width(22.dp).height(132.dp), contentAlignment = Alignment.Center) {
+                    T(":", 26, Ocean.Muted, true)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                T("minutes", 12, Ocean.Muted, true)
+                WheelPicker((0..59).map { it.toString().padStart(2, '0') }, minute,
+                    { emit(h12, it, pm) }, Modifier.width(92.dp).height(132.dp))
             }
         }
-    }
-    when (sheet) {
-        "hour" -> WaveSelectSheet("$label hour", h12, 1, 12, "", Ocean.Orange,
-            listOf(6, 8, 9, 10, 11, 12), { sheet = null }) { emit(it, minute, pm); sheet = null }
-        "minute" -> WaveSelectSheet("$label minute", minute, 0, 59, "min", Ocean.Orange,
-            listOf(0, 10, 15, 30, 45, 50), { sheet = null }) { emit(h12, it, pm); sheet = null }
     }
 }
 
@@ -355,7 +360,6 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var pkg by remember { mutableStateOf(existingPkg) }
     var minutes by remember { mutableStateOf(existingPkg?.let { Prefs.limits(ctx)[it] } ?: 60) }
     var opens by remember { mutableStateOf(existingPkg?.let { Prefs.openLimits(ctx)[it]?.toString() } ?: "") }
-    var showWave by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val apps = remember { Apps.launchable(ctx) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
@@ -380,17 +384,8 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             }
             Spacer(Modifier.height(12.dp))
             T("Daily time limit", 14, Ocean.Text, true); Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
-                .border(1.dp, Ocean.Orange.copy(alpha = .35f), RoundedCornerShape(18.dp))
-                .clickable { showWave = true }.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T(fmtMin(minutes), 22, Ocean.Text, true, Modifier.weight(1f))
-                T("Tap to change", 12, Ocean.Orange, true)
-            }
-            if (showWave) WaveSelectSheet("Daily time limit", minutes, 5, 720, "min", Ocean.Orange,
-                listOf(15, 30, 60, 120, 180, 240), { showWave = false }) {
-                minutes = it; showWave = false
-            }
+            // Old scroll style: hours + minutes wheels, not minutes-only wave.
+            DurationPicker(minutes.coerceIn(0, 720), 12) { minutes = it.coerceIn(0, 720) }
             Spacer(Modifier.height(10.dp))
             RoundedField("Open-count limit (optional)", opens, numeric = true) { opens = it }
             T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
@@ -409,8 +404,8 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
 }
 
 /**
- * Routine editor: name, Start/End wave-select time rows (no scroll
- * wheels), total length, days, Save.
+ * Routine editor: name, Start/End scroll-wheel time rows,
+ * total length, days, Save.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun RoutineSheet(existing: Routine?, all: List<Routine>, onDone: () -> Unit) {
