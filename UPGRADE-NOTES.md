@@ -1,3 +1,10 @@
+# BlockOn 4.12.0 (versionCode 416)
+
+- Pomodoro cards stay the same size (Home + Study); icons smaller and more meaningful: focus frame, coffee break, repeat cycles.
+- Achievement: Yearly section deleted. Daily / Weekly / Monthly fill the full page; Meet the creator is the focus card (bigger photo, name, title), Support below it.
+- Daily badges: the highest badge is exactly the daily target (1/4, 1/2, 3/4, 1x of the goal); Weekly (x7) and Monthly (x30) follow the same proportions.
+- Landscape timer: 00 digits almost touching, black weight, bigger; split-flap flip folds on the middle seam line.
+
 # BlockOn 4.11.0 (versionCode 415)
 
 - Achievement beautiful compact redesign: summary hero with unlocked count/progress, Daily/Weekly/Monthly/Yearly medal badges (goal-based) with next-badge progress; About + Support one compact card on same page.

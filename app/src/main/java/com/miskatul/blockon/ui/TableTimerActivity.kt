@@ -144,19 +144,22 @@ private val ControlBg = Color(0xFF241407)
  */
 @Composable
 private fun DigitRow(value: String, fontSize: Int) {
-    // Digits sit close together as one pair in the centre of the
-    // card (not spread to the edges), extra bold and big.
+    // Digits almost touching as one pair in the centre of the
+    // card (tight box, no gap, slight negative tracking), black
+    // weight and big. Each half is clipped at the middle seam,
+    // so the flip folds exactly on that seam line.
     Row(Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         value.padStart(2, '0').takeLast(2).forEach { digit ->
-            Box(Modifier.width((fontSize * 0.66f).dp).fillMaxHeight(),
+            Box(Modifier.width((fontSize * 0.58f).dp).fillMaxHeight(),
                 contentAlignment = Alignment.Center) {
                 Text("$digit", color = Color.White, fontSize = fontSize.sp,
                     lineHeight = fontSize.sp,
-                    fontWeight = FontWeight.ExtraBold, fontFamily = SpaceGrotesk,
+                    fontWeight = FontWeight.Black, fontFamily = SpaceGrotesk,
                     maxLines = 1, softWrap = false,
                     style = TextStyle(fontFeatureSettings = "tnum",
+                        letterSpacing = (-fontSize * 0.03f).sp,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)))
             }
         }
@@ -200,7 +203,7 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
     LaunchedEffect(value) {
         if (value != shown) {
             flip.snapTo(0f)
-            flip.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+            flip.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
             shown = value
         }
     }
@@ -587,8 +590,8 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         val cardH = (maxHeight - 140.dp).coerceAtLeast(160.dp)
         // Digits big, filling the card, still fitting BOTH halves
         // with room for the date/weekday and seconds pills.
-        val fontSize = minOf(cardW.value * 0.82f, cardH.value * 0.92f)
-            .toInt().coerceIn(64, 320)
+        val fontSize = minOf(cardW.value * 0.92f, cardH.value * 1.02f)
+            .toInt().coerceIn(64, 340)
 
         // two ember flip cards: date inside the hour card,
         // weekday and small seconds inside the minute card

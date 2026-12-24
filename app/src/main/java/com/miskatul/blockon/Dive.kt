@@ -471,9 +471,9 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         // Home and Study (never stretched full-page).
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val cardMod = Modifier.weight(1f).height(if (fillHeight) 158.dp else 122.dp)
-            PomoCard("FOCUS", fmtMin(focus), Icons.Filled.GpsFixed, Ocean.Aqua, fillHeight, cardMod) { sheet = "focus" }
+            PomoCard("FOCUS", fmtMin(focus), Icons.Filled.CenterFocusStrong, Ocean.Aqua, fillHeight, cardMod) { sheet = "focus" }
             PomoCard("BREAK", fmtMin(breakMin), Icons.Filled.Coffee, Ocean.Orange, fillHeight, cardMod) { sheet = "break" }
-            PomoCard("CYCLES", "$cycles", Icons.Filled.Autorenew, Ocean.Aqua, fillHeight, cardMod) { sheet = "cycles" }
+            PomoCard("CYCLES", "$cycles", Icons.Filled.Repeat, Ocean.Aqua, fillHeight, cardMod) { sheet = "cycles" }
         }
         if (fillHeight) {
             // One ready preset line fills the middle; Bag sits at the
@@ -541,9 +541,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 }
 
 /**
- * One Pomodoro card (demo layout, Home + Study): label top-left,
- * pen mark top-right, a big icon up top, and the value in the
- * middle under it. The whole card is the edit target.
+ * One Pomodoro card (Home + Study, all three the same size):
+ * label top-left, pen mark top-right, a small meaningful icon
+ * (focus frame / coffee break / repeat cycles) and the value
+ * under it. The whole card is the edit target.
  */
 @Composable private fun PomoCard(label: String, value: String, icon: ImageVector,
                                accent: Color, big: Boolean,
@@ -564,17 +565,17 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 T("✎", 12, accent, true)
             }
         }
-        Spacer(Modifier.weight(0.7f))
-        Box(Modifier.size(if (big) 72.dp else 54.dp).clip(CircleShape)
+        Spacer(Modifier.weight(0.55f))
+        Box(Modifier.size(if (big) 50.dp else 42.dp).clip(CircleShape)
             .background(accent.copy(alpha = .13f))
             .border(1.dp, accent.copy(alpha = .35f), CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = accent,
-                modifier = Modifier.size(if (big) 42.dp else 32.dp))
+                modifier = Modifier.size(if (big) 27.dp else 23.dp))
         }
-        Spacer(Modifier.height(if (big) 10.dp else 7.dp))
+        Spacer(Modifier.height(if (big) 12.dp else 9.dp))
         T(value, if (big) 30 else 26, Ocean.Text, true)
-        Spacer(Modifier.weight(0.5f))
+        Spacer(Modifier.weight(0.45f))
     }
 }
 
