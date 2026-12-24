@@ -15,32 +15,22 @@ jobs:
         with:
           ref: main
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Patch compile errors
+      - name: Patch Float literal
         run: |
           python3 - <<'PY'
           import re, pathlib
-          p=pathlib.Path('app/src/main/java/com/miskatul/blockon/UiHelpers.kt')
-          s=p.read_text()
-          print('UiHelpers signature:', [l for l in s.splitlines() if 'fun HoldButton' in l])
-          s2=re.sub(r'onComplete\s*:\s*\(\)\s*->\s*Unit\s*,\s*onShortTap\s*:\s*\(\)\s*->\s*Unit\s*=\s*\{\s*\}', 'onShortTap: () -> Unit = {}, onComplete: () -> Unit', s)
-          if s2==s:
-              s2=s.replace('onComplete: () -> Unit,', 'onComplete: () -> Unit = {},')
-          p.write_text(s2)
-          print('UiHelpers patched:', [l for l in s2.splitlines() if 'fun HoldButton' in l])
-          q=pathlib.Path('app/src/main/java/com/miskatul/blockon/ui/Components.kt')
-          t=q.read_text()
-          lines=t.splitlines()
-          print('Components 60-70:', lines[59:70])
-          t2=re.sub(r'(drawCircle\([^,]+,\s*)(\d+)(\s*,)', r'\g<1>\g<2>f\g<3>', t)
-          t2=re.sub(r'(drawCircle\([^,]+,\s*)(\d+\.\d+)(\s*,)', r'\g<1>\g<2>f\g<3>', t2)
-          q.write_text(t2)
-          print('Components patched 60-70:', t2.splitlines()[59:70])
+          for q in pathlib.Path('app/src/main/java').rglob('*.kt'):
+              t=q.read_text()
+              t2=re.sub(r'(?<![\w.])(\d+\.\d+)(\*)', r'\g<1>f\g<2>', t)
+              if t2!=t:
+                  print(q, 'patched')
+                  q.write_text(t2)
           PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           git diff --cached
-          if git diff --cached --quiet; then echo 'No changes'; else git commit -m 'Fix v4.1.0 compile errors' && git push origin main; fi
+          if git diff --cached --quiet; then echo 'No changes'; else git commit -m 'Fix v4.1.0 drawCircle Float literal' && git push origin main; fi
       - name: Trigger build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
