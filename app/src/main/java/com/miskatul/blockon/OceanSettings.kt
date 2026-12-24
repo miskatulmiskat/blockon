@@ -334,7 +334,7 @@ import java.util.*
                     Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(22.dp))
                 }
             }
-            T("BlockOn 4.3.1 · Break your addiction", 12, Ocean.Muted,
+            T("BlockOn 4.3.2 · Break your addiction", 12, Ocean.Muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(20.dp))
         }
@@ -534,7 +534,7 @@ import java.util.*
                 CompactRow("App guide") { SmallBtn("Open") { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open") { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open") { onPage("Support") } }
-                CompactRow("Version", "4.3.1") {}
+                CompactRow("Version", "4.3.2") {}
             }
             Spacer(Modifier.height(20.dp))
         }

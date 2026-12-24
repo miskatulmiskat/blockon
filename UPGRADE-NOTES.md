@@ -1,3 +1,10 @@
+# BlockOn 4.3.2 — weekly report card + fixes (versionCode 405)
+
+- Weekly study report card redesigned: chart fills the card (gradient bars with values, gridlines, goal line, today highlighted), compact STUDY / STREAK / TOP SUBJECT stat cards, date range, rounded logo, ocean gradient with footer. Download + Share unchanged.
+- WheelPicker compile fix synced from main: bare `launch` inside `pointerInput` changed to `scope.launch` (tap + vertical-drag gesture detectors).
+- Includes 4.3.1: keyboard smoothness (no 1s global recomposition, cached app icons, debounced search, imePadding sheets, Done hides keyboard), onboarding final Continue / Skip setup fixed, block screen without "Go home", floating-window bypass guard, official orange logo everywhere.
+- Site latest version and APK link point to v4.3.2; notifications.json and in-app inbox seed updated to the 4.3.2 note. Support number unchanged (bKash/Nagad Send Money 01788576615). Not compiled locally; first compile is GitHub Actions, phone test pending.
+
 # BlockOn 4.3.1 — keyboard smoothness fix (versionCode 404)
 
 - Onboarding finish fixed: completion is now Compose state in `App()` (was pref write + unread counter, so final Continue / Skip setup never navigated Home); last-step Continue/Skip always retryable.

@@ -696,45 +696,60 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
 fun buildWeeklyReportBitmap(ctx: android.content.Context): Bitmap {
     val bmp = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    val bg = Paint().apply { color = android.graphics.Color.rgb(4, 8, 20) }
-    canvas.drawRect(0f, 0f, 1080f, 1350f, bg)
-    val card = Paint().apply { color = android.graphics.Color.rgb(12, 31, 61) }
-    canvas.drawRoundRect(50f, 50f, 1030f, 1300f, 48f, 48f, card)
+    fun paint(c:Int,size:Float=40f,bold:Boolean=false)=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=c;textSize=size;isFakeBoldText=bold;typeface=android.graphics.Typeface.create("sans-serif",if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)}
+    val white=android.graphics.Color.rgb(234,244,255); val aquaC=android.graphics.Color.rgb(62,242,208)
+    val mutedC=android.graphics.Color.rgb(143,176,204); val orangeC=android.graphics.Color.rgb(255,138,43)
+    // theme gradient background + card
+    canvas.drawRect(0f,0f,1080f,1350f,Paint().apply{shader=android.graphics.LinearGradient(0f,0f,1080f,1350f,android.graphics.Color.rgb(14,42,79),android.graphics.Color.rgb(4,8,20),android.graphics.Shader.TileMode.CLAMP)})
+    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,42f,0f,1308f,android.graphics.Color.rgb(16,48,92),android.graphics.Color.rgb(8,22,48),android.graphics.Shader.TileMode.CLAMP)})
+    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=3f;color=android.graphics.Color.argb(90,62,242,208)})
+    // bubbles decoration
+    val bub=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(28,62,242,208)}
+    listOf(Triple(930f,150f,54f),Triple(980f,250f,28f),Triple(860f,300f,18f),Triple(130f,1210f,34f)).forEach{(x,y,r)->canvas.drawCircle(x,y,r,bub)}
+    // rounded logo
     try {
-        ctx.getDrawable(R.drawable.logo_flat)?.apply { setBounds(90, 90, 230, 230); draw(canvas) }
+        val d=ctx.getDrawable(R.drawable.logo_flat)
+        if(d!=null){val save=canvas.save();val path=android.graphics.Path().apply{addRoundRect(84f,84f,244f,244f,42f,42f,android.graphics.Path.Direction.CW)};canvas.clipPath(path);d.setBounds(84,84,244,244);d.draw(canvas);canvas.restoreToCount(save)}
     } catch (_: Exception) {}
-    val title = Paint().apply { color = android.graphics.Color.rgb(234, 244, 255); textSize = 74f; isFakeBoldText = true }
-    val aqua = Paint().apply { color = android.graphics.Color.rgb(62, 242, 208); textSize = 48f }
-    val muted = Paint().apply { color = android.graphics.Color.rgb(143, 176, 204); textSize = 40f }
-    val orange = Paint().apply { color = android.graphics.Color.rgb(255, 138, 43) }
-    canvas.drawText("BlockOn", 270f, 165f, title)
-    canvas.drawText("Weekly study report", 270f, 228f, aqua)
-    val vals = (6 downTo 0).map { off ->
-        val c = Calendar.getInstance().apply { add(Calendar.DATE, -off) }
-        Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
+    val days=(6 downTo 0).map{off->Calendar.getInstance().apply{add(Calendar.DATE,-off)}}
+    val vals=days.map{Prefs.dailyMs(ctx,Prefs.dayKey(it.timeInMillis),true)}
+    val weekMs=vals.sum(); val goal=Prefs.getInt(ctx,"dailyGoalMin",0)
+    val top=Prefs.subjectMinutes(ctx).maxByOrNull{it.value}
+    val df=SimpleDateFormat("d MMM",Locale.US)
+    canvas.drawText("BlockOn",282f,158f,paint(white,76f,true))
+    canvas.drawText("Weekly study report",282f,222f,paint(aquaC,46f,true))
+    canvas.drawText("${df.format(days.first().time)} – ${df.format(days.last().time)} ${SimpleDateFormat("yyyy",Locale.US).format(days.last().time)}",84f,320f,paint(mutedC,40f))
+    // compact stat cards: study / streak / top subject
+    val stats=listOf(Triple("STUDY",fmtMs(weekMs),aquaC),Triple("STREAK","${Prefs.streak(ctx)} days",orangeC),Triple("TOP SUBJECT",top?.key?:"—",white))
+    stats.forEachIndexed{i,(label,value,col)->
+        val x=84f+i*312f
+        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(120,4,16,38)})
+        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=android.graphics.Color.argb(70,143,176,204)})
+        val lp=paint(mutedC,30f,true); canvas.drawText(label,x+144f-lp.measureText(label)/2,410f,lp)
+        var vs=54f; val vp=paint(col,vs,true); while(vp.measureText(value)>252f&&vs>30f){vs-=4f;vp.textSize=vs}
+        canvas.drawText(value,x+144f-vp.measureText(value)/2,492f,vp)
     }
-    val weekMs = vals.sum()
-    val goal = Prefs.getInt(ctx, "dailyGoalMin", 0)
-    canvas.drawText("Study: ${fmtMs(weekMs)}", 90f, 360f, title)
-    canvas.drawText("Streak: ${Prefs.streak(ctx)} days", 90f, 445f, aqua)
-    if (goal > 0) canvas.drawText("Daily goal: ${fmtMin(goal)} · week goal ${fmtMin(goal * 7)}", 90f, 520f, muted)
-    val top = Prefs.subjectMinutes(ctx).maxByOrNull { it.value }
-    canvas.drawText("Top subject: ${top?.key ?: "—"}", 90f, if (goal > 0) 595f else 520f, muted)
-    val maxV = maxOf(vals.maxOrNull() ?: 0L, goal * 60000L, 3600000L)
-    val baseY = 1080f; val chartH = 380f
-    if (goal > 0) {
-        val gy = baseY - chartH * (goal * 60000L) / maxV
-        canvas.drawRect(90f, gy - 2f, 990f, gy + 2f, orange)
-        canvas.drawText("goal", 90f, gy - 16f, muted)
+    if(goal>0){val g="Daily goal ${fmtMin(goal)}  ·  Week goal ${fmtMin(goal*7)}";val gp=paint(mutedC,36f);canvas.drawText(g,540f-gp.measureText(g)/2,606f,gp)}
+    // chart filling middle
+    val baseY=1088f; val chartTop=if(goal>0)690f else 650f; val chartH=baseY-chartTop
+    val maxV=maxOf(vals.maxOrNull()?:0L,goal*60000L,3600000L)
+    // gridlines
+    val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(45,143,176,204);strokeWidth=2f}
+    for(k in 0..3){val y=baseY-chartH*k/3f;canvas.drawLine(84f,y,996f,y,grid)}
+    if(goal>0){val gy=baseY-chartH*(goal*60000L)/maxV;canvas.drawRoundRect(84f,gy-3f,996f,gy+3f,3f,3f,paint(orangeC));canvas.drawText("goal",84f,gy-18f,paint(orangeC,32f,true))}
+    vals.forEachIndexed{i,v->
+        val x=96f+i*128f; val h=(chartH*v/maxV).coerceAtLeast(if(v>0)26f else 10f)
+        val barPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,baseY-h,0f,baseY,if(i==6)orangeC else aquaC,if(i==6)android.graphics.Color.rgb(255,92,108) else android.graphics.Color.rgb(30,160,190),android.graphics.Shader.TileMode.CLAMP)}
+        canvas.drawRoundRect(x,baseY-h,x+88f,baseY,26f,26f,barPaint)
+        val label=if(v>0)fmtMs(v) else "0"
+        var ls=32f;val lp=paint(if(i==6)orangeC else white,ls,true);while(lp.measureText(label)>118f&&ls>22f){ls-=2f;lp.textSize=ls}
+        canvas.drawText(label,x+44f-lp.measureText(label)/2,baseY-h-18f,lp)
+        val day=SimpleDateFormat("EEE",Locale.US).format(days[i].time);val dp=paint(if(i==6)orangeC else mutedC,38f,i==6)
+        canvas.drawText(day,x+44f-dp.measureText(day)/2,baseY+56f,dp)
     }
-    vals.forEachIndexed { i, v ->
-        val h = (chartH * v / maxV).coerceAtLeast(if (v > 0) 18f else 6f)
-        canvas.drawRoundRect(90f + i * 132f, baseY - h, 182f + i * 132f, baseY, 24f, 24f, if (i == 6) orange else aqua)
-        val c = Calendar.getInstance().apply { add(Calendar.DATE, i - 6) }
-        canvas.drawText(SimpleDateFormat("EEE", Locale.US).format(c.time), 96f + i * 132f, baseY + 58f, muted)
-    }
-    canvas.drawText("BlockOn by Miskatul Miskat", 90f, 1225f, muted)
-    canvas.drawText("blockon.pages.dev", 90f, 1285f, aqua)
+    canvas.drawLine(84f,1184f,996f,1184f,grid)
+    canvas.drawText("BlockOn by Miskatul Miskat",84f,1248f,paint(mutedC,38f))
+    val site="blockon.pages.dev";val sp=paint(aquaC,40f,true);canvas.drawText(site,996f-sp.measureText(site),1248f,sp)
     return bmp
 }
 

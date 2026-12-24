@@ -468,9 +468,17 @@ object InboxStore {
             o.put("id", it.id); o.put("title", it.title); o.put("body", it.body); o.put("at", it.at); o.put("read", it.read); a.put(o) }
         Prefs.setStr(c, "inboxJson", a.toString())
     }
-    /** Seeds the 4.3.0 update note once, locally. Returns all items, newest first. */
+    /** Seeds update notes once, locally. Returns all items, newest first. */
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
+        if (!Prefs.getBool(c, "inboxSeed432")) {
+            list.add(0, InboxItem("v432", "BlockOn 4.3.2 is here",
+                "A redesigned weekly study report card, smoother keyboard, " +
+                "and setup and block-screen fixes. " +
+                "Thank you for diving with BlockOn.",
+                System.currentTimeMillis(), false))
+            save(c, list); Prefs.setBool(c, "inboxSeed432", true)
+        }
         if (!Prefs.getBool(c, "inboxSeed430")) {
             list.add(0, InboxItem("v430", "BlockOn 4.3.0 is here",
                 "Scroll-wheel time pickers, a cleaner header and bottom bar, and a flip " +
