@@ -4,9 +4,12 @@ import android.content.*
 import android.net.Uri
 import android.widget.ImageView
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +26,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -34,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable fun OceanBg(content: @Composable BoxScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Bg))), content = content)
@@ -241,6 +249,137 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     }
 }
 
+/* ---------------- Scroll wheel picker (reusable) ---------------- */
+
+/**
+ * Vertical scroll wheel: the selected value sits centred in a highlighted
+ * pill, drag or tap a row to choose, snaps to the nearest value with a
+ * haptic tick on every step. [onSelect] fires as the centred value changes
+ * while scrolling, so callers stay in sync live. Default height shows five
+ * rows; a shorter height in [modifier] shrinks the rows to fit.
+ */
+@Composable fun WheelPicker(values: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier) {
+        val totalH = if (maxHeight == Dp.Infinity) 190.dp else maxHeight
+        val itemH = (totalH / 5).coerceIn(34.dp, 40.dp)
+        if (values.isEmpty()) { Box(Modifier.fillMaxWidth().height(totalH)); return@BoxWithConstraints }
+        val density = LocalDensity.current
+        val itemPx = with(density) { itemH.toPx() }
+        val centerPx = with(density) { (totalH / 2).toPx() }
+        val haptic = LocalHapticFeedback.current
+        val scope = rememberCoroutineScope()
+        val select by rememberUpdatedState(onSelect)
+        var dragging by remember { mutableStateOf(false) }
+        val scroll = remember(values.size, itemPx) {
+            Animatable(selectedIndex.coerceIn(0, values.lastIndex) * itemPx)
+        }
+        var lastIndex by remember(values.size) { mutableStateOf(selectedIndex.coerceIn(0, values.lastIndex)) }
+        // follow external changes (chips, presets) when the user is not dragging
+        LaunchedEffect(selectedIndex, values.size) {
+            val target = selectedIndex.coerceIn(0, values.lastIndex)
+            if (!dragging && (scroll.value / itemPx).roundToInt() != target) {
+                lastIndex = target
+                scroll.animateTo(target * itemPx, tween(240))
+            }
+        }
+        fun report(px: Float) {
+            val i = (px / itemPx).roundToInt().coerceIn(0, values.lastIndex)
+            if (i != lastIndex) {
+                lastIndex = i
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                select(i)
+            }
+        }
+        fun settle() {
+            val i = (scroll.value / itemPx).roundToInt().coerceIn(0, values.lastIndex)
+            lastIndex = i; select(i)
+            scope.launch { scroll.animateTo(i * itemPx, tween(220)) }
+        }
+        Box(Modifier.fillMaxWidth().height(totalH).clip(RoundedCornerShape(18.dp))
+            .pointerInput(values.size, itemPx) {
+                launch {
+                    detectTapGestures { offset ->
+                        val i = ((scroll.value + offset.y - size.height / 2f) / itemPx)
+                            .roundToInt().coerceIn(0, values.lastIndex)
+                        lastIndex = i; select(i)
+                        scope.launch { scroll.animateTo(i * itemPx, tween(240)) }
+                    }
+                }
+                launch {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = true; scope.launch { scroll.stop() } },
+                        onDragEnd = { dragging = false; settle() },
+                        onDragCancel = { dragging = false; settle() }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        scope.launch {
+                            val next = (scroll.value - dragAmount).coerceIn(0f, values.lastIndex * itemPx)
+                            scroll.snapTo(next); report(next)
+                        }
+                    }
+                }
+            }, contentAlignment = Alignment.Center) {
+            // highlighted pill exactly on the centre row
+            Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
+                .background(Ocean.Aqua.copy(alpha = .16f))
+                .border(1.dp, Ocean.Aqua.copy(alpha = .65f), RoundedCornerShape(999.dp)))
+            val centerIndex = (scroll.value / itemPx).roundToInt()
+            for (i in (centerIndex - 3)..(centerIndex + 3)) {
+                if (i !in values.indices) continue
+                val dist = abs(i * itemPx - scroll.value) / itemPx
+                val yDp = with(density) {
+                    (centerPx - itemPx / 2 + i * itemPx - scroll.value).toDp()
+                }
+                Box(Modifier.align(Alignment.TopCenter).offset(y = yDp)
+                    .fillMaxWidth().height(itemH), contentAlignment = Alignment.Center) {
+                    Text(values[i],
+                        color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
+                        fontSize = if (dist < 0.5f) 22.sp else 19.sp,
+                        fontWeight = if (dist < 0.5f) FontWeight.Bold else FontWeight.Normal,
+                        fontFamily = SpaceGrotesk, maxLines = 1,
+                        modifier = Modifier.graphicsLayer(
+                            alpha = (1f - dist * 0.28f).coerceIn(0.25f, 1f),
+                            scaleX = 1f - dist * 0.07f, scaleY = 1f - dist * 0.07f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Hours + minutes scroll wheels with labels; both centre pills sit on the
+ * same row, with the colon centred on that row too. The wheels shrink to
+ * fit a narrow [modifier] width.
+ */
+@Composable fun DurationWheel(hours: Int, minutes: Int, maxHours: Int, onChange: (Int, Int) -> Unit, modifier: Modifier = Modifier) {
+    val maxH = maxHours.coerceAtLeast(0)
+    val h = hours.coerceIn(0, maxH)
+    val m = minutes.coerceIn(0, 59)
+    val hourValues = remember(maxH) { (0..maxH).map { it.toString().padStart(2, '0') } }
+    val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
+    BoxWithConstraints(modifier) {
+        val wheelW = if (maxWidth == Dp.Infinity) 84.dp
+            else ((maxWidth - 22.dp) / 2).coerceIn(52.dp, 96.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { T("hours", 12, Ocean.Muted, true) }
+                WheelPicker(hourValues, h, { onChange(it, m) }, Modifier.width(wheelW))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(22.dp))
+                Box(Modifier.width(22.dp).height(190.dp), contentAlignment = Alignment.Center) {
+                    T(":", 26, Ocean.Muted, true)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
+                WheelPicker(minuteValues, m, { onChange(h, it) }, Modifier.width(wheelW))
+            }
+        }
+    }
+}
+
 /* ---------------- Compact bag row (Home + session) ---------------- */
 
 /**
@@ -303,16 +442,16 @@ object InboxStore {
             o.put("id", it.id); o.put("title", it.title); o.put("body", it.body); o.put("at", it.at); o.put("read", it.read); a.put(o) }
         Prefs.setStr(c, "inboxJson", a.toString())
     }
-    /** Seeds the 4.2.0 update note once, locally. Returns all items, newest first. */
+    /** Seeds the 4.3.0 update note once, locally. Returns all items, newest first. */
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
-        if (!Prefs.getBool(c, "inboxSeed420")) {
-            list.add(0, InboxItem("v420", "BlockOn 4.2.0 is here",
-                "Tap the dial to set hours and minutes. New Study page with exam countdown, " +
-                "a cleaner Pomodoro, strict dives that stay locked until the end, and a flip table timer. " +
+        if (!Prefs.getBool(c, "inboxSeed430")) {
+            list.add(0, InboxItem("v430", "BlockOn 4.3.0 is here",
+                "Scroll-wheel time pickers, a cleaner header and bottom bar, and a flip " +
+                "table timer with subject switching and Pomodoro built in. " +
                 "Thank you for diving with BlockOn.",
                 System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed420", true)
+            save(c, list); Prefs.setBool(c, "inboxSeed430", true)
         }
         return list.sortedByDescending { it.at }
     }

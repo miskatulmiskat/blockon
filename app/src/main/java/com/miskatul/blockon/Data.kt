@@ -351,17 +351,24 @@ object Prefs {
     fun importJson(c: Context, text: String): Boolean {
         return try {
             val root = JSONObject(text); if (root.optString("app") != "BlockOn") return false
+            val prefsObj = root.optJSONObject("prefs") ?: return false
+            val studyObj = root.optJSONObject("study") ?: JSONObject()
             fun restore(pref: SharedPreferences, o: JSONObject) {
                 val e = pref.edit(); o.keys().forEach { k ->
                     when (val v = o.get(k)) {
                         is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v)
-                        is Double -> e.putLong(k, v.toLong()); is String -> e.putString(k, v)
+                        is Double -> if (v % 1.0 == 0.0) e.putLong(k, v.toLong()) else e.putFloat(k, v.toFloat())
+                        is String -> e.putString(k, v)
                         is JSONArray -> { val set = mutableSetOf<String>(); for (i in 0 until v.length()) set.add(v.optString(i)); e.putStringSet(k, set) }
                     }
-                }; e.apply()
+                }; e.commit()
             }
-            root.optJSONObject("prefs")?.let { restore(p(c), it) }
-            root.optJSONObject("study")?.let { restore(study(c), it) }
+            // Full restore: clear first so deleted subjects/bag/routines don't linger.
+            // PIN hash is never in the backup; keep this phone's PIN.
+            val keepPin = pinHash(c)
+            p(c).edit().clear().commit(); study(c).edit().clear().commit()
+            restore(p(c), prefsObj); restore(study(c), studyObj)
+            if (keepPin.isNotEmpty()) p(c).edit().putString("settingsPinHash", keepPin).commit()
             // Restored data obeys current rules and timestamps.
             p(c).edit().putBoolean("sessionStrict", true).putBoolean("sessionPaused", false)
                 .putBoolean("pomodoroBreak", p(c).getBoolean("pomoBreak", false)).apply()

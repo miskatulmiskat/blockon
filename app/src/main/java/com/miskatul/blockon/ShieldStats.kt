@@ -11,11 +11,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -26,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.FileProvider
 import com.miskatul.blockon.ui.*
@@ -34,70 +34,79 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
-// ---------- Wheel pickers (hour / minute / AM-PM, no +/- buttons, no sliders) ----------
+// ---------- Compact shared bits (Shield + Stats) ----------
 
-@Composable fun WheelColumn(options: List<Int>, selected: Int, format: (Int) -> String,
-                          modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    val startIndex = (options.indexOf(selected) - 2).coerceAtLeast(0)
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
-    LazyColumn(state = state, modifier = modifier.height(176.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        items(options) { v ->
-            val sel = v == selected
-            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (sel) Ocean.Aqua else Color.Transparent)
-                .clickable { onSelect(v) }, contentAlignment = Alignment.Center) {
-                T(format(v), if (sel) 21 else 16, if (sel) Color(0xFF06231C) else Ocean.Muted, sel)
-            }
-        }
-    }
+@Composable private fun CompactCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+                                  content: @Composable ColumnScope.() -> Unit) {
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(20.dp))
+    if (onClick != null) m = m.clickable { onClick() }
+    Column(m.padding(horizontal = 14.dp, vertical = 12.dp), content = content)
 }
 
-@Composable fun PickerLabels(labels: List<String>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEach { T(it, 12, Ocean.Muted, true, Modifier.weight(1f)) }
-    }
-    Spacer(Modifier.height(6.dp))
-}
+@Composable private fun SectionTitle(text: String) = T(text, 16, Ocean.Text, true)
 
-/** Clock picker: hour 1-12, minute 0-59, AM/PM. Value is minutes from midnight. */
-@Composable fun TimeOfDayPicker(mins: Int, onChange: (Int) -> Unit) {
-    val h24 = (mins / 60).coerceIn(0, 23); val minute = mins % 60
-    val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-    fun emit(h: Int, m: Int, isPm: Boolean) {
-        val hh = (h % 12) + if (isPm) 12 else 0
-        onChange(hh * 60 + m)
-    }
-    PickerLabels(listOf("Hour", "Minute", "AM / PM"))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Bg).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WheelColumn((1..12).toList(), h12, { "$it" }, Modifier.weight(1f)) { emit(it, minute, pm) }
-        T(":", 22, Ocean.Aqua, true)
-        WheelColumn((0..59).toList(), minute, { String.format(Locale.US, "%02d", it) }, Modifier.weight(1f)) { emit(h12, it, pm) }
-        WheelColumn(listOf(0, 1), if (pm) 1 else 0, { if (it == 1) "PM" else "AM" }, Modifier.weight(1f)) { emit(h12, minute, it == 1) }
-    }
-}
-
-/** Duration picker: hours + minutes. Value is total minutes. */
-@Composable fun DurationPicker(totalMin: Int, maxHours: Int, onChange: (Int) -> Unit) {
-    val hours = (totalMin / 60).coerceIn(0, maxHours); val minute = totalMin % 60
-    PickerLabels(listOf("Hours", "Minutes"))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Bg).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WheelColumn((0..maxHours).toList(), hours, { "$it h" }, Modifier.weight(1f)) { onChange(it * 60 + minute) }
-        T(":", 22, Ocean.Aqua, true)
-        WheelColumn((0..59).toList(), minute, { String.format(Locale.US, "%02d m", it) }, Modifier.weight(1f)) { onChange(hours * 60 + it) }
-    }
-    Spacer(Modifier.height(8.dp))
-    T(if (totalMin > 0) "Selected: ${fmtMin(totalMin)}" else "Selected: none", 14, Ocean.Aqua, true)
+/** Rounded search / text field. */
+@Composable private fun RoundedField(label: String, value: String, modifier: Modifier = Modifier,
+                                   numeric: Boolean = false, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = if (numeric) value.filter { it.isDigit() } else value,
+        onValueChange = { onChange(if (numeric) it.filter { ch -> ch.isDigit() } else it) },
+        label = { Text(label, fontFamily = SpaceGrotesk) },
+        singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
+            focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted.copy(alpha = .6f),
+            focusedLabelColor = Ocean.Aqua, unfocusedLabelColor = Ocean.Muted,
+            focusedContainerColor = Ocean.Bg, unfocusedContainerColor = Ocean.Bg),
+        modifier = modifier.fillMaxWidth())
 }
 
 @Composable fun EmptyState(text: String) {
-    OceanCard {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            LogoImage(72); Spacer(Modifier.height(10.dp)); T(text, 14, Ocean.Muted)
+    CompactCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LogoImage(32); Spacer(Modifier.width(10.dp))
+            T(text, 13, Ocean.Muted, modifier = Modifier.weight(1f))
         }
     }
+}
+
+// ---------- Wheel pickers (aligned hour / minute / AM-PM) ----------
+
+/** Clock wheels: hour 1-12, minute 0-59, AM/PM. Value is minutes from midnight. */
+@Composable fun TimeOfDayPicker(mins: Int, onChange: (Int) -> Unit) {
+    val h24 = (mins / 60).coerceIn(0, 23); val minute = mins % 60
+    val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+    fun emit(h: Int, m: Int, isPm: Boolean) = onChange(((h % 12) + if (isPm) 12 else 0) * 60 + m)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        T("Hour", 12, Ocean.Muted, true, Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        T("Minute", 12, Ocean.Muted, true, Modifier.weight(1f))
+        T("AM / PM", 12, Ocean.Muted, true, Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Bg).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WheelPicker(values = (1..12).map { "$it" }, selectedIndex = h12 - 1,
+            onSelect = { emit(it + 1, minute, pm) }, modifier = Modifier.weight(1f))
+        T(":", 20, Ocean.Aqua, true)
+        WheelPicker(values = (0..59).map { String.format(Locale.US, "%02d", it) }, selectedIndex = minute,
+            onSelect = { emit(h12, it, pm) }, modifier = Modifier.weight(1f))
+        WheelPicker(values = listOf("AM", "PM"), selectedIndex = if (pm) 1 else 0,
+            onSelect = { emit(h12, minute, it == 1) }, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Duration wheels: hours + minutes. Value is total minutes. */
+@Composable fun DurationPicker(totalMin: Int, maxHours: Int, onChange: (Int) -> Unit) {
+    DurationWheel(hours = (totalMin / 60).coerceIn(0, maxHours), minutes = totalMin % 60,
+        maxHours = maxHours, onChange = { h, m -> onChange(h * 60 + m) },
+        modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    // Always a concrete value (0 min, never "none").
+    T("Selected: ${fmtMin(totalMin)}", 13, Ocean.Aqua, true)
 }
 
 // ---------- Shield ----------
@@ -113,34 +122,41 @@ import java.util.*
     var limits by remember { mutableStateOf(Prefs.limits(ctx)) }
     var routines by remember { mutableStateOf(Prefs.routines(ctx)) }
     var deletedLimit by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var websiteBlock by remember { mutableStateOf(Prefs.getBool(ctx, "websiteBlock", true)) }
+    var reelsBlock by remember { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
+    var pauseOn by remember { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
+    var pauseExpanded by remember { mutableStateOf(false) } // app list collapsed by default
+    var pauseApps by remember { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Shield", onPage)
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // 1) Routines first
-            T("Routines", 18, Ocean.Text, true)
-            T("Routines always block in Strict mode.", 13, Ocean.Muted)
-            if (routines.isEmpty()) EmptyState("No routines yet. Add your first routine.")
+            SectionTitle("Routines")
+            if (routines.isEmpty()) EmptyState("No routines yet.")
             routines.forEach { r ->
                 val activeNow = Prefs.routineActiveNow(ctx)?.id == r.id
-                OceanCard {
+                CompactCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Shield, null, tint = if (r.on) Ocean.Aqua else Ocean.Muted, modifier = Modifier.size(30.dp))
-                        Spacer(Modifier.width(12.dp))
+                        Icon(Icons.Filled.Shield, null, tint = if (r.on) Ocean.Aqua else Ocean.Muted,
+                            modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            T(r.name, 16, Ocean.Text, true)
-                            T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)}", 14, Ocean.Aqua, true)
-                            T(r.days.sorted().joinToString("  ") { dayName(it) }, 13, Ocean.Muted)
-                            if (activeNow) T("Active now · Strict", 13, Ocean.Orange, true)
+                            T(r.name, 15, Ocean.Text, true)
+                            T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)} · " +
+                                r.days.sorted().joinToString(" ") { dayName(it) } +
+                                if (activeNow) " · Active now" else "",
+                                12, if (activeNow) Ocean.Orange else Ocean.Muted)
                         }
                         OceanSwitch(r.on) { v ->
                             routines = routines.map { if (it.id == r.id) it.copy(on = v) else it }.toMutableList()
                             Prefs.setRoutines(ctx, routines)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GhostBtn("Edit") { showRoutine = r }
-                        GhostBtn("Delete", color = Ocean.Danger) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.weight(1f))
+                        SmallBtn("Edit") { showRoutine = r }
+                        SmallBtn("Delete", Ocean.Danger) {
                             routines = routines.filter { it.id != r.id }.toMutableList(); Prefs.setRoutines(ctx, routines)
                         }
                     }
@@ -149,93 +165,108 @@ import java.util.*
             PrimaryBtn("+ Add routine", Modifier.fillMaxWidth()) { newRoutine = true }
 
             // 2) App limits
-            T("App limits", 18, Ocean.Text, true)
-            if (limits.isEmpty()) EmptyState("No limits yet. Add your first limit.")
+            SectionTitle("App limits")
+            if (limits.isEmpty()) EmptyState("No limits yet.")
             limits.forEach { (pkg, limitMin) ->
                 val usedMin = (Apps.usageTodayMs(ctx, pkg) / 60000).toInt()
                 val frac = if (limitMin > 0) (usedMin.toFloat() / limitMin).coerceIn(0f, 1f) else 0f
                 val openLimit = Prefs.openLimits(ctx)[pkg]
-                OceanCard {
+                CompactCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(pkg, 44); Spacer(Modifier.width(12.dp))
+                        AppIcon(pkg, 36); Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            T(Apps.label(ctx, pkg), 16, Ocean.Text, true)
-                            T("Used ${fmtMin(usedMin)} of ${fmtMin(limitMin)} today", 13, Ocean.Muted)
-                            T("Opens today: ${Prefs.opensToday(ctx, pkg)}${openLimit?.let { " / $it" } ?: ""}", 13, Ocean.Muted)
+                            T(Apps.label(ctx, pkg), 15, Ocean.Text, true)
+                            T("Used ${fmtMin(usedMin)} of ${fmtMin(limitMin)} · Opens ${Prefs.opensToday(ctx, pkg)}" +
+                                (openLimit?.let { "/$it" } ?: ""), 12, Ocean.Muted)
                         }
-                        T("${(frac * 100).toInt()}%", 15, if (frac >= 1f) Ocean.Danger else Ocean.Aqua, true)
+                        T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.Danger else Ocean.Aqua, true)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                         Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
                             .background(if (frac >= 1f) Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))
                                         else Brush.horizontalGradient(listOf(Ocean.Aqua, Ocean.Orange))))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GhostBtn("Edit") { editLimit = pkg }
-                        GhostBtn("Delete", color = Ocean.Danger) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.weight(1f))
+                        SmallBtn("Edit") { editLimit = pkg }
+                        SmallBtn("Delete", Ocean.Danger) {
                             deletedLimit = pkg to limitMin
                             limits = limits.toMutableMap().apply { remove(pkg) }; Prefs.setLimits(ctx, limits)
                         }
                     }
                 }
             }
-            if (deletedLimit != null) OceanCard {
+            if (deletedLimit != null) CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("Limit deleted", 14, Ocean.Muted, modifier = Modifier.weight(1f))
-                    GhostBtn("Undo") { limits = limits.toMutableMap().apply { put(deletedLimit!!.first, deletedLimit!!.second) }; Prefs.setLimits(ctx, limits); deletedLimit = null }
+                    T("Limit deleted", 13, Ocean.Muted, modifier = Modifier.weight(1f))
+                    SmallBtn("Undo") {
+                        limits = limits.toMutableMap().apply { put(deletedLimit!!.first, deletedLimit!!.second) }
+                        Prefs.setLimits(ctx, limits); deletedLimit = null
+                    }
                 }
             }
             PrimaryBtn("+ Add app limit", Modifier.fillMaxWidth()) { showAddLimit = true }
 
             // 3) Websites
-            T("Websites", 18, Ocean.Text, true)
-            OceanCard {
-                SettingRow("Block websites", "Strict blocking, even outside a dive. Best effort — some browsers/WebViews may hide the address") {
-                    var on by remember { mutableStateOf(Prefs.getBool(ctx, "websiteBlock", true)) }
-                    OceanSwitch(on) { on = it; Prefs.setBool(ctx, "websiteBlock", it) }
+            SectionTitle("Websites")
+            CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Block websites", 15, modifier = Modifier.weight(1f))
+                    OceanSwitch(websiteBlock) { websiteBlock = it; Prefs.setBool(ctx, "websiteBlock", it) }
                 }
-                if (websites.isEmpty()) T("No websites blocked yet.", 13, Ocean.Muted)
+                if (websites.isEmpty()) T("No websites blocked yet.", 12, Ocean.Muted)
                 websites.forEach { site ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Language, null, tint = Ocean.Aqua, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        T(site, 15, modifier = Modifier.weight(1f))
-                        GhostBtn("Delete", color = Ocean.Danger) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Language, null, tint = Ocean.Aqua, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        T(site, 14, modifier = Modifier.weight(1f))
+                        SmallBtn("Delete", Ocean.Danger) {
                             websites = websites - site; Prefs.setSet(ctx, "websites", websites)
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                TextFieldOcean("example.com", newSite) { newSite = it }
-                Spacer(Modifier.height(8.dp))
-                PrimaryBtn("Add website", Modifier.fillMaxWidth()) {
-                    val s = Prefs.normalizeSite(newSite)
-                    if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
-                    else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoundedField("example.com", newSite, Modifier.weight(1f)) { newSite = it }
+                    SmallBtn("Add") {
+                        val s = Prefs.normalizeSite(newSite)
+                        if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
+                        else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
+                    }
                 }
             }
 
             // 4) Reels / Shorts
-            T("Reels / Shorts", 18, Ocean.Text, true)
-            OceanCard {
-                var reels by remember { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
-                SettingRow("Block Reels / Shorts", "Strict blocking, even outside a dive. Detection may vary by app version") {
-                    OceanSwitch(reels) { reels = it; Prefs.setBool(ctx, "reelsBlock", it) }
+            SectionTitle("Reels / Shorts")
+            CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Block Reels / Shorts", 15, modifier = Modifier.weight(1f))
+                    OceanSwitch(reelsBlock) { reelsBlock = it; Prefs.setBool(ctx, "reelsBlock", it) }
                 }
             }
 
-            // 5) 5-second pause
-            T("5-second pause", 18, Ocean.Text, true)
-            OceanCard {
-                var pause by remember { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
-                SettingRow("5-second pause", "Breathing pause before chosen apps open") {
-                    OceanSwitch(pause) { pause = it; Prefs.setBool(ctx, "pauseOn", it) }
+            // 5) 5-second pause (app list collapsed by default, tap to expand)
+            SectionTitle("5-second pause")
+            CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("5-second pause", 15, modifier = Modifier.weight(1f))
+                    OceanSwitch(pauseOn) { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
                 }
-                if (pause) PauseAppsEditor()
+                if (pauseOn) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .clickable { pauseExpanded = !pauseExpanded }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        T("Apps · ${pauseApps.size} selected", 13, Ocean.Aqua, true, Modifier.weight(1f))
+                        Icon(if (pauseExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            if (pauseExpanded) "Collapse" else "Expand", tint = Ocean.Aqua,
+                            modifier = Modifier.size(22.dp))
+                    }
+                    if (pauseExpanded) PauseAppsEditor(pauseApps) { pauseApps = it }
+                }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
     if (showAddLimit) LimitSheet(null) { showAddLimit = false; limits = Prefs.limits(ctx); bump() }
@@ -251,19 +282,19 @@ fun fmtClockMin(mins: Int): String {
 }
 fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[dow.coerceIn(1, 7)]
 
-@Composable fun PauseAppsEditor() {
+@Composable fun PauseAppsEditor(selected: Set<String>, onChange: (MutableSet<String>) -> Unit) {
     val ctx = LocalContext.current
-    var selected by remember { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
     var query by remember { mutableStateOf("") }
     val apps = remember { Apps.launchable(ctx) }
-    Spacer(Modifier.height(8.dp))
-    TextFieldOcean("Search pause apps", query) { query = it }
+    RoundedField("Search pause apps", query) { query = it }
+    Spacer(Modifier.height(6.dp))
     apps.filter { it.label.contains(query, true) }.take(12).forEach { app ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app.pkg, 34); Spacer(Modifier.width(10.dp)); T(app.label, 14, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(app.pkg, 30); Spacer(Modifier.width(10.dp))
+            T(app.label, 14, modifier = Modifier.weight(1f))
             OceanSwitch(app.pkg in selected) { v ->
-                selected = if (v) (selected + app.pkg).toMutableSet() else (selected - app.pkg).toMutableSet()
-                Prefs.setSet(ctx, "pauseApps", selected)
+                val next = if (v) (selected + app.pkg).toMutableSet() else (selected - app.pkg).toMutableSet()
+                Prefs.setSet(ctx, "pauseApps", next); onChange(next)
             }
         }
     }
@@ -278,23 +309,29 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     val apps = remember { Apps.launchable(ctx) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
         if (pkg == null) {
-            TextFieldOcean("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
+            RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
             apps.filter { it.label.contains(query, true) }.take(25).forEach { app ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg).clickable { pkg = app.pkg }.padding(10.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
+                    .clickable { pkg = app.pkg }.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app.pkg, 36); Spacer(Modifier.width(10.dp)); T(app.label, 15, modifier = Modifier.weight(1f))
+                    AppIcon(app.pkg, 32); Spacer(Modifier.width(10.dp))
+                    T(app.label, 14, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(6.dp))
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically) { AppIcon(pkg!!, 44); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg!!), 18, Ocean.Text, true) }
-            Spacer(Modifier.height(14.dp))
-            T("Daily time limit", 15, Ocean.Text, true); Spacer(Modifier.height(8.dp))
-            DurationPicker(minutes, maxHours = 12) { minutes = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(pkg!!, 38); Spacer(Modifier.width(10.dp))
+                T(Apps.label(ctx, pkg!!), 17, Ocean.Text, true, Modifier.weight(1f))
+                if (existingPkg == null) SmallBtn("Change") { pkg = null }
+            }
             Spacer(Modifier.height(12.dp))
-            NumField("Open-count limit (optional)", opens) { opens = it }
-            T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 13, Ocean.Muted)
-            Spacer(Modifier.height(14.dp))
+            T("Daily time limit", 14, Ocean.Text, true); Spacer(Modifier.height(6.dp))
+            DurationPicker(minutes, maxHours = 12) { minutes = it }
+            Spacer(Modifier.height(10.dp))
+            RoundedField("Open-count limit (optional)", opens, numeric = true) { opens = it }
+            T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
+            Spacer(Modifier.height(12.dp))
             PrimaryBtn("Save limit", Modifier.fillMaxWidth()) {
                 if (minutes <= 0) toast(ctx, "Pick a time limit first")
                 else {
@@ -304,49 +341,61 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     Prefs.setOpenLimits(ctx, om); onDone()
                 }
             }
-            if (existingPkg == null) { Spacer(Modifier.height(8.dp)); GhostBtn("Choose another app") { pkg = null } }
         }
     }
 }
 
+/**
+ * Routine editor: ONE screen, no scrolling to find anything —
+ * name, Start/End tabs, aligned wheels, days, Save pinned at the bottom.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun RoutineSheet(existing: Routine?, all: List<Routine>, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var start by remember { mutableStateOf(existing?.startMin ?: 21 * 60) }
     var end by remember { mutableStateOf(existing?.endMin ?: 23 * 60) }
     var days by remember { mutableStateOf(existing?.days ?: setOf(2, 3, 4, 5, 6)) }
-    Sheet(if (existing == null) "New routine" else "Edit routine", onDone) {
-        TextFieldOcean("Routine name", name) { name = it }
-        Spacer(Modifier.height(16.dp))
-        T("Start · ${fmtClockMin(start)}", 15, Ocean.Aqua, true); Spacer(Modifier.height(8.dp))
-        TimeOfDayPicker(start) { start = it }
-        Spacer(Modifier.height(16.dp))
-        T("End · ${fmtClockMin(end)}", 15, Ocean.Aqua, true); Spacer(Modifier.height(8.dp))
-        TimeOfDayPicker(end) { end = it }
-        Spacer(Modifier.height(16.dp)); T("Days", 15, Ocean.Text, true); Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (1..7).forEach { d ->
-                val sel = d in days
-                Box(Modifier.weight(1f).height(42.dp).clip(CircleShape)
-                    .background(if (sel) Ocean.Aqua else Ocean.Bg)
-                    .border(1.dp, if (sel) Ocean.Aqua else Ocean.Muted.copy(alpha = .35f), CircleShape)
-                    .clickable { days = if (d in days) days - d else days + d },
-                    contentAlignment = Alignment.Center) {
-                    T(dayName(d), 12, if (sel) Color(0xFF06231C) else Ocean.Muted, sel)
+    var editingStart by remember { mutableStateOf(true) }
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = Ocean.Card) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding()
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            T(if (existing == null) "New routine" else "Edit routine", 20, Ocean.Text, true)
+            Spacer(Modifier.height(12.dp))
+            RoundedField("Routine name", name) { name = it }
+            Spacer(Modifier.height(14.dp))
+            val startLabel = "Start · ${fmtClockMin(start)}"
+            val endLabel = "End · ${fmtClockMin(end)}"
+            SegSmall(listOf(startLabel, endLabel), if (editingStart) startLabel else endLabel,
+                Modifier.fillMaxWidth()) { editingStart = it == startLabel }
+            Spacer(Modifier.height(12.dp))
+            if (editingStart) TimeOfDayPicker(start) { start = it } else TimeOfDayPicker(end) { end = it }
+            Spacer(Modifier.height(14.dp))
+            T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..7).forEach { d ->
+                    val sel = d in days
+                    Box(Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                        .background(if (sel) Ocean.Aqua else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Aqua else Ocean.Muted.copy(alpha = .35f), CircleShape)
+                        .clickable { days = if (d in days) days - d else days + d },
+                        contentAlignment = Alignment.Center) {
+                        T(dayName(d), 12, if (sel) Color(0xFF06231C) else Ocean.Muted, sel)
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        PrimaryBtn("Save routine", Modifier.fillMaxWidth()) {
-            when {
-                days.isEmpty() -> toast(ctx, "Pick at least one day")
-                start == end -> toast(ctx, "Start and end cannot be the same")
-                else -> {
-                    // Only name / start / end / days are edited here; existing app scope is preserved.
-                    val r = Routine(existing?.id ?: System.currentTimeMillis(), name.ifBlank { "Routine" },
-                        start, end, days, existing?.on ?: true, existing?.apps ?: emptySet())
-                    val list = if (existing == null) all + r else all.map { if (it.id == r.id) r else it }
-                    Prefs.setRoutines(ctx, list); onDone()
+            Spacer(Modifier.weight(1f))
+            PrimaryBtn("Save routine", Modifier.fillMaxWidth()) {
+                when {
+                    days.isEmpty() -> toast(ctx, "Pick at least one day")
+                    start == end -> toast(ctx, "Start and end cannot be the same")
+                    else -> {
+                        // Only name / start / end / days are edited here; existing app scope is preserved.
+                        val r = Routine(existing?.id ?: System.currentTimeMillis(), name.ifBlank { "Routine" },
+                            start, end, days, existing?.on ?: true, existing?.apps ?: emptySet())
+                        val list = if (existing == null) all + r else all.map { if (it.id == r.id) r else it }
+                        Prefs.setRoutines(ctx, list); onDone()
+                    }
                 }
             }
         }
@@ -381,106 +430,104 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
     val studySessions = Prefs.history(ctx).filter { it.type == "Study" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Stats", onPage)
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Seg(listOf("Day", "Week", "Month"), period) { period = it }
 
-            // Study + goal hero
-            OceanCard {
+            // Study + goal hero (no logo, summary max 2 lines)
+            CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LogoImage(52); Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Study · ${period.lowercase()}", 14, Ocean.Aqua, true)
-                        T(fmtMs(studyTotal), 34, Ocean.Text, true)
+                        T("Study · ${period.lowercase()}", 13, Ocean.Aqua, true)
+                        T(fmtMs(studyTotal), 30, Ocean.Text, true)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        T("🔥 ${Prefs.streak(ctx)}", 20, Ocean.Orange, true)
-                        T(if (Prefs.streak(ctx) == 1) "day streak" else "day streak", 12, Ocean.Muted)
+                        T("🔥 ${Prefs.streak(ctx)}", 18, Ocean.Orange, true)
+                        T("day streak", 11, Ocean.Muted)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                     if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
                         .background(Brush.horizontalGradient(listOf(Ocean.Aqua, Ocean.Orange))))
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    T(if (goal > 0) "Goal ${fmtMin(periodGoalMin)} · ${(goalFrac * 100).toInt()}%" else "No daily goal set — set it in Settings",
-                        13, Ocean.Muted, modifier = Modifier.weight(1f))
-                    if (goal > 0 && goalFrac >= 1f) T("Goal reached ✓", 13, Ocean.Aqua, true)
-                }
-                Spacer(Modifier.height(6.dp))
-                T("Today ${fmtMs(todayStudy)} · Best day ${fmtMs(bestDay)}", 13, Ocean.Muted)
                 val diff = weekStudy - lastWeek
-                T("This week ${fmtMs(weekStudy)} (${if (diff >= 0) "+" else "-"}${fmtMs(kotlin.math.abs(diff))} vs last week)", 13, Ocean.Aqua)
+                Text(
+                    (if (goal > 0) "Goal ${fmtMin(periodGoalMin)} · ${(goalFrac * 100).toInt()}%" +
+                        if (goalFrac >= 1f) " · Goal reached ✓" else ""
+                     else "No daily goal set — set it in Settings") +
+                    "\nToday ${fmtMs(todayStudy)} · Best ${fmtMs(bestDay)} · Week ${fmtMs(weekStudy)} " +
+                    "(${if (diff >= 0) "+" else "-"}${fmtMs(kotlin.math.abs(diff))})",
+                    color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
 
             StudyChart(period, goal, studySessions) { dayMs(it) }
 
-            if (subjectMin.isNotEmpty()) OceanCard {
-                T("Subjects", 16, Ocean.Text, true); Spacer(Modifier.height(10.dp))
+            if (subjectMin.isNotEmpty()) CompactCard {
+                T("Subjects", 15, Ocean.Text, true); Spacer(Modifier.height(8.dp))
                 val total = subjectMin.values.sum().coerceAtLeast(1)
                 subjectMin.entries.sortedByDescending { it.value }.forEach { (name, min) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        T(name, 14, modifier = Modifier.weight(1f)); T(fmtMin(min), 14, Ocean.Aqua, true)
+                        T(name, 13, modifier = Modifier.weight(1f)); T(fmtMin(min), 13, Ocean.Aqua, true)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
+                    Spacer(Modifier.height(3.dp))
+                    Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                         Box(Modifier.fillMaxWidth((min.toFloat() / total).coerceIn(0f, 1f)).fillMaxHeight()
                             .clip(RoundedCornerShape(99.dp))
                             .background(Brush.horizontalGradient(listOf(Ocean.Aqua, Ocean.Orange))))
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
             }
 
             CalendarHeatmap(selectedDay) { selectedDay = it }
-            if (selectedDay != null) OceanCard {
+            if (selectedDay != null) CompactCard {
                 val label = try {
                     val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDay!!)
                     SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(d!!)
                 } catch (_: Exception) { selectedDay!! }
-                T(label, 16, Ocean.Text, true)
-                T("Study ${fmtMs(Prefs.dailyMs(ctx, selectedDay!!, true))}", 14, Ocean.Aqua, true)
+                T(label, 15, Ocean.Text, true)
+                T("Study ${fmtMs(Prefs.dailyMs(ctx, selectedDay!!, true))}", 13, Ocean.Aqua, true)
                 val daySessions = studySessions.filter { Prefs.dayKey(it.start) == selectedDay }
-                if (daySessions.isEmpty()) T("No study sessions this day.", 13, Ocean.Muted)
+                if (daySessions.isEmpty()) T("No study sessions this day.", 12, Ocean.Muted)
                 daySessions.forEach {
-                    T("${clock(it.start)} · ${if (it.subject.isNotBlank()) it.subject else "Study"} · ${fmtMin(it.minutes)}${if (it.manual) " · manual" else ""}", 13, Ocean.Muted)
+                    T("${clock(it.start)} · ${if (it.subject.isNotBlank()) it.subject else "Study"} · ${fmtMin(it.minutes)}${if (it.manual) " · manual" else ""}", 12, Ocean.Muted)
                 }
             }
 
             PrimaryBtn("+ Add time", Modifier.fillMaxWidth()) { showManual = true }
 
-            // Weekly report: Download (MediaStore) + Share
-            OceanCard {
+            // Weekly report: Download (MediaStore) + Share (no logo)
+            CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LogoImage(44); Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Weekly report", 16, Ocean.Text, true)
-                        T("Study ${fmtMs(weekStudy)} this week · streak ${Prefs.streak(ctx)} days", 13, Ocean.Muted)
+                        T("Weekly report", 15, Ocean.Text, true)
+                        T("Study ${fmtMs(weekStudy)} this week · streak ${Prefs.streak(ctx)} days", 12, Ocean.Muted)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryBtn("Download", Modifier.weight(1f)) { downloadWeeklyReport(ctx) }
                     GhostBtn("Share", Modifier.weight(1f)) { shareWeeklyReport(ctx) }
                 }
             }
 
-            T("Sessions", 18, Ocean.Text, true)
-            if (studySessions.isEmpty()) EmptyState("No study sessions yet. Your first study dive will appear here.")
+            SectionTitle("Sessions")
+            if (studySessions.isEmpty()) EmptyState("No study sessions yet.")
             studySessions.take(30).forEach { r ->
-                OceanCard {
+                CompactCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.MenuBook, null, tint = Ocean.Aqua, modifier = Modifier.size(26.dp))
-                        Spacer(Modifier.width(12.dp))
+                        Icon(Icons.Filled.MenuBook, null, tint = Ocean.Aqua, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            T("${if (r.subject.isNotBlank()) r.subject else "Study"} · ${fmtMin(r.minutes)}", 15, Ocean.Text, true)
-                            T("${SimpleDateFormat("d MMM, h:mm a", Locale.US).format(Date(r.start))} – ${clock(r.end)}${if (r.manual) " · manual" else ""}", 13, Ocean.Muted)
+                            T("${if (r.subject.isNotBlank()) r.subject else "Study"} · ${fmtMin(r.minutes)}", 14, Ocean.Text, true)
+                            T("${SimpleDateFormat("d MMM, h:mm a", Locale.US).format(Date(r.start))} – ${clock(r.end)}${if (r.manual) " · manual" else ""}", 12, Ocean.Muted)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
     if (showManual) ManualSheet { showManual = false; bump() }
@@ -509,14 +556,15 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
     }
     val goalMs = goalMin * 60000L
     val maxV = maxOf(values.maxOrNull() ?: 0L, if (period == "Day") 0L else goalMs, 3600000L)
-    val chartH = 150
-    OceanCard {
+    val empty = values.all { it <= 0 }
+    val chartH = if (empty) 56 else 116 // smaller chart when empty
+    CompactCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            T(title, 16, Ocean.Text, true, Modifier.weight(1f))
-            if (goalMin > 0 && period != "Day") T("— goal ${fmtMin(goalMin)}/day", 12, Ocean.Orange, true)
+            T(title, 15, Ocean.Text, true, Modifier.weight(1f))
+            if (goalMin > 0 && period != "Day") T("— goal ${fmtMin(goalMin)}/day", 11, Ocean.Orange, true)
         }
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().height((chartH + 34).dp)) {
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height((chartH + 30).dp)) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(if (period == "Month") 3.dp else 8.dp),
                 verticalAlignment = Alignment.Bottom) {
                 values.forEachIndexed { i, v ->
@@ -524,7 +572,7 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                     val barH = (chartH * v / maxV).toInt().coerceAtLeast(if (v > 0) 6 else 3)
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom) {
-                        if (period != "Month") T(if (v > 0) fmtMs(v) else "", 10, Ocean.Muted)
+                        if (period != "Month" && !empty) T(if (v > 0) fmtMs(v) else "", 10, Ocean.Muted)
                         Spacer(Modifier.height(4.dp))
                         Box(Modifier.fillMaxWidth().height(barH.dp)
                             .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
@@ -538,8 +586,8 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                     }
                 }
             }
-            if (goalMin > 0 && period != "Day" && goalMs in 1..maxV) {
-                val y = (chartH - (chartH * goalMs / maxV).toInt() + 18).coerceAtLeast(0)
+            if (!empty && goalMin > 0 && period != "Day" && goalMs in 1..maxV) {
+                val y = (chartH - (chartH * goalMs / maxV).toInt() + 16).coerceAtLeast(0)
                 Box(Modifier.fillMaxWidth().offset(y = y.dp).height(2.dp)
                     .background(Ocean.Orange.copy(alpha = .85f)))
             }
@@ -554,24 +602,26 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val firstDow = cal.get(Calendar.DAY_OF_WEEK) - 1
     val todayKey = Prefs.dayKey(System.currentTimeMillis())
-    OceanCard {
+    CompactCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GhostBtn("‹") { monthOffset-- }
-            T(SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time), 16, Ocean.Text, true, Modifier.weight(1f))
-            GhostBtn("›") { if (monthOffset < 0) monthOffset++ }
+            SmallBtn("‹") { monthOffset-- }
+            T(SimpleDateFormat("MMMM yyyy", Locale.US).format(cal.time), 15, Ocean.Text, true,
+                Modifier.weight(1f).padding(horizontal = 8.dp))
+            SmallBtn("›") { if (monthOffset < 0) monthOffset++ }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("S", "M", "T", "W", "T", "F", "S").forEach { T(it, 11, Ocean.Muted, true) }
+            listOf("S", "M", "T", "W", "T", "F", "S").forEach {
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { T(it, 11, Ocean.Muted, true) }
+            }
         }
-        Spacer(Modifier.height(6.dp))
         val cells = firstDow + daysInMonth
         val rows = (cells + 6) / 7
         for (row in 0 until rows) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 for (col in 0 until 7) {
                     val day = row * 7 + col - firstDow + 1
-                    if (day !in 1..daysInMonth) Box(Modifier.size(38.dp))
+                    if (day !in 1..daysInMonth) Box(Modifier.size(32.dp))
                     else {
                         val c = Calendar.getInstance().apply { add(Calendar.MONTH, monthOffset); set(Calendar.DAY_OF_MONTH, day) }
                         val key = Prefs.dayKey(c.timeInMillis)
@@ -579,19 +629,18 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                         val isToday = key == todayKey
                         val future = key > todayKey
                         val alpha = when { ms <= 0 -> 0f; ms < 3600000 -> .35f; ms < 7200000 -> .65f; else -> 1f }
-                        Box(Modifier.size(38.dp).clip(CircleShape)
+                        Box(Modifier.size(32.dp).clip(CircleShape)
                             .background(if (ms > 0) Ocean.Aqua.copy(alpha = alpha) else Color.Transparent)
                             .border(if (isToday || selected == key) 2.dp else 1.dp,
                                 if (isToday) Ocean.Orange else if (selected == key) Ocean.Aqua else Ocean.Muted.copy(alpha = .3f), CircleShape)
                             .clickable(enabled = !future) { onSelect(key) }, contentAlignment = Alignment.Center) {
-                            T("$day", 13, when { future -> Ocean.Muted.copy(alpha = .35f); ms > 0 -> Color(0xFF06231C); else -> Ocean.Muted }, ms > 0)
+                            T("$day", 12, when { future -> Ocean.Muted.copy(alpha = .35f); ms > 0 -> Color(0xFF06231C); else -> Ocean.Muted }, ms > 0)
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
         }
-        T("Teal = studied · orange ring = today · tap a day for its sessions", 12, Ocean.Muted)
     }
 }
 
@@ -601,19 +650,19 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
     var dateMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var subject by remember { mutableStateOf("") }
     Sheet("Add study time", onDone) {
-        T("How long did you study?", 15, Ocean.Text, true); Spacer(Modifier.height(8.dp))
+        T("How long did you study?", 14, Ocean.Text, true); Spacer(Modifier.height(6.dp))
         DurationPicker(minutes, maxHours = 12) { minutes = it }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         GhostBtn("Date: ${SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(dateMs))}", Modifier.fillMaxWidth()) {
             val cal = Calendar.getInstance().apply { timeInMillis = dateMs }
             DatePickerDialog(ctx, { _, y, m, d ->
                 dateMs = Calendar.getInstance().apply { set(y, m, d, 12, 0, 0) }.timeInMillis
             }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         val subjects = Prefs.subjects(ctx)
         if (subjects.isNotEmpty()) {
-            T("Subject (optional)", 14, Ocean.Muted, true); Spacer(Modifier.height(8.dp))
+            T("Subject (optional)", 13, Ocean.Muted, true); Spacer(Modifier.height(6.dp))
             subjects.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (name, _) -> Chip(name, subject == name, Ocean.Aqua) { subject = if (subject == name) "" else name } }
@@ -621,7 +670,6 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                 Spacer(Modifier.height(8.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
         PrimaryBtn("Save manual time", Modifier.fillMaxWidth()) {
             if (minutes <= 0) toast(ctx, "Pick hours / minutes first")
             else { Prefs.addManual(ctx, dateMs, minutes, subject); toast(ctx, "Added ${fmtMin(minutes)}"); onDone() }

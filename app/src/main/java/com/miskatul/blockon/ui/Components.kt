@@ -82,7 +82,7 @@ fun DialerIcon(modifier: Modifier = Modifier) {
 /** Custom settings icon: three sliders with knobs (not the stock gear). */
 @Composable
 fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.Aqua) {
-    Canvas(modifier.size(26.dp)) {
+    Canvas(modifier.size(24.dp)) {
         val u = size.minDimension / 100f
         val rows = listOf(26f to 66f, 50f to 34f, 74f to 58f)
         rows.forEach { (y, knobX) ->
@@ -96,7 +96,7 @@ fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.Aqua) {
 /** Custom bell icon for the header inbox. */
 @Composable
 fun BellIcon(modifier: Modifier = Modifier, color: Color = Ocean.Text) {
-    Canvas(modifier.size(26.dp)) {
+    Canvas(modifier.size(24.dp)) {
         val u = size.minDimension / 100f
         val bell = Path().apply {
             moveTo(50f * u, 10f * u)

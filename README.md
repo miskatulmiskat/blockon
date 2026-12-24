@@ -4,7 +4,7 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.2.0
+## Version 4.3.0
 - **Dive** — Focus only (never counted as study): Timer/Pomodoro, Depth Dial up to 4h, presets, Bag Phone + 4, Hold to Dive
 - **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Bag, table timer. Only Study sessions count as study time
 - **Always strict** — every session is strict: it cannot be paused or ended early, and only Bag apps (plus Phone/calls) open during it. Pressing Home or Back to the launcher returns to the session screen
@@ -12,7 +12,8 @@ Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://
 - **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking in browsers, custom tabs and in-app WebViews, Reels/Shorts blocking, 5-second pause before chosen apps. A site merely mentioned in a chat message does not trigger a block — only an address-bar-like URL does
 - **Stats** — Day/Week/Month, goal ring, bars, subject split, calendar heatmap, manual time, weekly report card share
 - **Ocean** — sea creatures unlock at 1/5/10/25/50/100 study hours, Meet the creator, Support
-- **Landscape flip timer** — two charcoal flip cards, date/day, seconds, tap-to-show controls
+- **Landscape flip timer** — two charcoal flip cards (date inside the hour card, weekday and seconds inside the minute card, no subject text), tap-to-show controls that hide after 3 s: pause/resume, stop, subject switching that saves the finished segment, and Pomodoro (Focus/Break/Cycle) set and run inside the timer, with phase/cycle and the break rest animation only while a Pomodoro runs
+- **Scroll-wheel pickers** — reusable hours/minutes wheel with a centred highlighted pill, snap and haptic ticks; cleaner equal-size bottom nav and balanced header (small Support pill, matching bell/settings icons)
 - Sessions run from stored start/end timestamps, so they survive the app being killed, a reboot, or the phone being off past the end — an expired session is finished at its scheduled end, and Pomodoro phases advance to the correct cycle
 - Calls, the notification shade, keyboard, Settings and file/photo pickers are never blocked
 - Splash, onboarding, per-permission setup with restricted-settings and OEM guidance

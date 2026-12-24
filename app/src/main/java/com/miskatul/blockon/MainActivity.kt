@@ -313,18 +313,25 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
 }
 
+/**
+ * Bottom nav: five equal tabs (Dive is the same size as every other tab —
+ * no raised centre circle), one shared height, icon and label sizes.
+ */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
     val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Ocean" to Icons.Filled.Water)
-    Box(Modifier.fillMaxWidth().padding(14.dp)) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(6.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+            .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             tabs.forEach { (name, icon) ->
                 val sel = tab == name
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
                     .background(if (sel) Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
-                    .clickable { onTab(name) }.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    .clickable { onTab(name) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
                     Icon(icon, name, tint = if (sel) Color(0xFF1A0E00) else Ocean.Muted, modifier = Modifier.size(22.dp))
-                    T(name, 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                    T(name, 11, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
                 }
             }
         }
@@ -341,33 +348,33 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
     var inboxItems by remember { mutableStateOf<List<InboxItem>>(emptyList()) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title == "BlockOn") { LogoImage(34); Spacer(Modifier.width(9.dp)) }
-        T(title, 25, Ocean.Text, true, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (title == "BlockOn") { LogoImage(32); Spacer(Modifier.width(9.dp)) }
+        T(title, 24, Ocean.Text, true, Modifier.weight(1f))
         if (heart) {
             val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
-            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Danger.copy(alpha = .16f))
+            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Danger.copy(alpha = .16f))
                 .border(1.dp, Ocean.Danger.copy(alpha = .55f), RoundedCornerShape(999.dp))
-                .clickable { onPage("Support") }.padding(horizontal = 11.dp, vertical = 6.dp),
+                .clickable { onPage("Support") }.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Danger,
-                    modifier = Modifier.size(15.dp).graphicsLayer(scaleX = scale, scaleY = scale))
-                Spacer(Modifier.width(5.dp)); T("Support", 12, Ocean.Danger, true)
+                    modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
+                Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Danger, true)
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Box(Modifier.size(30.dp).clickable {
+        Box(Modifier.size(36.dp).clickable {
             inboxItems = InboxStore.items(ctx)
             InboxStore.markAllRead(ctx); unread = 0; showInbox = true
         }, contentAlignment = Alignment.Center) {
-            BellIcon(Modifier.size(25.dp))
+            BellIcon(Modifier.size(24.dp))
             if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF3B30))
-                .align(Alignment.TopEnd))
+                .align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
         }
-        Spacer(Modifier.width(14.dp))
-        Box(Modifier.size(30.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
-            SlidersIcon(Modifier.size(25.dp))
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(36.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
+            SlidersIcon(Modifier.size(24.dp))
         }
     }
     if (showInbox) {
