@@ -3,7 +3,10 @@ package com.miskatul.blockon
 import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -70,7 +73,7 @@ import kotlin.math.sin
     }
 }
 
-@Composable private fun BagCard(launch: Boolean, slot: Int = 46, onEdit: (() -> Unit)? = null) {
+@Composable fun BagCard(launch: Boolean, slot: Int = 46, onEdit: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
         .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(20.dp))
@@ -178,7 +181,7 @@ import kotlin.math.sin
                             }
                     }
                     Spacer(Modifier.height(12.dp))
-                    BagCard(launch = false) { showBag = true }
+                    BagCard(launch = false, slot = 52) { showBag = true }
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -209,101 +212,223 @@ import kotlin.math.sin
 /* ---------------- Pomodoro (shared by Dive and Study) ---------------- */
 
 /**
- * Focus + Break scroll wheels, Cycle 2/4/6/8 + custom (same-size chips,
- * custom count on a wheel), one small long-break line, one ends line, and
- * the HOLD button. Always strict. No +/- steppers.
+ * Best Pomodoro: one big Focus card, Break + Cycles cards beside each
+ * other, a journey bar (25 · 5 · 25 · 5 …), total, HOLD — one page, no
+ * scroll, no circle, no scroll wheels, almost no text. Tapping a card
+ * opens its sheet: Custom first on an animated wave slider (drag, water
+ * and bubbles, no keyboard), suggestion presets below, Done.
  */
 @Composable fun PomodoroSection(study: Boolean, subject: String, onSession: () -> Unit,
                              modifier: Modifier = Modifier, fillHeight: Boolean = false) {
     val ctx = LocalContext.current
-    var focus by remember { mutableStateOf(Prefs.getInt(ctx, "pomoFocus", 25).coerceIn(5, 240)) }
+    var focus by remember { mutableStateOf(Prefs.getInt(ctx, "pomoFocus", 25).coerceIn(5, 180)) }
     var breakMin by remember { mutableStateOf(Prefs.getInt(ctx, "pomoShort", 5).coerceIn(1, 60)) }
-    var longMin by remember { mutableStateOf(Prefs.getInt(ctx, "pomoLong", 15).coerceIn(1, 120)) }
-    var cycles by remember { mutableStateOf(Prefs.getInt(ctx, "pomoCycles", 4).coerceIn(1, 24)) }
-    var customCycle by remember { mutableStateOf(cycles !in listOf(2, 4, 6, 8)) }
-    var showLong by remember { mutableStateOf(false) }
+    val longMin = Prefs.getInt(ctx, "pomoLong", 15).coerceIn(1, 120)
+    var cycles by remember { mutableStateOf(Prefs.getInt(ctx, "pomoCycles", 4).coerceIn(1, 12)) }
+    var sheet by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     val longEvery = Prefs.getInt(ctx, "pomoLongEvery", 4).coerceAtLeast(1)
     val totalFocus = focus * cycles
     val totalElapsed = totalFocus + (1 until cycles).sumOf { i -> if (i % longEvery == 0) longMin else breakMin }
     fun start() {
         Prefs.setInt(ctx, "pomoFocus", focus); Prefs.setInt(ctx, "pomoShort", breakMin)
-        Prefs.setInt(ctx, "pomoLong", longMin); Prefs.setInt(ctx, "pomoCycles", cycles)
+        Prefs.setInt(ctx, "pomoCycles", cycles)
         Prefs.setStr(ctx, if (study) "studyTimerMode" else "diveMode", "Pomodoro")
         Prefs.startSession(ctx, focus, study, if (study) subject else "", true, true)
         onSession()
     }
     Column(modifier.fillMaxWidth()) {
-        if (fillHeight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                T("Focus", 15, Ocean.Aqua, true); Spacer(Modifier.height(4.dp))
-                DurationWheel(hours = focus / 60, minutes = focus % 60, maxHours = 4,
-                    onChange = { h, m -> focus = (h * 60 + m).coerceIn(5, 240) },
-                    modifier = Modifier.width(152.dp))
+        Spacer(Modifier.height(10.dp))
+        // Big Focus card — tap to change.
+        Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(28.dp))
+            .background(Ocean.Card)
+            .border(1.5.dp, Ocean.Aqua.copy(alpha = .55f), RoundedCornerShape(28.dp))
+            .clickable { sheet = "focus" }, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                T("FOCUS", 12, Ocean.Aqua, true)
+                T(fmtMin(focus), 52, Ocean.Text, true)
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                T("Break", 15, Ocean.Orange, true); Spacer(Modifier.height(4.dp))
-                DurationWheel(hours = breakMin / 60, minutes = breakMin % 60, maxHours = 1,
-                    onChange = { h, m -> breakMin = (h * 60 + m).coerceIn(1, 60) },
-                    modifier = Modifier.width(152.dp))
-            }
-        }
-        if (fillHeight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            T("Cycles", 14, Ocean.Text, true)
-            listOf(2, 4, 6, 8).forEach { n ->
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                    .background(if (!customCycle && cycles == n) Ocean.Aqua else Ocean.Card)
-                    .border(1.dp, if (!customCycle && cycles == n) Ocean.Aqua else Ocean.Muted.copy(alpha = .3f), RoundedCornerShape(999.dp))
-                    .clickable { cycles = n; customCycle = false }.padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center) {
-                    T("$n", 14, if (!customCycle && cycles == n) Color(0xFF10131A) else Ocean.Text, !customCycle && cycles == n)
-                }
-            }
-            // Custom chip is exactly the same size as 2/4/6/8.
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                .background(if (customCycle) Ocean.Aqua else Ocean.Card)
-                .border(1.dp, if (customCycle) Ocean.Aqua else Ocean.Muted.copy(alpha = .3f), RoundedCornerShape(999.dp))
-                .clickable { customCycle = true }.padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center) {
-                T("Custom", 11, if (customCycle) Color(0xFF10131A) else Ocean.Text, customCycle)
-            }
-        }
-        if (customCycle) {
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center) {
-                WheelPicker(values = (1..24).map { "$it" }, selectedIndex = cycles - 1,
-                    onSelect = { cycles = it + 1 },
-                    modifier = Modifier.width(110.dp).height(76.dp))
-                Spacer(Modifier.width(10.dp))
-                T("cycles", 14, Ocean.Muted, true)
-            }
-        }
-        if (fillHeight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(14.dp))
-        // Long break: one small line, tap to edit.
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(16.dp))
-            .clickable { showLong = true }.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            T("Long break · after every $longEvery cycles", 13, Ocean.Text, true, Modifier.weight(1f))
-            T(fmtMin(longMin), 15, Ocean.Aqua, true)
-            T("  ›", 15, Ocean.Muted, true)
+            T("✎", 16, Ocean.Aqua, true, Modifier.align(Alignment.TopEnd).padding(14.dp))
         }
         Spacer(Modifier.height(10.dp))
-        // One ends line only (total focus folded into it).
-        T("Total focus ${fmtMin(totalFocus)} · ends ${clock(System.currentTimeMillis() + totalElapsed * 60000L)}",
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f).height(88.dp).clip(RoundedCornerShape(24.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
+                .clickable { sheet = "break" }, contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    T("BREAK", 11, Ocean.Orange, true)
+                    T(fmtMin(breakMin), 30, Ocean.Text, true)
+                }
+                T("✎", 13, Ocean.Orange, true, Modifier.align(Alignment.TopEnd).padding(11.dp))
+            }
+            Box(Modifier.weight(1f).height(88.dp).clip(RoundedCornerShape(24.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
+                .clickable { sheet = "cycles" }, contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    T("CYCLES", 11, Ocean.Aqua, true)
+                    T("$cycles", 30, Ocean.Text, true)
+                }
+                T("✎", 13, Ocean.Aqua, true, Modifier.align(Alignment.TopEnd).padding(11.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // Journey bar: focus, break, focus, break …
+        Row(Modifier.fillMaxWidth().height(38.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            for (i in 1..cycles) {
+                Box(Modifier.weight(focus.toFloat()).fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp)).background(Ocean.Aqua),
+                    contentAlignment = Alignment.Center) {
+                    if (cycles <= 6) T("$focus", 13, Color(0xFF06222B), true)
+                }
+                if (i < cycles) {
+                    val b = if (i % longEvery == 0) longMin else breakMin
+                    Box(Modifier.weight(b.toFloat().coerceAtLeast(2f)).height(28.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Ocean.Orange),
+                        contentAlignment = Alignment.Center) {
+                        if (cycles <= 6 && b >= 3) T("$b", 11, Color(0xFF2B1602), true)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        T("Total ${fmtMin(totalFocus)} · ends ${clock(System.currentTimeMillis() + totalElapsed * 60000L)}",
             13, Ocean.Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (fillHeight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(14.dp))
         HoldButton(if (study) "HOLD TO STUDY" else "HOLD TO DIVE", 1) { confirm = true }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
     }
-    if (showLong) HourMinutePicker("Long break", longMin, maxMinutes = 120,
-        onDismiss = { showLong = false }) { longMin = it; Prefs.setInt(ctx, "pomoLong", it) }
+    when (sheet) {
+        "focus" -> WaveSelectSheet("Focus", focus, 5, 180, "min", Ocean.Aqua,
+            listOf(15, 25, 30, 45, 60, 90), { sheet = null }) {
+            focus = it; Prefs.setInt(ctx, "pomoFocus", it); sheet = null
+        }
+        "break" -> WaveSelectSheet("Break", breakMin, 1, 60, "min", Ocean.Orange,
+            listOf(3, 5, 10, 15, 20, 30), { sheet = null }) {
+            breakMin = it; Prefs.setInt(ctx, "pomoShort", it); sheet = null
+        }
+        "cycles" -> WaveSelectSheet("Cycles", cycles, 1, 12, "", Ocean.Aqua,
+            listOf(2, 4, 6, 8, 10, 12), { sheet = null }) {
+            cycles = it; Prefs.setInt(ctx, "pomoCycles", it); sheet = null
+        }
+    }
     if (confirm) StrictConfirm(totalElapsed, if (study) "study" else "dive",
         onCancel = { confirm = false }) { confirm = false; start() }
+}
+
+/**
+ * Card sheet: Custom first — an animated wave slider you drag (water
+ * wave, rising bubbles, glowing thumb, haptic ticks; no keyboard) —
+ * then one row of suggestion presets, then Done.
+ */
+@Composable fun WaveSelectSheet(title: String, initial: Int, min: Int, max: Int,
+                                      unit: String, color: Color, suggestions: List<Int>,
+                                      onDismiss: () -> Unit, onDone: (Int) -> Unit) {
+    var value by remember { mutableStateOf(initial.coerceIn(min, max)) }
+    Sheet(title, onDismiss) {
+        T(if (unit.isBlank()) "$value" else "$value $unit", 44, Ocean.Text, true,
+            Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(6.dp))
+        T("Custom", 13, Ocean.Muted, true, Modifier.align(Alignment.CenterHorizontally))
+        WaveSlider(value, min, max, color) { value = it }
+        Row(Modifier.fillMaxWidth()) {
+            T("$min", 12, Ocean.Muted)
+            Spacer(Modifier.weight(1f))
+            T(if (unit.isBlank()) "$max" else "$max $unit", 12, Ocean.Muted)
+        }
+        Spacer(Modifier.height(16.dp))
+        T("Suggestion", 13, Ocean.Muted, true, Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(10.dp))
+        suggestions.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { n ->
+                    Box(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (value == n) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (value == n) Ocean.Orange else Ocean.Muted.copy(alpha = .25f),
+                            RoundedCornerShape(18.dp))
+                        .clickable { value = n }, contentAlignment = Alignment.Center) {
+                        T(if (unit.isBlank()) "$n" else "$n $unit", 16,
+                            if (value == n) Color(0xFF2B1602) else Ocean.Text, true)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        PrimaryBtn("Done", Modifier.fillMaxWidth()) { onDone(value) }
+    }
+}
+
+/** Animated wave slider: drag or tap; the wave flows, bubbles rise. */
+@Composable private fun WaveSlider(value: Int, min: Int, max: Int, color: Color,
+                                 onChange: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    val haptics = Prefs.getBool(ctx, "haptics", true)
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "wave")
+    val phase by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(2600,
+                easing = androidx.compose.animation.core.LinearEasing)), label = "phase")
+    val frac = (value - min).toFloat() / (max - min).coerceAtLeast(1)
+    fun setFromX(x: Float, width: Float) {
+        if (width <= 0) return
+        val v = (min + (x / width).coerceIn(0f, 1f) * (max - min)).toInt()
+            .coerceIn(min, max)
+        if (v != value) {
+            onChange(v)
+            if (haptics) try {
+                (ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator)
+                    ?.vibrate(android.os.VibrationEffect.createOneShot(8,
+                        android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } catch (_: Exception) {}
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(84.dp)
+        .pointerInput(min, max) {
+            detectTapGestures { setFromX(it.x, size.width.toFloat()) }
+        }
+        .pointerInput(min, max) {
+            detectDragGestures { change, _ ->
+                change.consume(); setFromX(change.position.x, size.width.toFloat())
+            }
+        }) {
+        val midY = size.height / 2f
+        val amp = 9.dp.toPx()
+        fun wavePath(upTo: Float): Path {
+            val path = Path()
+            var x = 0f
+            while (x <= upTo) {
+                val y = midY + amp * sin(x / 52.dp.toPx() + phase).toFloat()
+                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                x += 6f
+            }
+            return path
+        }
+        // track wave, then the filled wave up to the thumb
+        drawPath(wavePath(size.width), Ocean.Muted.copy(alpha = .28f),
+            style = Stroke(15.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(wavePath(size.width * frac), color,
+            style = Stroke(15.dp.toPx(), cap = StrokeCap.Round))
+        // bubbles rising along the filled part
+        for (i in 0 until 6) {
+            val bx = size.width * frac * (0.12f + i * 0.15f)
+            val rise = ((phase / (2 * Math.PI).toFloat()) + i * 0.17f) % 1f
+            val by = midY + amp * sin(bx / 52.dp.toPx() + phase).toFloat() -
+                rise * 22.dp.toPx()
+            drawCircle(Color.White.copy(alpha = .55f * (1f - rise)),
+                (2f + i % 3 * 1.4f).dp.toPx() / 2f, Offset(bx, by),
+                style = Stroke(1.3f))
+        }
+        // glowing thumb
+        val tx = (size.width * frac).coerceIn(16.dp.toPx(), size.width - 16.dp.toPx())
+        val ty = midY + amp * sin(tx / 52.dp.toPx() + phase).toFloat()
+        drawCircle(Ocean.Orange.copy(alpha = .35f), 24.dp.toPx(), Offset(tx, ty))
+        drawCircle(Ocean.Orange, 16.dp.toPx(), Offset(tx, ty))
+        drawCircle(Color.White, 7.dp.toPx(), Offset(tx, ty))
+    }
 }
 
 /* ---------------- Study: one page, no scroll, one start button ---------------- */
@@ -322,96 +447,149 @@ private fun examDaysLeft(examMs: Long): Int {
     var subjects by remember { mutableStateOf(Prefs.subjects(ctx)) }
     var showSubject by remember { mutableStateOf(false) }
     var showExam by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+    var manualTick by remember { mutableStateOf(0) }
     var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }) }
     var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
     var mode by remember {
         mutableStateOf(if (Prefs.getStr(ctx, "studyTimerMode") == "Pomodoro") "Pomodoro" else "Stopwatch")
     }
-    val streak = Prefs.streak(ctx)
-    val todayMs = Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true)
+    val streak = remember(refresh, manualTick) { Prefs.streak(ctx) }
+    val todayMs = remember(refresh, manualTick) {
+        Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true)
+    }
     val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
+    val goalFrac = if (goalMin > 0) (todayMs.toFloat() / (goalMin * 60000f)).coerceIn(0f, 1f) else 0f
+    val subjectTodayMin = remember(refresh, manualTick, subject) {
+        if (subject.isBlank()) (todayMs / 60000).toInt()
+        else Prefs.subjectMinutes(ctx)[subject] ?: 0
+    }
     Column(Modifier.fillMaxSize()) {
-        Header("Study", onPage)
-        Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
-            // Stopwatch/Pomodoro switch left, streak top-right (where the
-            // bell sits in the header above it).
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.width(228.dp)) {
-                    mode = it; Prefs.setStr(ctx, "studyTimerMode", it)
-                }
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                    .border(1.dp, Ocean.Muted.copy(alpha = .25f), RoundedCornerShape(999.dp))
-                    .clickable { onTab("Stats") }.padding(horizontal = 11.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    T("🔥", 13)
-                    Spacer(Modifier.width(4.dp))
-                    T("$streak ${if (streak == 1) "day" else "days"}", 13, Ocean.Aqua, true)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            // Exam + today in one compact card; tap to edit the exam.
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(20.dp))
-                .clickable { showExam = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        // Streak sits where the bell sits on other tabs; settings stays.
+        Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            LogoImage(32); Spacer(Modifier.width(9.dp))
+            T("Study", 24, Ocean.Text, true, Modifier.weight(1f))
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
+                .clickable { onTab("Stats") }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1.35f)) {
-                    T(examName, 20, Ocean.Text, true)
-                    T(if (examMs <= 0) "Tap to set exam date"
-                      else SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(examMs)),
-                        12, Ocean.Muted)
-                }
-                if (examMs > 0) {
-                    val days = examDaysLeft(examMs)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(when { days < 0 -> "0"; else -> "$days" }, 30, Ocean.Orange, true)
-                        T(when { days < 0 -> "passed"; days == 0 -> "today"; days == 1 -> "day left"; else -> "days left" },
-                            11, Ocean.Muted)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                }
-                Box(Modifier.width(1.dp).height(44.dp).background(Ocean.Muted.copy(alpha = .22f)))
-                Spacer(Modifier.width(14.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    T(fmtMs(todayMs), 24, Ocean.Aqua, true)
-                    T(if (goalMin > 0) "today · goal ${fmtMin(goalMin)}" else "today", 11, Ocean.Muted)
-                }
+                T("🔥", 15); Spacer(Modifier.width(5.dp))
+                T("$streak", 16, Ocean.Text, true)
             }
-            Spacer(Modifier.height(12.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Chip("No subject", subject.isBlank()) { subject = ""; Prefs.setStr(ctx, "diveSubject", "") } }
-                items(subjects) { (name, colorIdx) ->
-                    val colors = listOf(Ocean.Orange, Ocean.Aqua, Ocean.Danger, Color(0xFF9B8CFF), Color(0xFFFFD166))
-                    Chip(name, subject == name, colors[colorIdx % colors.size]) {
-                        subject = name; Prefs.setStr(ctx, "diveSubject", name)
-                    }
-                }
-                item { Chip("+ Subject", false, Ocean.Aqua) { showSubject = true } }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(36.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
+                SlidersIcon(Modifier.size(24.dp))
             }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
+            SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) {
+                mode = it; Prefs.setStr(ctx, "studyTimerMode", it)
+            }
+            Spacer(Modifier.height(14.dp))
             if (mode == "Pomodoro") {
-                // The HOLD inside is the only start button on this page.
+                // Pomodoro is its own section: subjects + cards only.
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Chip("No subject", subject.isBlank()) { subject = ""; Prefs.setStr(ctx, "diveSubject", "") } }
+                    items(subjects) { (name, colorIdx) ->
+                        val colors = listOf(Ocean.Orange, Ocean.Aqua, Ocean.Danger, Color(0xFF9B8CFF), Color(0xFFFFD166))
+                        Chip(name, subject == name, colors[colorIdx % colors.size]) {
+                            subject = name; Prefs.setStr(ctx, "diveSubject", name)
+                        }
+                    }
+                    item { Chip("+ Subject", false, Ocean.Aqua) { showSubject = true } }
+                }
                 PomodoroSection(study = true, subject = subject, onSession = onSession,
                     modifier = Modifier.weight(1f), fillHeight = true)
             } else {
-                // Study only, no focus lock: the flip table timer records
-                // the study time when stopped. One start button.
-                Column(Modifier.weight(1f).fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.weight(1f))
-                    T("00:00:00", 56, Ocean.Text, true)
-                    Spacer(Modifier.height(6.dp))
-                    T(if (subject.isBlank()) "Table timer · saved when you stop"
-                      else "$subject · table timer · saved when you stop", 13, Ocean.Muted)
-                    Spacer(Modifier.weight(1f))
-                    PrimaryBtn("START STUDY", Modifier.fillMaxWidth()) {
-                        ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
-                            .putExtra("mode", "study").putExtra("subject", subject))
+                // First section: Study Cracker features, BlockOn theme.
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Studied today + daily goal progress
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ocean.Card)
+                        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(26.dp))
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        T("Studied today", 15, Ocean.Muted)
+                        T(fmtMs(todayMs), 54, Ocean.Text, true)
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp))
+                            .background(Ocean.Bg)) {
+                            if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Brush.horizontalGradient(listOf(Ocean.Aqua, Ocean.Orange))))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        T(when {
+                            goalMin <= 0 -> "Set a daily goal in Settings"
+                            goalFrac >= 1f -> "Goal reached ✓ · ${fmtMin(goalMin)} goal"
+                            else -> "${fmtMin((goalMin - (todayMs / 60000).toInt()).coerceAtLeast(0))} left to reach your ${fmtMin(goalMin)} goal"
+                        }, 15, Ocean.Text)
                     }
-                    Spacer(Modifier.height(14.dp))
+                    // Exam countdown, tap to edit
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ocean.Card)
+                        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(26.dp))
+                        .clickable { showExam = true }.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(58.dp).clip(RoundedCornerShape(18.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))),
+                            contentAlignment = Alignment.Center) { T("📅", 28) }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            T(examName, 21, Ocean.Text, true)
+                            T(if (examMs <= 0) "Tap to set exam date"
+                              else SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Date(examMs)) +
+                                  " · tap to change", 13, Ocean.Muted)
+                        }
+                        if (examMs > 0) {
+                            val days = examDaysLeft(examMs)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                T("${days.coerceAtLeast(0)}", 36, Ocean.Orange, true)
+                                T(when { days < 0 -> "passed"; days == 0 -> "today"; days == 1 -> "day left"; else -> "days left" },
+                                    12, Ocean.Muted)
+                            }
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item { Chip("No subject", subject.isBlank()) { subject = ""; Prefs.setStr(ctx, "diveSubject", "") } }
+                        items(subjects) { (name, colorIdx) ->
+                            val colors = listOf(Ocean.Orange, Ocean.Aqua, Ocean.Danger, Color(0xFF9B8CFF), Color(0xFFFFD166))
+                            Chip(name, subject == name, colors[colorIdx % colors.size]) {
+                                subject = name; Prefs.setStr(ctx, "diveSubject", name)
+                            }
+                        }
+                        item { Chip("+ Subject", false, Ocean.Aqua) { showSubject = true } }
+                    }
+                    // Timer paused row: subject + its study time
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ocean.Card)
+                        .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(11.dp).clip(CircleShape).background(Ocean.Aqua))
+                        Spacer(Modifier.width(12.dp))
+                        T("Timer paused${if (subject.isNotBlank()) " · $subject" else ""}",
+                            17, Ocean.Text, true, Modifier.weight(1f))
+                        T(String.format(Locale.US, "%d:%02d:%02d",
+                            subjectTodayMin / 60, subjectTodayMin % 60, 0), 17, Ocean.Text, true)
+                    }
+                    // Open timer: landscape flip table timer, study only
+                    Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Brush.horizontalGradient(listOf(Ocean.Aqua, Color(0xFF1FD67A))))
+                        .clickable {
+                            ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
+                                .putExtra("mode", "study").putExtra("subject", subject))
+                        }, contentAlignment = Alignment.Center) {
+                        T("▶  Open timer", 19, Color(0xFF06231C), true)
+                    }
+                    T("+ Add time manually", 17, Ocean.Aqua, true,
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .clickable { showManual = true }.padding(vertical = 6.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
     }
+    if (showManual) ManualSheet { showManual = false; manualTick++ }
     if (showExam) {
         var name by remember { mutableStateOf(examName) }
         var dateMs by remember { mutableStateOf(examMs) }
@@ -590,7 +768,7 @@ private fun startLockedStudy(ctx: Context, subject: String) {
     Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LogoImage(30); Spacer(Modifier.width(9.dp))
+            LogoImage(38); Spacer(Modifier.width(10.dp))
             T(when {
                 onBreak -> "Break time"
                 studyMode -> "Study dive"
@@ -608,7 +786,7 @@ private fun startLockedStudy(ctx: Context, subject: String) {
                 .putExtra("mode", if (pomodoro) "pomodoro" else "focus")
                 .putExtra("subject", if (lockedStudyStart > 0) lockedStudySubject else subject))
         }) {
-            T(String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60), 62, Ocean.Text, true)
+            T(String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60), 70, Ocean.Text, true)
         }
         Spacer(Modifier.height(8.dp))
         T("Locked until ${clock(end)}", 16, Ocean.Orange, true)
@@ -646,7 +824,7 @@ private fun startLockedStudy(ctx: Context, subject: String) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        BagCard(launch = true, slot = 42)
+        BagCard(launch = true, slot = 50)
     }
     if (showStudySheet) {
         val subjects = Prefs.subjects(ctx)

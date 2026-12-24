@@ -1,3 +1,21 @@
+# BlockOn 4.4.0 — final notes round (versionCode 407)
+
+- Study Stopwatch first section: Study Cracker features in BlockOn theme — streak in the bell place, Studied today + goal progress, exam countdown, subjects, Timer paused row, Open timer (landscape flip), Add time manually. Pomodoro separate section (card/wave design from 4.3.3).
+- Shield bigger clear sections; Ocean logo + bigger colourful creatures, no bottom gap; Settings clear rows, daily goal wave select, exam together, backup, small red hold-reset; Support one compact page with logo.
+- Dive Bag below with aligned equal slots; Bag page Done button top + bottom, user friendly.
+- Session + Block merged one design everywhere (logo, big countdown, locked-until, progress, Bag bottom).
+- Landscape: only timer + flip, advanced BlockOn theme, controls hide/tap, date/day/seconds inside cards, one exit (X). Pomodoro extras hidden.
+- Stats calendar GitHub-contribution small squares, aqua intensity by study time, Less→More legend.
+- Fixed broken 4.3.3 inbox seed types. Not compiled locally; first compile GitHub Actions, phone test pending.
+
+# BlockOn 4.3.3 — Pomodoro best design (versionCode 406)
+
+- Pomodoro redesigned (Dive + Study): big Focus card, Break + Cycles cards, journey bar (25 · 5 · 25 · 5 …), total, HOLD — one page, no scroll wheels, no circle.
+- Tapping a card opens a sheet: Custom first on an animated wave slider (drag; flowing wave, rising bubbles, glowing thumb, haptic ticks; no keyboard), suggestion presets below, Done. Break and Cycles work the same way.
+
+- WheelPicker height capped at 180dp (was stretching to fill a fill-height parent, pushing cycles/total/long break/HOLD off-screen); DurationWheel wheels fixed 180dp, labels tightened. PomodoroSection compact spacers, custom-cycle wheel 64dp, HOLD pinned at bottom. Dive + Study Pomodoro now fit one page, no scroll.
+- Site/notifications/inbox seed updated to 4.3.3. Not compiled locally; first compile is GitHub Actions, phone test pending.
+
 # BlockOn 4.3.2 — weekly report card + fixes (versionCode 405)
 
 - Weekly study report card redesigned: chart fills the card (gradient bars with values, gridlines, goal line, today highlighted), compact STUDY / STREAK / TOP SUBJECT stat cards, date range, rounded logo, ocean gradient with footer. Download + Share unchanged.

@@ -77,21 +77,25 @@ class TableTimerActivity : ComponentActivity() {
     }
 }
 
-private val CardTop = Color(0xFF262626)
-private val CardBottom = Color(0xFF161616)
-private val FaceGray = Color(0xFF9A9A9A)
-private val ControlBg = Color(0xFF262626)
+// BlockOn ocean theme flip cards
+private val CardTop = Color(0xFF123A63)
+private val CardBottom = Color(0xFF081633)
+private val FaceGray = Color(0xFF8FB0CC)
+private val ControlBg = Color(0xFF0C1F3D)
 
 /** One charcoal flip card; [topLabel] sits inside its top, [seconds] inside its bottom-right. */
 @Composable
 private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boolean,
                      seconds: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(26.dp))
-        .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))) {
+    Box(modifier.clip(RoundedCornerShape(28.dp))
+        .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
+        .border(1.dp, Ocean.Aqua.copy(alpha = .28f), RoundedCornerShape(28.dp))) {
         AnimatedContent(targetState = value, label = "flip", modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                (slideInVertically(tween(380)) { -it / 3 } + fadeIn(tween(380)))
-                    .togetherWith(slideOutVertically(tween(380)) { it / 3 } + fadeOut(tween(380)))
+                (slideInVertically(tween(420)) { -it / 2 } + fadeIn(tween(420)) +
+                    scaleIn(tween(420), initialScale = .96f))
+                    .togetherWith(slideOutVertically(tween(420)) { it / 2 } + fadeOut(tween(420)) +
+                    scaleOut(tween(420), targetScale = .96f))
             }) { v ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(v, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold,
@@ -102,7 +106,7 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
             }
         }
         // thin flip seam across the middle, with a faint highlight under it
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Black.copy(alpha = .9f))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Ocean.Orange.copy(alpha = .55f))
             .align(Alignment.Center))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .06f))
             .align(Alignment.Center).offset(y = 2.dp))
@@ -110,7 +114,7 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
             modifier = Modifier.align(if (topEnd) Alignment.TopEnd else Alignment.TopStart)
                 .padding(horizontal = 22.dp, vertical = 16.dp))
         if (seconds != null) {
-            Text(seconds, color = FaceGray, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+            Text(seconds, color = Ocean.Aqua, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.SansSerif, maxLines = 1,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 14.dp))
@@ -147,7 +151,7 @@ private fun PomoStepper(label: String, value: String, onMinus: () -> Unit, onPlu
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White, fontSize = 15.sp, fontFamily = SpaceGrotesk,
             modifier = Modifier.weight(1f))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2E2E2E))
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Bg)
             .clickable { onMinus() }, contentAlignment = Alignment.Center) {
             Text("−", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 fontFamily = SpaceGrotesk)
@@ -155,7 +159,7 @@ private fun PomoStepper(label: String, value: String, onMinus: () -> Unit, onPlu
         Text(value, color = Ocean.Aqua, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             fontFamily = SpaceGrotesk, maxLines = 1,
             modifier = Modifier.width(86.dp).wrapContentWidth(Alignment.CenterHorizontally))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF2E2E2E))
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Bg)
             .clickable { onPlus() }, contentAlignment = Alignment.Center) {
             Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 fontFamily = SpaceGrotesk)
@@ -289,7 +293,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     // Pomodoro can be set here unless a strict session is already running
     val canSetPomodoro = !sessionActive
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Bg)))
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
         val gap = 18.dp
         val cardW = (maxWidth - gap - 36.dp) / 2
@@ -307,51 +311,12 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                 topEnd = true, seconds = ss, modifier = Modifier.size(cardW, cardH))
         }
 
-        // Pomodoro phase/cycle — only while a Pomodoro is running
-        if (pomoRunning || sessionPomodoro) {
-            val label = if (pomoRunning) "$pomoPhase · Cycle $pomoCycle of $cycleInput"
-                else "${if (sessionOnBreak) "Break" else "Focus"} · Cycle " +
-                    "${Prefs.getInt(ctx, "pomoCycle", 1)} of ${Prefs.getInt(ctx, "pomoCycles", 4)}"
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
-                .clip(RoundedCornerShape(999.dp)).background(ControlBg)
-                .border(1.dp, Ocean.Aqua.copy(alpha = .5f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 16.dp, vertical = 7.dp)) {
-                Text(label, color = Ocean.Aqua, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = SpaceGrotesk, maxLines = 1)
-            }
-        }
-
-        // break rest animation — only while a Pomodoro break is running
-        if (onBreak) {
-            val breathe by rememberInfiniteTransition(label = "rest").animateFloat(0.85f, 1.12f,
-                infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "breathe")
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .78f)),
-                contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(120.dp).scale(breathe).clip(CircleShape)
-                        .background(Ocean.Aqua.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(64.dp).clip(CircleShape).background(Ocean.Aqua.copy(alpha = .5f)))
-                    }
-                    Spacer(Modifier.height(26.dp))
-                    Text("It's break time", color = Color.White, fontSize = 40.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Rest your eyes. Breathe in, breathe out.", color = Color(0xFFBDBDBD),
-                        fontSize = 18.sp, fontFamily = SpaceGrotesk)
-                    Spacer(Modifier.height(10.dp))
-                    Text("$mm:$ss left", color = Ocean.Aqua, fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                }
-            }
-        }
-
         // small panel: subject change / Pomodoro set
         AnimatedVisibility(panel != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 }) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(0.72f)
-                .clip(RoundedCornerShape(22.dp)).background(Color(0xFF1C1C1C))
+                .clip(RoundedCornerShape(22.dp)).background(Ocean.Card)
                 .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(22.dp))
                 .clickable(remember { MutableInteractionSource() }, null) { poke() }
                 .padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -393,7 +358,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                                 color = Ocean.Aqua, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                             Spacer(Modifier.height(14.dp))
                             Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xFF2E2E2E)).clickable { stopPomodoro() },
+                                .background(Ocean.Bg).clickable { stopPomodoro() },
                                 contentAlignment = Alignment.Center) {
                                 Text("Stop Pomodoro", color = Color.White, fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
@@ -442,11 +407,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     if (canSetPomodoro) ControlPill("Pomodoro", highlighted = pomoRunning) {
                         panel = if (panel == "pomodoro") null else "pomodoro"; poke()
                     }
-                    ControlPill(when {
-                        pomoRunning -> "Stop Pomodoro"
-                        mode == "study" -> "Stop"
-                        else -> "Exit"
-                    }) { if (pomoRunning) stopPomodoro() else stopAndExit() }
+                    if (pomoRunning) ControlPill("Stop Pomodoro") { stopPomodoro() }
                 }
                 // green play/pause bottom-right
                 if (showPlayPause) {

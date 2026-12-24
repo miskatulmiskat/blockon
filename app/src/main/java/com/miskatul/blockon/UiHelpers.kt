@@ -153,13 +153,15 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     val cm = c.getSystemService(ClipboardManager::class.java)
     cm?.setPrimaryClip(ClipData.newPlainText("BlockOn", text)); toast(c, msg)
 }
-@Composable fun HoldButton(text: String, seconds: Int = 1, modifier: Modifier = Modifier, onShortTap: () -> Unit = {}, onComplete: () -> Unit) {
+@Composable fun HoldButton(text: String, seconds: Int = 1, modifier: Modifier = Modifier, onShortTap: () -> Unit = {}, danger: Boolean = false, heightDp: Int = 64, onComplete: () -> Unit) {
     val complete by rememberUpdatedState(onComplete)
     val shortTap by rememberUpdatedState(onShortTap)
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(999.dp))
-        .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
+    Box(modifier.fillMaxWidth().height(heightDp.dp).clip(RoundedCornerShape(999.dp))
+        .background(if (danger) Brush.horizontalGradient(listOf(Ocean.Danger.copy(alpha = .25f), Ocean.Danger.copy(alpha = .25f)))
+                    else Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
+        .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
         .pointerInput(seconds) {
             detectTapGestures(onPress = {
                 val job = scope.launch {
@@ -177,7 +179,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             })
         }, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(progress).align(Alignment.CenterStart).background(Color.White.copy(alpha = .35f)))
-        T(text, 18, Color(0xFF1A0E00), true)
+        T(text, if (heightDp < 64) 15 else 18, if (danger) Ocean.Danger else Color(0xFF1A0E00), true)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -282,11 +284,13 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
  * pill, drag or tap a row to choose, snaps to the nearest value with a
  * haptic tick on every step. [onSelect] fires as the centred value changes
  * while scrolling, so callers stay in sync live. Default height shows five
- * rows; a shorter height in [modifier] shrinks the rows to fit.
+ * rows (180dp max, even inside a fill-height column — a bounded but
+ * tall parent must never stretch the wheel full-page); a shorter
+ * height in [modifier] shrinks the rows to fit.
  */
 @Composable fun WheelPicker(values: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
-        val totalH = if (maxHeight == Dp.Infinity) 190.dp else maxHeight
+        val totalH = if (maxHeight == Dp.Infinity) 180.dp else maxHeight.coerceAtMost(180.dp)
         val itemH = (totalH / 5).coerceIn(34.dp, 40.dp)
         if (values.isEmpty()) { Box(Modifier.fillMaxWidth().height(totalH)); return@BoxWithConstraints }
         val density = LocalDensity.current
@@ -377,7 +381,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
  * same row, with the colon centred on that row too. The wheels shrink to
  * fit a narrow [modifier] width.
  */
-@Composable fun DurationWheel(hours: Int, minutes: Int, maxHours: Int, onChange: (Int, Int) -> Unit, modifier: Modifier = Modifier) {
+@Composable fun DurationWheel(hours: Int, minutes: Int, maxHours: Int, onChange: (Int, Int) -> Unit, modifier: Modifier = Modifier, wheelHeight: Dp = 180.dp) {
     val maxH = maxHours.coerceAtLeast(0)
     val h = hours.coerceIn(0, maxH)
     val m = minutes.coerceIn(0, 59)
@@ -389,18 +393,18 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { T("hours", 12, Ocean.Muted, true) }
-                WheelPicker(hourValues, h, { onChange(it, m) }, Modifier.width(wheelW))
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("hours", 12, Ocean.Muted, true) }
+                WheelPicker(hourValues, h, { onChange(it, m) }, Modifier.width(wheelW).height(wheelHeight))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(22.dp))
-                Box(Modifier.width(22.dp).height(190.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(18.dp))
+                Box(Modifier.width(22.dp).height(wheelHeight), contentAlignment = Alignment.Center) {
                     T(":", 26, Ocean.Muted, true)
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
-                WheelPicker(minuteValues, m, { onChange(h, it) }, Modifier.width(wheelW))
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
+                WheelPicker(minuteValues, m, { onChange(h, it) }, Modifier.width(wheelW).height(wheelHeight))
             }
         }
     }
@@ -471,7 +475,17 @@ object InboxStore {
     /** Seeds update notes once, locally. Returns all items, newest first. */
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
+        if (!Prefs.getBool(c, "inboxSeed440")) {
+            list.add(0, InboxItem("v440", "BlockOn 4.4.0 is here",
+                "Study is back with today, goal, exam and manual time. Bigger Shield and Ocean, " +
+                "GitHub-style study calendar, one merged focus/block screen and a flip timer in BlockOn theme.",
+                System.currentTimeMillis(), false))
+            save(c, list); Prefs.setBool(c, "inboxSeed440", true)
+        }
         if (!Prefs.getBool(c, "inboxSeed432")) {
+            list.add(0, InboxItem("v433", "BlockOn 4.3.3 is here",
+                "New Pomodoro — big Focus card, Break and Cycles cards, a journey bar, and an animated wave slider to set your time.",
+                System.currentTimeMillis(), false))
             list.add(0, InboxItem("v432", "BlockOn 4.3.2 is here",
                 "A redesigned weekly study report card, smoother keyboard, " +
                 "and setup and block-screen fixes. " +

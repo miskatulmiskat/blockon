@@ -268,15 +268,24 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var query by remember { mutableStateOf("") }
     val apps = remember { Apps.launchable(ctx) }
     val phone = Apps.defaultPhone(ctx)
+    if (onDone != null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T("Your bag · ${bag.size}/4", 17, Ocean.Text, true, Modifier.weight(1f))
+            PrimaryBtn("Done") { onDone() }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
     OceanCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            DialerIcon(Modifier.size(44.dp))
-            Spacer(Modifier.width(12.dp)); Column { T("Phone", 16, Ocean.Text, true); T("Always allowed", 13, Ocean.Muted) }
+            DialerIcon(Modifier.size(48.dp))
+            Spacer(Modifier.width(12.dp)); Column { T("Phone", 17, Ocean.Text, true); T("Always allowed", 13, Ocean.Muted) }
         }
-        Spacer(Modifier.height(8.dp)); T("Your bag · ${bag.size}/4", 14, Ocean.Aqua, true)
+        Spacer(Modifier.height(10.dp))
+        T(if (bag.size >= 4) "Bag full — remove one to add another" else "Add up to ${4 - bag.size} more apps",
+            14, Ocean.Aqua, true)
         bag.forEach { pkg ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg, 38); Spacer(Modifier.width(10.dp)); T(Apps.label(ctx, pkg), 15, modifier = Modifier.weight(1f))
+                AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
                 GhostBtn("Remove", color = Ocean.Danger) { bag = (bag - pkg).toMutableSet(); Prefs.setSet(ctx, "bagApps", bag) }
             }
         }
@@ -293,11 +302,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
             else { bag = (bag + app.pkg).toMutableSet(); Prefs.setSet(ctx, "bagApps", bag) }
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app.pkg, 38); Spacer(Modifier.width(10.dp)); T(app.label, 15, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.Aqua, true)
+            AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp)); T(app.label, 16, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.Aqua, true)
         }
         Spacer(Modifier.height(6.dp))
     }
-    if (onDone != null) PrimaryBtn("Done", Modifier.fillMaxWidth()) { onDone() }
+    if (onDone != null) { Spacer(Modifier.height(6.dp)); PrimaryBtn("Done", Modifier.fillMaxWidth()) { onDone() } }
 }
 
 @Composable fun MainShell(refresh: Int, bump: () -> Unit) {

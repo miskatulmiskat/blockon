@@ -32,41 +32,68 @@ class BlockActivity : ComponentActivity() {
         val key = intent.getStringExtra("key") ?: ""
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
+                // Merged design: the block screen IS the session screen —
+                // logo + Focus dive, big countdown, locked-until, progress,
+                // Back to focus, Bag pinned at the bottom. Same everywhere.
+                var now by remember { mutableStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
+                val end = Prefs.sessionEnd(this@BlockActivity)
+                val planned = Prefs.getInt(this@BlockActivity, "sessionMinutes", 25)
+                val start = Prefs.getLong(this@BlockActivity, "sessionStartMs")
+                val leftMs = (end - now).coerceAtLeast(0)
+                val frac = if (planned > 0 && start > 0 && end > 0)
+                    ((now - start).toFloat() / (planned * 60000f)).coerceIn(0f, 1f) else 0f
+                val (title, sub) = when (reason) {
+                    "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} · resets at midnight"
+                    "reels" -> "Short videos are off" to "Reels / Shorts blocked"
+                    "website" -> "Website blocked" to key
+                    "routine" -> "Routine time" to "Back after your routine"
+                    else -> "Focus dive" to if (end > 0) "Locked until ${clock(end)}" else "Focus running"
+                }
                 OceanBg {
-                    Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center) {
-                        ShieldBadge()
-                        Spacer(Modifier.height(16.dp))
-                        val left = ((Prefs.sessionEnd(this@BlockActivity) - System.currentTimeMillis()) / 60000).toInt().coerceAtLeast(0)
-                        val (title, sub) = when (reason) {
-                            "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} · resets at midnight"
-                            "reels" -> "Short videos are off" to "Reels / Shorts blocked"
-                            "website" -> "Website blocked" to key
-                            "routine" -> "Routine time" to "Back after your routine"
-                            else -> "Focus running" to "$left min left"
+                    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            LogoImage(38); Spacer(Modifier.width(10.dp))
+                            T(title, 16, Ocean.Aqua, true)
                         }
-                        T(title, 27, Ocean.Text, true)
-                        Spacer(Modifier.height(6.dp))
-                        T(sub, 16, Ocean.Muted)
+                        Spacer(Modifier.weight(1f))
+                        if (end > 0) {
+                            val sec = leftMs / 1000
+                            T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                                sec / 3600, sec / 60 % 60, sec % 60), 70, Ocean.Text, true)
+                            Spacer(Modifier.height(8.dp))
+                        } else {
+                            ShieldBadge(); Spacer(Modifier.height(14.dp))
+                        }
+                        T(sub, 17, Ocean.Orange, true)
                         if (reason == "limit") {
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(14.dp))
                             val limit = Prefs.limits(this@BlockActivity)[key] ?: 0
                             val used = (Apps.usageTodayMs(this@BlockActivity, key) / 60000).toInt()
-                            val frac = if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 1f
+                            val usedFrac = if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 1f
                             T("Used ${fmtMin(used)} of ${fmtMin(limit)} today · opens ${Prefs.opensToday(this@BlockActivity, key)}${Prefs.openLimits(this@BlockActivity)[key]?.let { "/$it" } ?: ""}",
                                 14, Ocean.Muted)
                             Spacer(Modifier.height(8.dp))
-                            Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
-                                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
+                            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
+                                Box(Modifier.fillMaxWidth(usedFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
                                     .background(Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))))
                             }
+                        } else if (end > 0) {
+                            Spacer(Modifier.height(18.dp))
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
+                                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
+                                    .background(Ocean.Aqua))
+                            }
                         }
-                        Spacer(Modifier.height(22.dp))
-                        PrimaryBtn("Back to focus", Modifier.fillMaxWidth(0.72f)) {
+                        Spacer(Modifier.weight(1f))
+                        PrimaryBtn("Back to focus", Modifier.fillMaxWidth()) {
                             startActivity(Intent(this@BlockActivity, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                             finish()
                         }
+                        Spacer(Modifier.height(12.dp))
+                        BagCard(launch = true, slot = 50)
                     }
                 }
             }

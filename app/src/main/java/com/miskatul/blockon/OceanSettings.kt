@@ -42,13 +42,13 @@ import java.util.*
     var m = modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
         .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(20.dp))
     if (onClick != null) m = m.clickable { onClick() }
-    Column(m.padding(horizontal = 14.dp, vertical = 12.dp), content = content)
+    Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
 }
 
 @Composable private fun CompactRow(title: String, sub: String = "", trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            T(title, 15)
+            T(title, 16)
             if (sub.isNotEmpty()) T(sub, 12, Ocean.Muted)
         }
         trailing()
@@ -79,7 +79,11 @@ import java.util.*
 
 /** Locked creature: simple dark Canvas silhouette. */
 @Composable private fun CreatureSilhouette(name: String, modifier: Modifier = Modifier) {
-    val c = Ocean.Muted.copy(alpha = .55f)
+    val c = when (name) {
+        "Sea turtle" -> Color(0xFF2ED573); "Squid" -> Color(0xFFFF6B9D)
+        "Octopus" -> Color(0xFF9B8CFF); "Shark" -> Color(0xFF54A0FF)
+        "Whale" -> Color(0xFF3EF2D0); else -> Ocean.Orange
+    }.copy(alpha = .8f)
     Canvas(modifier) {
         val w = size.width; val h = size.height
         fun oval(x: Float, y: Float, ow: Float, oh: Float) =
@@ -141,87 +145,100 @@ import java.util.*
     val creatures = listOf(
         Triple(1, "🐠", "Clownfish"), Triple(5, "🐢", "Sea turtle"), Triple(10, "🦑", "Squid"),
         Triple(25, "🐙", "Octopus"), Triple(50, "🦈", "Shark"), Triple(100, "🐋", "Whale"))
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize()) {
         Header("Ocean", onPage)
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactCardO {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            CompactCardO(Modifier.weight(1.35f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("BlockOn ocean", 17, Ocean.Text, true, Modifier.weight(1f))
-                    T("$hours study hours", 13, Ocean.Aqua, true)
+                    LogoImage(44); Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T("BlockOn ocean", 20, Ocean.Text, true)
+                        T("$hours study hours", 14, Ocean.Aqua, true)
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 creatures.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically) {
                         row.forEach { (need, emoji, name) ->
                             val unlocked = hours >= need
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(62.dp).clip(CircleShape)
-                                    .background(if (unlocked) Ocean.Aqua.copy(alpha = .18f) else Ocean.Bg)
-                                    .border(1.dp, if (unlocked) Ocean.Aqua else Ocean.Muted.copy(alpha = .3f), CircleShape),
+                                Box(Modifier.size(86.dp).clip(CircleShape)
+                                    .background(if (unlocked) Ocean.Aqua.copy(alpha = .2f) else Ocean.Bg)
+                                    .border(2.dp, if (unlocked) Ocean.Aqua else Ocean.Muted.copy(alpha = .3f), CircleShape),
                                     contentAlignment = Alignment.Center) {
-                                    if (unlocked) T(emoji, 28)
-                                    else CreatureSilhouette(name, Modifier.size(42.dp))
+                                    if (unlocked) T(emoji, 40)
+                                    else CreatureSilhouette(name, Modifier.size(58.dp))
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                T(if (unlocked) name else "${need}h", 11,
+                                Spacer(Modifier.height(6.dp))
+                                T(if (unlocked) name else "${need}h", 13,
                                     if (unlocked) Ocean.Aqua else Ocean.Muted, unlocked)
                             }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
+                Spacer(Modifier.height(10.dp))
                 val next = creatures.firstOrNull { hours < it.first }
                 T(if (next == null) "Every creature unlocked. Amazing! 🐋"
-                  else "Next: ${next.third} at ${next.first} study hours", 13, Ocean.Muted)
+                  else "Next: ${next.third} at ${next.first} study hours", 14, Ocean.Muted)
             }
             CompactCardO(onClick = { onPage("About") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DeveloperPhoto(52)
-                    Spacer(Modifier.width(12.dp))
+                    DeveloperPhoto(64)
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Meet the creator", 16, Ocean.Text, true)
-                        T("Miskatul Islam Miskat", 13, Ocean.Muted)
+                        T("Meet the creator", 18, Ocean.Text, true)
+                        T("Miskatul Islam Miskat", 14, Ocean.Muted)
                     }
-                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(26.dp))
                 }
             }
             CompactCardO(onClick = { onPage("Support") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(12.dp))
+                    Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(38.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        T("Support BlockOn ❤️", 16, Ocean.Text, true)
-                        T("Free for everyone. No ads.", 13, Ocean.Muted)
+                        T("Support BlockOn ❤️", 18, Ocean.Text, true)
+                        T("Free for everyone. No ads.", 14, Ocean.Muted)
                     }
-                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(26.dp))
                 }
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable fun SupportPage(onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(16.dp))
+    // One compact page: logo, both methods, warning pinned at the bottom.
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 18.dp)) {
+        Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Aqua,
-                modifier = Modifier.size(26.dp).clickable { onBack() })
-            Spacer(Modifier.width(12.dp)); T("Support BlockOn", 22, Ocean.Text, true)
+                modifier = Modifier.size(28.dp).clickable { onBack() })
+            Spacer(Modifier.width(12.dp)); T("Support BlockOn", 24, Ocean.Text, true)
         }
-        Spacer(Modifier.height(10.dp))
-        T("Free for everyone — no ads, no locked features. A small donation keeps it free.", 14, Ocean.Muted)
         Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            LogoImage(76)
+            Spacer(Modifier.height(10.dp))
+            T("Free for everyone — no ads, no locked features.", 15, Ocean.Muted)
+            T("A small donation keeps it free ❤️", 15, Ocean.Text, true)
+        }
+        Spacer(Modifier.height(16.dp))
         SupportCard("bKash", "*247#", "com.bKash.customerapp")
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         SupportCard("Nagad", "*167#", "com.konasl.nagad")
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Shield, null, tint = Ocean.Danger, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            T("BlockOn never asks for your PIN or OTP.", 13, Ocean.Danger, true)
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Ocean.Danger.copy(alpha = .12f))
+            .border(1.dp, Ocean.Danger.copy(alpha = .4f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Shield, null, tint = Ocean.Danger, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(9.dp))
+            T("BlockOn never asks for your PIN or OTP.", 14, Ocean.Danger, true)
         }
-        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -238,12 +255,12 @@ import java.util.*
             .clickable { copyText(ctx, Prefs.DONATION); copied = true }.padding(vertical = 12.dp),
             contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T(Prefs.DONATION, 26, Ocean.Aqua, true)
+                T(Prefs.DONATION, 30, Ocean.Aqua, true)
                 T(if (copied) "✓ Number copied" else "Tap to copy", 12, Ocean.Muted)
             }
         }
         Spacer(Modifier.height(8.dp))
-        T("Copy → open $method / dial $code → Send Money → paste → amount → PIN there.", 13, Ocean.Muted)
+        T("Copy → $method Send Money → paste → amount", 13, Ocean.Muted)
         val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
         if (launch != null) {
             Spacer(Modifier.height(8.dp))
@@ -334,7 +351,7 @@ import java.util.*
                     Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted, modifier = Modifier.size(22.dp))
                 }
             }
-            T("BlockOn 4.3.2 · Break your addiction", 12, Ocean.Muted,
+            T("BlockOn 4.4.0 · Break your addiction", 12, Ocean.Muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(20.dp))
         }
@@ -413,7 +430,7 @@ import java.util.*
             Spacer(Modifier.width(12.dp)); T("Settings", 24, Ocean.Text, true)
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            T("Permissions", 15, Ocean.Aqua, true)
+            T("Permissions", 16, Ocean.Aqua, true)
             CompactCardO {
                 val names = listOf("Accessibility", "Usage access", "Display over other apps",
                     "Notifications", "Alarms and reminders", "Battery unrestricted")
@@ -426,23 +443,26 @@ import java.util.*
                 }
             }
 
-            T("Daily study goal", 15, Ocean.Aqua, true)
+            T("Daily study goal", 16, Ocean.Aqua, true)
             CompactCardO {
                 var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0)) }
-                DurationWheel(hours = (goal / 60).coerceIn(0, 16), minutes = goal % 60, maxHours = 16,
-                    onChange = { h, m -> goal = h * 60 + m }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                // Concrete value always — 0 means no goal is set.
-                T(if (goal > 0) "Selected: ${fmtMin(goal)} a day" else "No daily goal set",
-                    13, Ocean.Aqua, true)
-                Spacer(Modifier.height(10.dp))
-                PrimaryBtn("Save goal", Modifier.fillMaxWidth()) {
-                    Prefs.setInt(ctx, "dailyGoalMin", goal)
-                    toast(ctx, if (goal > 0) "Goal saved: ${fmtMin(goal)} a day" else "Goal cleared"); bump()
+                var showGoal by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().clickable { showGoal = true }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T(if (goal > 0) fmtMin(goal) + " a day" else "No daily goal set", 20, Ocean.Text, true)
+                        T("Tap to change", 13, Ocean.Muted)
+                    }
+                    T("✎", 18, Ocean.Aqua, true)
+                }
+                if (showGoal) WaveSelectSheet("Daily goal", goal, 0, 480, "min", Ocean.Aqua,
+                    listOf(60, 120, 180, 240, 300, 360), { showGoal = false }) {
+                    goal = it; Prefs.setInt(ctx, "dailyGoalMin", it); showGoal = false
+                    toast(ctx, if (it > 0) "Goal saved: ${fmtMin(it)} a day" else "Goal cleared"); bump()
                 }
             }
 
-            T("Exam", 15, Ocean.Aqua, true)
+            T("Exam"            T("Exam", 16, Ocean.Aqua, true)
             CompactCardO {
                 var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName")) }
                 var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
@@ -482,7 +502,7 @@ import java.util.*
                 }
             }
 
-            T("Security", 15, Ocean.Aqua, true)
+            T("Security", 16, Ocean.Aqua, true)
             CompactCardO {
                 if (Prefs.pinHash(ctx).isEmpty())
                     PrimaryBtn("Set 4-digit PIN", Modifier.fillMaxWidth()) { showPin = "set" }
@@ -492,7 +512,7 @@ import java.util.*
                 }
             }
 
-            T("Reminders & haptics", 15, Ocean.Aqua, true)
+            T("Reminders & haptics", 16, Ocean.Aqua, true)
             CompactCardO {
                 var routine by remember { mutableStateOf(Prefs.getBool(ctx, "remindRoutine", true)) }
                 CompactRow("Routine alerts") {
@@ -508,12 +528,12 @@ import java.util.*
                 }
             }
 
-            T("Data", 15, Ocean.Aqua, true)
+            T("Data", 16, Ocean.Aqua, true)
             CompactCardO {
-                T("Backup file saves everything — study, subjects, streak, exam, bag, routines, limits, settings. Save it to Google Drive free, import anytime.", 13, Ocean.Muted)
+                T("Everything in one file — save it to Google Drive free, import anytime.", 14, Ocean.Muted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostBtn("Export backup", Modifier.weight(1f)) { exportLauncher.launch("blockon-backup.json") }
+                    PrimaryBtn("Export backup", Modifier.weight(1f)) { exportLauncher.launch("blockon-backup.json") }
                     GhostBtn("Import backup", Modifier.weight(1f)) {
                         importLauncher.launch(arrayOf("application/json", "text/plain"))
                     }
@@ -521,20 +541,18 @@ import java.util.*
                 Spacer(Modifier.height(12.dp))
                 if (Prefs.sessionActive(ctx)) T("Reset is not available during a Strict dive.", 13, Ocean.Danger, true)
                 else {
-                    T("Reset all data — hold to confirm", 13, Ocean.Danger, true)
-                    Spacer(Modifier.height(8.dp))
-                    HoldButton("HOLD TO RESET", 3) {
+                    HoldButton("Hold to reset all data", 3, danger = true, heightDp = 46) {
                         Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack()
                     }
                 }
             }
 
-            T("More", 15, Ocean.Aqua, true)
+            T("More", 16, Ocean.Aqua, true)
             CompactCardO {
                 CompactRow("App guide") { SmallBtn("Open") { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open") { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open") { onPage("Support") } }
-                CompactRow("Version", "4.3.2") {}
+                CompactRow("Version", "4.4.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }
