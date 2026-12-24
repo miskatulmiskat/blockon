@@ -1,0 +1,349 @@
+package com.miskatul.blockon
+
+import android.app.*
+import android.app.usage.UsageStatsManager
+import android.content.*
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
+import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.*
+
+data class AppInfo(val pkg: String, val label: String)
+data class Routine(val id: Long, val name: String, val startMin: Int, val endMin: Int, val days: Set<Int>, val on: Boolean, val apps: Set<String>)
+data class SessionRec(val start: Long, val end: Long, val minutes: Int, val type: String, val subject: String, val manual: Boolean = false)
+
+object Prefs {
+    const val DONATION = "01788576615"
+    fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
+    fun study(c: Context) = c.getSharedPreferences("blockon_study", Context.MODE_PRIVATE)
+    fun getBool(c: Context, k: String, d: Boolean = false) = p(c).getBoolean(k, d)
+    fun setBool(c: Context, k: String, v: Boolean) = p(c).edit().putBoolean(k, v).apply()
+    fun getInt(c: Context, k: String, d: Int = 0) = p(c).getInt(k, d)
+    fun setInt(c: Context, k: String, v: Int) = p(c).edit().putInt(k, v).apply()
+    fun getLong(c: Context, k: String, d: Long = 0) = p(c).getLong(k, d)
+    fun setLong(c: Context, k: String, v: Long) = p(c).edit().putLong(k, v).apply()
+    fun getStr(c: Context, k: String, d: String = "") = p(c).getString(k, d) ?: d
+    fun setStr(c: Context, k: String, v: String) = p(c).edit().putString(k, v).apply()
+    fun getSet(c: Context, k: String): MutableSet<String> = (p(c).getStringSet(k, emptySet()) ?: emptySet()).toMutableSet()
+    fun setSet(c: Context, k: String, v: Collection<String>) = p(c).edit().putStringSet(k, v.toSet()).apply()
+
+    fun bag(c: Context) = getSet(c, "bagApps").take(4).toMutableSet()
+    fun websites(c: Context) = getSet(c, "websites").sorted()
+    fun normalizeSite(s: String) = s.trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore("/").substringBefore("?").substringBefore(":")
+    fun siteBlocked(c: Context, host: String): Boolean {
+        val h = normalizeSite(host); if (!h.contains(".")) return false
+        return websites(c).any { h == it || h.endsWith(".$it") }
+    }
+    fun limits(c: Context): MutableMap<String, Int> {
+        val m = mutableMapOf<String, Int>()
+        try { val o = JSONObject(getStr(c, "limitsJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+        return m
+    }
+    fun setLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "limitsJson", o.toString()) }
+    fun openLimits(c: Context): MutableMap<String, Int> {
+        val m = mutableMapOf<String, Int>()
+        try { val o = JSONObject(getStr(c, "openLimitsJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+        return m
+    }
+    fun setOpenLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "openLimitsJson", o.toString()) }
+    fun opensToday(c: Context, pkg: String): Int {
+        val key = "opens_" + dayKey(System.currentTimeMillis())
+        return try { JSONObject(getStr(c, key, "{}")).optInt(pkg, 0) } catch (_: Exception) { 0 }
+    }
+    fun countOpen(c: Context, pkg: String) {
+        val key = "opens_" + dayKey(System.currentTimeMillis())
+        val o = try { JSONObject(getStr(c, key, "{}")) } catch (_: Exception) { JSONObject() }
+        o.put(pkg, o.optInt(pkg, 0) + 1); setStr(c, key, o.toString())
+    }
+    fun routines(c: Context): MutableList<Routine> {
+        val out = mutableListOf<Routine>()
+        try {
+            val a = JSONArray(getStr(c, "routinesJson", "[]"))
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i)
+                val days = mutableSetOf<Int>(); val da = o.optJSONArray("days") ?: JSONArray(); for (j in 0 until da.length()) days.add(da.getInt(j))
+                val apps = mutableSetOf<String>(); val aa = o.optJSONArray("apps") ?: JSONArray(); for (j in 0 until aa.length()) apps.add(aa.getString(j))
+                out.add(Routine(o.optLong("id", i.toLong()), o.optString("name", "Routine"), o.optInt("start", 0), o.optInt("end", 0), days, o.optBoolean("on", true), apps))
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+    fun setRoutines(c: Context, list: List<Routine>) {
+        val a = JSONArray()
+        list.forEach { r -> val o = JSONObject(); o.put("id", r.id); o.put("name", r.name); o.put("start", r.startMin); o.put("end", r.endMin); o.put("on", r.on)
+            o.put("days", JSONArray(r.days.toList())); o.put("apps", JSONArray(r.apps.toList())); a.put(o) }
+        setStr(c, "routinesJson", a.toString()); scheduleRoutines(c)
+    }
+    fun routineActiveNow(c: Context): Routine? {
+        val cal = Calendar.getInstance(); val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return routines(c).firstOrNull { r ->
+            if (!r.on) false else {
+                val prevDow = if (dow == 1) 7 else dow - 1
+                if (r.startMin <= r.endMin) dow in r.days && mins in r.startMin until r.endMin
+                else (dow in r.days && mins >= r.startMin) || (prevDow in r.days && mins < r.endMin)
+            }
+        }
+    }
+    fun scheduleRoutines(c: Context) {
+        val am = c.getSystemService(AlarmManager::class.java) ?: return
+        routines(c).forEachIndexed { idx, r ->
+            listOf(r.startMin, r.endMin).forEachIndexed { j, mins ->
+                val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, mins / 60); set(Calendar.MINUTE, mins % 60); set(Calendar.SECOND, 0); if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DATE, 1) }
+                val pi = PendingIntent.getBroadcast(c, 5000 + idx * 2 + j, Intent(c, BlockOnReceiver::class.java).setAction("routine"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                try {
+                    if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+                    else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+    // Session
+    fun sessionEnd(c: Context) = getLong(c, "sessionEndMs")
+    fun sessionActive(c: Context) = sessionEnd(c) > System.currentTimeMillis() && !getBool(c, "sessionPaused")
+    fun sessionRunning(c: Context) = sessionEnd(c) > 0 && (sessionActive(c) || getBool(c, "sessionPaused"))
+    fun startSession(c: Context, minutes: Int, studyMode: Boolean, subject: String, strict: Boolean, pomodoro: Boolean) {
+        val now = System.currentTimeMillis()
+        p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + minutes * 60000L)
+            .putInt("sessionMinutes", minutes).putBoolean("sessionStudy", studyMode).putString("sessionSubject", subject)
+            .putBoolean("sessionStrict", strict).putBoolean("sessionPomodoro", pomodoro).putBoolean("sessionPaused", false)
+            .putLong("sessionPausedAt", 0).putInt("pomoCycle", 1).putBoolean("pomoBreak", false).apply()
+        FocusService.start(c); scheduleSessionEnd(c)
+    }
+    fun scheduleSessionEnd(c: Context) {
+        val am = c.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(c, 9001, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, sessionEnd(c), pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, sessionEnd(c), pi)
+        } catch (_: Exception) {}
+    }
+    fun pauseSession(c: Context) {
+        if (getBool(c, "sessionStrict")) return
+        p(c).edit().putBoolean("sessionPaused", true).putLong("sessionPausedAt", System.currentTimeMillis()).apply()
+    }
+    fun resumeSession(c: Context) {
+        val pausedAt = getLong(c, "sessionPausedAt"); if (pausedAt <= 0) return
+        val shift = System.currentTimeMillis() - pausedAt
+        p(c).edit().putBoolean("sessionPaused", false).putLong("sessionEndMs", sessionEnd(c) + shift).putLong("sessionStartMs", getLong(c, "sessionStartMs") + shift).apply()
+        scheduleSessionEnd(c)
+    }
+    fun finishSession(c: Context, completed: Boolean): Int {
+        val start = getLong(c, "sessionStartMs"); val planned = getInt(c, "sessionMinutes")
+        val end = if (completed) sessionEnd(c) else System.currentTimeMillis()
+        val actualMin = if (start > 0) ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0)) else 0
+        if (actualMin > 0) {
+            val studyMode = getBool(c, "sessionStudy"); val subject = getStr(c, "sessionSubject")
+            addDaily(c, start, end, studyMode)
+            addHistory(c, SessionRec(start, end, actualMin, if (studyMode) "Study" else "Focus", subject))
+            if (studyMode && subject.isNotBlank()) addSubjectMinutes(c, subject, actualMin)
+            bumpStreak(c)
+        }
+        p(c).edit().remove("sessionEndMs").remove("sessionStartMs").putBoolean("sessionPaused", false).apply()
+        FocusService.stop(c)
+        if (getBool(c, "remindDone", true)) Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!")
+        return actualMin
+    }
+    fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+    fun splitByDay(start: Long, end: Long): Map<String, Long> {
+        val days = linkedMapOf<String, Long>(); var from = start
+        while (from < end) {
+            val mid = Calendar.getInstance().apply { timeInMillis = from; add(Calendar.DATE, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+            val to = minOf(mid, end); val k = dayKey(from); days[k] = (days[k] ?: 0) + (to - from); from = to
+        }
+        return days
+    }
+    fun addDaily(c: Context, start: Long, end: Long, studyMode: Boolean) {
+        val pref = if (studyMode) study(c) else p(c); val prefix = if (studyMode) "daily_" else "focusDaily_"
+        val e = pref.edit()
+        splitByDay(start, end).forEach { (k, ms) ->
+            val cur = pref.getString(prefix + k, null)
+            val curMs = try { if (cur != null && cur.startsWith("{")) JSONObject(cur).optLong("total", 0) else (cur?.toLongOrNull() ?: 0) } catch (_: Exception) { 0 }
+            e.putString(prefix + k, (curMs + ms).toString())
+        }
+        e.apply()
+    }
+    fun dailyMs(c: Context, key: String, studyMode: Boolean): Long {
+        val pref = if (studyMode) study(c) else p(c); val prefix = if (studyMode) "daily_" else "focusDaily_"
+        val v = pref.getString(prefix + key, null) ?: return 0
+        return try { if (v.startsWith("{")) { val o = JSONObject(v); if (o.has("total")) o.optLong("total") else o.keys().asSequence().sumOf { o.optLong(it) } } else v.toLongOrNull() ?: 0 } catch (_: Exception) { 0 }
+    }
+    fun addManual(c: Context, dateMs: Long, minutes: Int, subject: String) {
+        addDaily(c, dateMs, dateMs + minutes * 60000L, true)
+        addHistory(c, SessionRec(dateMs, dateMs + minutes * 60000L, minutes, "Study", subject, true))
+        if (subject.isNotBlank()) addSubjectMinutes(c, subject, minutes)
+    }
+    fun history(c: Context): MutableList<SessionRec> {
+        val out = mutableListOf<SessionRec>()
+        try { val a = JSONArray(getStr(c, "historyJson", "[]"))
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(SessionRec(o.optLong("s"), o.optLong("e"), o.optInt("m"), o.optString("t", "Focus"), o.optString("sub"), o.optBoolean("man"))) }
+        } catch (_: Exception) {}
+        return out
+    }
+    fun addHistory(c: Context, r: SessionRec) {
+        val list = history(c); list.add(0, r)
+        val a = JSONArray(); list.take(500).forEach { val o = JSONObject(); o.put("s", it.start); o.put("e", it.end); o.put("m", it.minutes); o.put("t", it.type); o.put("sub", it.subject); o.put("man", it.manual); a.put(o) }
+        setStr(c, "historyJson", a.toString())
+    }
+    fun subjects(c: Context): MutableList<Pair<String, Int>> {
+        val out = mutableListOf<Pair<String, Int>>()
+        try { val a = JSONArray(getStr(c, "subjectsJson", "[]")); for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(o.optString("name") to o.optInt("color", 0)) } } catch (_: Exception) {}
+        return out
+    }
+    fun setSubjects(c: Context, list: List<Pair<String, Int>>) {
+        val a = JSONArray(); list.forEach { val o = JSONObject(); o.put("name", it.first); o.put("color", it.second); a.put(o) }; setStr(c, "subjectsJson", a.toString())
+    }
+    fun subjectMinutes(c: Context): Map<String, Int> {
+        val m = mutableMapOf<String, Int>()
+        try { val o = JSONObject(getStr(c, "subjectMinJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+        return m
+    }
+    fun addSubjectMinutes(c: Context, name: String, min: Int) {
+        val m = subjectMinutes(c).toMutableMap(); m[name] = (m[name] ?: 0) + min
+        val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "subjectMinJson", o.toString())
+    }
+    fun streak(c: Context): Int {
+        var s = 0; val cal = Calendar.getInstance()
+        if (dailyMs(c, dayKey(cal.timeInMillis), true) < 10 * 60000) cal.add(Calendar.DATE, -1)
+        while (dailyMs(c, dayKey(cal.timeInMillis), true) >= 10 * 60000) { s++; cal.add(Calendar.DATE, -1); if (s > 3650) break }
+        return s
+    }
+    fun bumpStreak(c: Context) { setInt(c, "streakCache", streak(c)) }
+    fun totalStudyMs(c: Context): Long = study(c).all.keys.filter { it.startsWith("daily_") }.sumOf { dailyMs(c, it.removePrefix("daily_"), true) }
+    // PIN
+    fun hashPin(pin: String): String = MessageDigest.getInstance("SHA-256").digest(("blockon4:$pin").toByteArray()).joinToString("") { "%02x".format(it) }
+    fun pinHash(c: Context) = getStr(c, "settingsPinHash")
+    fun setPin(c: Context, pin: String) = setStr(c, "settingsPinHash", if (pin.isEmpty()) "" else hashPin(pin))
+    fun checkPin(c: Context, pin: String) = pinHash(c).isNotEmpty() && pinHash(c) == hashPin(pin)
+    fun resetAll(c: Context) { p(c).edit().clear().apply(); study(c).edit().clear().apply() }
+    fun exportJson(c: Context): String {
+        val root = JSONObject(); root.put("app", "BlockOn"); root.put("version", 4)
+        val o = JSONObject(); p(c).all.forEach { (k, v) -> if (k != "settingsPinHash") o.put(k, when (v) { is Set<*> -> JSONArray(v.toList()); else -> v }) }
+        root.put("prefs", o)
+        val s = JSONObject(); study(c).all.forEach { (k, v) -> s.put(k, v) }; root.put("study", s)
+        return root.toString(2)
+    }
+    fun importJson(c: Context, text: String): Boolean {
+        return try {
+            val root = JSONObject(text); if (root.optString("app") != "BlockOn") return false
+            fun restore(pref: SharedPreferences, o: JSONObject) {
+                val e = pref.edit(); o.keys().forEach { k ->
+                    when (val v = o.get(k)) {
+                        is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v)
+                        is Double -> e.putLong(k, v.toLong()); is String -> e.putString(k, v)
+                        is JSONArray -> { val set = mutableSetOf<String>(); for (i in 0 until v.length()) set.add(v.optString(i)); e.putStringSet(k, set) }
+                    }
+                }; e.apply()
+            }
+            root.optJSONObject("prefs")?.let { restore(p(c), it) }
+            root.optJSONObject("study")?.let { restore(study(c), it) }
+            true
+        } catch (_: Exception) { false }
+    }
+}
+
+object Apps {
+    fun defaultPhone(c: Context): String? = try { c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }
+    fun defaultSms(c: Context): String? = try { Telephony.Sms.getDefaultSmsPackage(c) } catch (_: Exception) { null }
+    fun label(c: Context, pkg: String): String = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+    fun icon(c: Context, pkg: String): Drawable? = try { c.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
+    fun launchable(c: Context): List<AppInfo> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return c.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }.distinct().filter { it != c.packageName }
+            .map { AppInfo(it, label(c, it)) }.sortedBy { it.label.lowercase() }
+    }
+    fun usageTodayMs(c: Context, pkg: String): Long {
+        return try {
+            val usm = c.getSystemService(UsageStatsManager::class.java) ?: return 0
+            val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+            usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
+                .filter { it.packageName == pkg }.sumOf { it.totalTimeInForeground }
+        } catch (_: Exception) { 0 }
+    }
+    fun isSystemSafe(c: Context, pkg: String): Boolean {
+        if (pkg == c.packageName) return true
+        val safe = setOf("com.android.systemui", "com.android.incallui", "com.android.server.telecom", "com.android.phone",
+            "com.google.android.dialer", "com.samsung.android.dialer", "com.android.settings", "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller", "com.google.android.packageinstaller", "com.android.packageinstaller")
+        if (pkg in safe) return true
+        if (pkg == defaultPhone(c)) return true
+        // launcher
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homes = c.packageManager.queryIntentActivities(home, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }
+        if (pkg in homes) return true
+        // keyboards
+        try {
+            val imm = c.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            if (imm?.enabledInputMethodList?.any { it.packageName == pkg } == true) return true
+        } catch (_: Exception) {}
+        return false
+    }
+}
+
+object Perms {
+    fun accessibility(c: Context): Boolean {
+        val enabled = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(":").any { it.contains(c.packageName) }
+    }
+    fun usage(c: Context): Boolean {
+        return try {
+            val appOps = c.getSystemService(AppOpsManager::class.java) ?: return false
+            val mode = if (Build.VERSION.SDK_INT >= 29) appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName)
+            else @Suppress("DEPRECATION") appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName)
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) { false }
+    }
+    fun overlay(c: Context) = Settings.canDrawOverlays(c)
+    fun notifications(c: Context): Boolean {
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return false
+        return nm.areNotificationsEnabled()
+    }
+    fun alarms(c: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return true
+        val am = c.getSystemService(AlarmManager::class.java) ?: return false
+        return am.canScheduleExactAlarms()
+    }
+    fun battery(c: Context): Boolean {
+        val pm = c.getSystemService(android.os.PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(c.packageName)
+    }
+    fun all(c: Context) = listOf(accessibility(c), usage(c), overlay(c), notifications(c), alarms(c), battery(c))
+    fun count(c: Context) = all(c).count { it }
+}
+
+object Notify {
+    fun channel(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel("blockon") == null)
+            nm.createNotificationChannel(NotificationChannel("blockon", "BlockOn", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+    fun show(c: Context, id: Int, title: String, text: String) {
+        channel(c)
+        val pi = PendingIntent.getActivity(c, id, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon)
+            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
+        try { c.getSystemService(NotificationManager::class.java)?.notify(id, n) } catch (_: Exception) {}
+    }
+    fun sessionNotification(c: Context, text: String): Notification {
+        channel(c)
+        val pi = PendingIntent.getActivity(c, 7, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon)
+            .setContentTitle("BlockOn dive").setContentText(text).setContentIntent(pi).setOngoing(true).build()
+    }
+}
+
+fun fmtMin(min: Int): String = when {
+    min < 60 -> "$min min"
+    min % 60 == 0 -> "${min / 60}h"
+    else -> "${min / 60}h ${min % 60}m"
+}
+fun fmtMs(ms: Long): String = fmtMin((ms / 60000).toInt())
+fun clock(ms: Long): String = SimpleDateFormat("h:mm a", Locale.US).format(Date(ms))

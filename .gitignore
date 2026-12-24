@@ -1,5 +1,5 @@
 *.iml
 .gradle/
-build/
-app/build/
-local.properties
+/local.properties
+/build/
+/app/build/

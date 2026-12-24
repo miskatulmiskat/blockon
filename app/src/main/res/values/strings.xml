@@ -1,5 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">BlockOn</string>
-    <string name="accessibility_description">BlockOn uses Accessibility only to see which app is open and the browser address bar, so it can block apps and websites during your focus session. Nothing is collected or sent anywhere.</string>
-</resources>
+<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">BlockOn</string></resources>

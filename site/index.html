@@ -1,99 +1,26 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BlockOn — Break your addiction</title>
-<meta name="description" content="BlockOn 3.0.0 — free Android app blocker. Study tracker + app blocker in one: submarine porthole timer, Hold to Dive, Pomodoro, Phone + 4 bag apps, growing tree, Reels/Shorts and website block everywhere. Notifications never blocked.">
-<meta property="og:title" content="BlockOn — Break your addiction">
-<meta property="og:description" content="Free app blocker for Android. Phone + 4 apps you choose stay open.">
-<meta property="og:type" content="website">
-<link rel="icon" href="logo.png">
-<style>
-  *{box-sizing:border-box;margin:0}
-  body{background:radial-gradient(circle at 50% 0%,#0E3A5C,#0B1026 55%,#020B14);color:#EAF6FF;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100svh;display:flex;justify-content:center;padding:28px 20px 36px}
-  main{max-width:460px;width:100%;text-align:center;animation:rise .5s ease both}
-  .logo{width:104px;height:104px;border-radius:26px;object-fit:contain;display:block;margin:0 auto 16px}
-  h1{font-size:42px;letter-spacing:-.5px}
-  .tag{color:#FF8A2A;font-size:17px;margin:4px 0 24px}
-  .dl{display:block;background:#FF8A2A;color:#0B1026;font-weight:800;font-size:19px;text-decoration:none;padding:17px 24px;border-radius:999px}
-  .dl:active{transform:scale(.98)}
-  .ver{color:#8FB3C9;font-size:13px;margin-top:12px}
-  .feats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:28px;text-align:left}
-  .feat{background:#06233A;border-radius:18px;padding:14px;display:flex;gap:11px;align-items:flex-start}
-  .ic{flex:0 0 40px;width:40px;height:40px;border-radius:13px;background:#0E3A5C;display:flex;align-items:center;justify-content:center;font-size:19px}
-  .feat b{display:block;font-size:14.5px;margin-bottom:2px}
-  .feat span{color:#8FB3C9;font-size:12.5px;line-height:1.35;display:block}
-  .steps{color:#8FB3C9;font-size:13.5px;line-height:1.65;margin-top:24px;text-align:left;background:#06233A;border-radius:18px;padding:16px 18px}
-  .steps b{color:#EAF6FF}
-  .dev{background:#06233A;border-radius:18px;padding:18px;margin-top:22px}
-  .dev img{width:76px;height:76px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 10px}
-  .dev b{font-size:17px}.dev p{color:#8FB3C9;font-size:13px;margin:5px 0 13px;line-height:1.45}
-  .dev a{display:inline-block;background:#0E3A5C;color:#EAF6FF;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin:3px}
-  .dev a.hot{background:#FF8A2A;color:#0B1026}
-  .donate{background:#06233A;border-radius:18px;padding:18px;margin-top:22px}
-  .donate b{font-size:17px}.donate p{color:#8FB3C9;font-size:13px;margin:6px 0 13px;line-height:1.5}
-  .donate button{background:#FF8A2A;color:#0B1026;border:0;font-weight:800;font-size:16px;padding:13px 20px;border-radius:999px;cursor:pointer;width:100%}
-  .donate .methods{color:#EAF6FF;font-weight:700;font-size:13.5px;margin-top:11px}
-  .donate a.join{display:inline-block;background:#0E3A5C;color:#EAF6FF;text-decoration:none;font-weight:700;font-size:13.5px;padding:10px 15px;border-radius:999px;margin-top:4px}
-  .donateBtn{position:fixed;top:14px;right:14px;background:#FF8A2A;color:#0B1026;font-weight:800;font-size:13.5px;text-decoration:none;padding:9px 16px;border-radius:999px;z-index:5}
-  footer{color:#8FB3C9;font-size:12px;margin-top:24px}
-  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-</style>
-</head>
-<body>
-<a class="donateBtn" href="#donate">❤️ Donate</a>
-<main>
-  <img class="logo" src="logo.png" alt="BlockOn logo">
-  <h1>BlockOn</h1>
-  <p class="tag">Break your addiction</p>
-  <a class="dl" href="https://github.com/miskatulmiskat/blockon/releases/download/v3.0.0/blockon.apk">⬇ Download APK</a>
-  <p class="ver">3.0.0 · Android · Free forever</p>
-
-  <div class="feats">
-    <div class="feat"><div class="ic">📚</div><div><b>STUDY</b><span>Stopwatch, countdown, Pomodoro, calendar, exam</span></div></div>
-    <div class="feat"><div class="ic">⏱</div><div><b>DIVE</b><span>Depth dial, presets, exact minutes, Hold to Dive</span></div></div>
-    <div class="feat"><div class="ic">🍅</div><div><b>Pomodoro</b><span>Focus, short/long break, cycles your way</span></div></div>
-    <div class="feat"><div class="ic">🎒</div><div><b>Bag</b><span>Phone + tap + to add 4 apps</span></div></div>
-    <div class="feat"><div class="ic">🌳</div><div><b>Growing tree</b><span>Grows while you focus</span></div></div>
-    <div class="feat"><div class="ic">⏸</div><div><b>Pause delay</b><span>Wait before apps open</span></div></div>
-    <div class="feat"><div class="ic">📵</div><div><b>Reels / Shorts</b><span>Blocked even without a session</span></div></div>
-    <div class="feat"><div class="ic">🌐</div><div><b>Website block</b><span>Blocked everywhere, even in-app links</span></div></div>
-    <div class="feat"><div class="ic">🔁</div><div><b>Routines</b><span>Auto-block at set times</span></div></div>
-    <div class="feat"><div class="ic">◔</div><div><b>Daily limits</b><span>Time + open-count limits</span></div></div>
-    <div class="feat"><div class="ic">📊</div><div><b>STATS</b><span>Study and focus analytics, kept separate</span></div></div>
-    <div class="feat"><div class="ic">🔔</div><div><b>Notification inbox</b><span>Bell updates with clickable links</span></div></div>
-    <div class="feat"><div class="ic">👆</div><div><b>SHIELD · OCEAN</b><span>Limits, routines, settings, backup, Misku</span></div></div>
-    <div class="feat"><div class="ic">🖥</div><div><b>Full-screen study</b><span>Landscape flip clock HH:MM:SS, auto-hide controls</span></div></div>
-  </div>
-
-  <div class="dev">
-    <img src="developer.png" alt="Miskatul Islam Miskat">
-    <b>Miskatul Islam Miskat</b>
-    <p>Student · Learner · Tech Enthusiast<br>Also try MCQix — HSC MCQ + CQ practice, free.</p>
-    <a class="hot" href="https://miskatulmiskat.pages.dev/">🌐 Website</a>
-    <a href="https://mcqix.pages.dev/">📚 MCQix</a>
-    <a href="https://www.facebook.com/miskatulmiskatt">Facebook</a>
-    <a href="https://www.instagram.com/miskat_insta">Instagram</a>
-    <a href="https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X">💬 WhatsApp Channel</a>
-  </div>
-
-  <div class="donate" id="donate">
-    <b>❤️ Support BlockOn</b>
-    <p>BlockOn is completely free — no ads, no locked features, no account. We give this service for free to help you break phone addiction and protect your focus. Your small donation helps keep BlockOn free and supports new features for students.<br>Send Money via bKash, Nagad or Rocket to this number:</p>
-    <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('01788576615');this.textContent='01788576615 · Copied ✓'">01788576615 · Tap to copy</button>
-    <p class="methods">bKash &nbsp;·&nbsp; Nagad &nbsp;·&nbsp; Rocket</p>
-    <p>Tap to copy the number, then use Send Money in that app. Thank you!</p>
-    <p>🔔 Join our WhatsApp Channel for BlockOn updates, new features and release news.</p>
-    <a class="join" href="https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X">Join WhatsApp Channel</a>
-  </div>
-
-  <div class="steps">
-    <b>Setup</b> — Install, open BlockOn, allow the 6 permissions it asks for, pick your Bag, start.<br>
-    Accessibility grayed out? Settings → Apps → BlockOn → ⋮ → Allow restricted settings.
-  </div>
-
-  <footer>By Miskatul Miskat · No account · Nothing collected</footer>
-</main>
-</body>
-</html>
+<meta name="description" content="BlockOn 4.0.0 — free Android app blocker and study timer. Dive, Shield, Stats, Ocean. Misku the panda, Depth Dial, subjects, table timer. No ads, no account.">
+<style>body{margin:0;font-family:system-ui,sans-serif;background:linear-gradient(180deg,#0E2A4F,#040814);color:#EAF4FF;text-align:center;padding:32px 18px}
+img.logo{width:120px;height:120px;border-radius:28px}h1{font-size:44px;margin:14px 0 4px}.tag{color:#3EF2D0;font-size:18px}
+a.btn{display:inline-block;background:linear-gradient(90deg,#FFB36E,#FF8A2B);color:#1A0E00;font-weight:800;padding:16px 34px;border-radius:999px;text-decoration:none;font-size:18px;margin:22px 0}
+.grid{max-width:760px;margin:20px auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:#0C1F3D;border:1px solid #ffffff22;border-radius:20px;padding:16px}.card b{display:block;margin-top:6px}.card span{color:#8FB0CC;font-size:13px}
+.dev{max-width:560px;margin:26px auto;background:#0C1F3D;border-radius:24px;padding:22px}.dev img{width:84px;height:84px;border-radius:50%}
+a{color:#3EF2D0}button{background:#040814;color:#3EF2D0;border:1px solid #3EF2D0;padding:12px 20px;border-radius:999px;font-size:16px;cursor:pointer}</style></head>
+<body><img class="logo" src="logo.png" alt="BlockOn logo"><h1>BlockOn</h1><div class="tag">Break your addiction. Go deeper.</div>
+<p>Latest version 4.0.0 · Free · No ads · No account</p>
+<a class="btn" href="https://github.com/miskatulmiskat/blockon/releases/download/v4.0.0/blockon.apk">Download APK</a>
+<div class="grid">
+<div class="card">🌊<b>Dive</b><span>Depth Dial focus + study</span></div>
+<div class="card">🐼<b>Misku</b><span>Your panda dive buddy</span></div>
+<div class="card">🛡<b>Shield</b><span>Limits, routines, websites</span></div>
+<div class="card">📊<b>Stats</b><span>Subjects, streak, calendar</span></div>
+<div class="card">🐠<b>Ocean</b><span>Creatures unlock as you study</span></div>
+<div class="card">🕐<b>Table timer</b><span>Landscape desk clock</span></div>
+</div>
+<div class="dev"><img src="developer.png" alt="Miskatul Islam Miskat"><h2>Miskatul Islam Miskat</h2>
+<p>Student · Learner · Tech Enthusiast</p><p><a href="https://miskatulmiskat.pages.dev/">miskatulmiskat.pages.dev</a> · <a href="https://mcqix.pages.dev/">MCQix</a> · <a href="https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X">WhatsApp Channel</a></p>
+<p>Support BlockOn — bKash / Nagad Send Money</p>
+<button onclick="navigator.clipboard&&navigator.clipboard.writeText('01788576615');this.textContent='01788576615 · Copied ✓'">01788576615 · Tap to copy</button></div>
+</body></html>
