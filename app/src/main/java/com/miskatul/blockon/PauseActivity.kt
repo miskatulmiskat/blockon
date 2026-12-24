@@ -9,7 +9,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 
 /**
- * 5-second pause before a chosen app opens (ScreenZen-style friction).
+ * Pause delay before a chosen app opens (ScreenZen-style friction).
  * After the countdown the user can open the app or go back.
  * Notifications are never blocked or paused.
  */
@@ -26,6 +26,7 @@ class PauseActivity : Activity() {
         super.onCreate(savedInstanceState)
         Ui.applyTheme(this)
         pkg = intent?.getStringExtra(EXTRA_PKG) ?: ""
+        secondsLeft = Prefs.pauseSeconds(this)
         buildUi()
         tickDown()
     }
@@ -34,7 +35,7 @@ class PauseActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pkg = intent?.getStringExtra(EXTRA_PKG) ?: pkg
-        secondsLeft = 5
+        secondsLeft = Prefs.pauseSeconds(this)
         done = false
         buildUi()
         handler.removeCallbacksAndMessages(null)

@@ -53,7 +53,8 @@ object Prefs {
             "com.android.server.telecom",
             "com.google.android.dialer",
             "com.android.dialer",
-            "com.samsung.android.dialer"
+            "com.samsung.android.dialer",
+            "com.android.settings"
         )
         Apps.defaultPhonePackage(c)?.let { out.add(it) }
         return out
@@ -142,11 +143,13 @@ object Prefs {
             .putString("pomoPhase", "")
             .putInt("pomoCyclesLeft", 0)
             .putInt("pendingWellDoneMin", 0)
+            .putBoolean("sessionPaused", false)
             .apply()
         scheduleAlarms(c)
     }
 
-    fun startPomodoro(c: Context, blockMin: Int, breakMin: Int, cycles: Int) {
+    fun startPomodoro(c: Context, blockMin: Int, breakMin: Int, cycles: Int,
+                      longBreakMin: Int = breakMin, longInterval: Int = 4) {
         val now = System.currentTimeMillis()
         p(c).edit()
             .putLong("sessionStart", now)
@@ -156,6 +159,10 @@ object Prefs {
             .putInt("pomoCyclesLeft", cycles)
             .putInt("pomoBlockMin", blockMin)
             .putInt("pomoBreakMin", breakMin)
+            .putInt("pomoLongBreakMin", longBreakMin)
+            .putInt("pomoLongInterval", longInterval.coerceAtLeast(1))
+            .putInt("pomoCyclesTotal", cycles)
+            .putBoolean("sessionPaused", false)
             .putInt("pendingWellDoneMin", 0)
             .apply()
         scheduleAlarms(c)
@@ -174,6 +181,7 @@ object Prefs {
      * so this works after app kill and reboot. Returns EV_* flags.
      */
     fun tick(c: Context): Int {
+        if (sessionPaused(c)) return EV_NONE
         val until = sessionUntil(c)
         if (until == 0L) { recordRoutineIfActive(c); return EV_NONE }
         val now = System.currentTimeMillis()
@@ -186,8 +194,12 @@ object Prefs {
             val end = sessionUntil(c)
             when {
                 phase == "block" && left > 1 -> {
+                    val completedCycles = (p(c).getInt("pomoCyclesTotal", left) - left + 1).coerceAtLeast(1)
+                    val interval = p(c).getInt("pomoLongInterval", 4).coerceAtLeast(1)
+                    val breakMin = if (completedCycles % interval == 0)
+                        p(c).getInt("pomoLongBreakMin", pomoBreakMin(c)) else pomoBreakMin(c)
                     p(c).edit().putString("pomoPhase", "break")
-                        .putLong("sessionUntil", end + pomoBreakMin(c) * 60_000L).apply()
+                        .putLong("sessionUntil", end + breakMin * 60_000L).apply()
                     events = events or EV_BREAK_START
                 }
                 phase == "break" -> {
@@ -324,6 +336,7 @@ object Prefs {
 
     // ---------- Blocking state ----------
     fun isBlocking(c: Context): Boolean {
+        if (sessionPaused(c)) return routineEnd(c) > System.currentTimeMillis()
         tick(c)
         if (pomoPhase(c) == "break" && sessionUntil(c) > System.currentTimeMillis()) {
             return routineEnd(c) > System.currentTimeMillis()
@@ -331,7 +344,9 @@ object Prefs {
         return activeUntil(c) > System.currentTimeMillis()
     }
 
-    fun activeUntil(c: Context): Long = maxOf(sessionUntil(c), routineEnd(c))
+    fun activeUntil(c: Context): Long =
+        if (sessionPaused(c)) maxOf(System.currentTimeMillis() + p(c).getLong("pausedRemainingMs", 0), routineEnd(c))
+        else maxOf(sessionUntil(c), routineEnd(c))
 
     /** Start of the current blocking window (for ring progress), 0 if none. */
     fun activeSince(c: Context): Long {
@@ -345,7 +360,8 @@ object Prefs {
     }
 
     fun remainingMs(c: Context): Long =
-        (activeUntil(c) - System.currentTimeMillis()).coerceAtLeast(0)
+        if (sessionPaused(c)) p(c).getLong("pausedRemainingMs", 0).coerceAtLeast(0)
+        else (activeUntil(c) - System.currentTimeMillis()).coerceAtLeast(0)
 
     fun completions(c: Context) = p(c).getInt("completions", 0)
 
@@ -459,8 +475,6 @@ object Prefs {
         return existing
     }
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setupDone", true).apply()
-    fun language(c: Context) = p(c).getString("language", "") ?: ""
-    fun setLanguage(c: Context, v: String) = p(c).edit().putString("language", v).apply()
     fun focusChosen(c: Context) = p(c).getBoolean("focusChosen", false)
     fun setFocusChosen(c: Context, v: Boolean) = p(c).edit().putBoolean("focusChosen", v).apply()
     fun pomoConfigured(c: Context) = p(c).getBoolean("pomoConfigured", false)
@@ -616,6 +630,93 @@ object Prefs {
         return totals.maxByOrNull { it.value }?.toPair()
     }
 
+
+    // ---------- 3.0 THE DEEP settings ----------
+    fun calmOn(c: Context) = p(c).getBoolean("calmMode", false)
+    fun setCalmOn(c: Context, v: Boolean) = p(c).edit().putBoolean("calmMode", v).apply()
+    fun calmEffective(c: Context): Boolean {
+        if (calmOn(c)) return true
+        return try {
+            android.provider.Settings.Global.getFloat(c.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        } catch (_: Exception) { false }
+    }
+    fun onboardingDone(c: Context) = p(c).getBoolean("onboardingDone", false) || setupDone(c)
+    fun setOnboardingDone(c: Context) = p(c).edit().putBoolean("onboardingDone", true).apply()
+    fun pomoLong(c: Context) = p(c).getInt("pomoLong", 15)
+    fun pomoInterval(c: Context) = p(c).getInt("pomoInterval", 4)
+    fun pomoSound(c: Context) = p(c).getBoolean("pomoSound", false)
+    fun pomoVibration(c: Context) = p(c).getBoolean("pomoVibration", true)
+    fun setPomoFull(c: Context, focus: Int, rest: Int, long: Int, cycles: Int,
+                    interval: Int, sound: Boolean, vibration: Boolean) = p(c).edit()
+        .putInt("pomoFocus", focus).putInt("pomoRest", rest).putInt("pomoLong", long)
+        .putInt("pomoCycles", cycles).putInt("pomoInterval", interval)
+        .putBoolean("pomoSound", sound).putBoolean("pomoVibration", vibration).apply()
+    fun pauseSeconds(c: Context) = p(c).getInt("pauseSeconds", 5).coerceIn(1, 60)
+    fun setPauseSeconds(c: Context, v: Int) =
+        p(c).edit().putInt("pauseSeconds", v.coerceIn(1, 60)).apply()
+    fun notifyStudy(c: Context) = p(c).getBoolean("notifyStudy", false)
+    fun setNotifyStudy(c: Context, v: Boolean) = p(c).edit().putBoolean("notifyStudy", v).apply()
+    fun notifyExam(c: Context) = p(c).getBoolean("notifyExam", false)
+    fun setNotifyExam(c: Context, v: Boolean) = p(c).edit().putBoolean("notifyExam", v).apply()
+    fun studyGoalMin(c: Context) = p(c).getInt("studyGoalMin", 0)
+    fun setStudyGoalMin(c: Context, v: Int) =
+        p(c).edit().putInt("studyGoalMin", v.coerceIn(0, 1440)).apply()
+
+    /** Local backup: all on-device prefs (PIN hash excluded), schema-versioned. */
+    fun exportBackup(c: Context): String {
+        val root = JSONObject()
+        root.put("schema", 1); root.put("app", "BlockOn"); root.put("version", "3.0.0")
+        root.put("exportedAt", System.currentTimeMillis())
+        val files = JSONObject()
+        for (name in listOf("blockon", "blockon_study", "blockon_inbox")) {
+            val o = JSONObject()
+            for ((k, v) in c.getSharedPreferences(name, Context.MODE_PRIVATE).all) {
+                if (k == "settingsPinHash") continue
+                when (v) {
+                    is Set<*> -> o.put(k, JSONObject().put("set", JSONArray(v.map { it.toString() })))
+                    is Boolean, is Int, is Long, is Float, is String -> o.put(k, v)
+                }
+            }
+            files.put(name, o)
+        }
+        root.put("files", files)
+        return root.toString(2)
+    }
+
+    /** Validate then restore. Returns false (nothing changed) on bad data. */
+    fun importBackup(c: Context, raw: String): Boolean {
+        return try {
+            val root = JSONObject(raw)
+            if (root.optInt("schema", 0) != 1 || root.optString("app") != "BlockOn") return false
+            val files = root.optJSONObject("files") ?: return false
+            for (name in listOf("blockon", "blockon_study", "blockon_inbox")) {
+                val o = files.optJSONObject(name) ?: continue
+                val edit = c.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k == "settingsPinHash") continue
+                    when (val v = o.get(k)) {
+                        is Boolean -> edit.putBoolean(k, v)
+                        is Int -> edit.putInt(k, v)
+                        is Long -> edit.putLong(k, v)
+                        is Double -> edit.putFloat(k, v.toFloat())
+                        is String -> edit.putString(k, v)
+                        is JSONObject -> {
+                            val arr = v.optJSONArray("set") ?: JSONArray()
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until arr.length()) set.add(arr.optString(i))
+                            edit.putStringSet(k, set)
+                        }
+                    }
+                }
+                edit.apply()
+            }
+            scheduleAlarms(c)
+            true
+        } catch (_: Exception) { false }
+    }
 
     /** Clear all BlockOn data on this device (Settings -> Privacy & Data). */
     fun resetAll(c: Context) {
