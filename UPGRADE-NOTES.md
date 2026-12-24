@@ -1,3 +1,13 @@
+# BlockOn 4.5.1 — floating window fix (versionCode 409)
+
+- Accessibility window scan: any visible non-bag application window during a strict session counts, even when neither focused nor active (OEM pop-up/floating view).
+- Scan on every windows-changed event and at most every 300ms otherwise; session brought front with reorder-to-front and re-checked after 600ms until the floating window is gone.
+- Bag, call, keyboard, shade and system windows untouched.
+
+# BlockOn 4.5.0 — logo theme + Achievement (versionCode 408)
+
+Orange logo theme, no green; Bag save fix; Study Start/Pause/Save landscape flip; Achievement Daily/Weekly/Monthly; Session page everywhere; no subjects.
+
 # BlockOn 4.4.0 — final notes round (versionCode 407)
 
 - Study Stopwatch first section: Study Cracker features in BlockOn theme — streak in the bell place, Studied today + goal progress, exam countdown, subjects, Timer paused row, Open timer (landscape flip), Add time manually. Pomodoro separate section (card/wave design from 4.3.3).

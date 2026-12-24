@@ -88,7 +88,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
         val scanNow = System.currentTimeMillis()
-        if (scanNow - lastWindowScanAt >= 700) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || scanNow - lastWindowScanAt >= 300) {
             lastWindowScanAt = scanNow
             if (checkFloatingWindows()) return
         }
@@ -126,8 +126,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
         try {
             val wins = windows ?: return false
             for (w in wins.sortedByDescending { it.layer }) {
+                // OEM floating windows (e.g. Gmail pop-up view) are often
+                // neither focused nor active while BlockOn stays underneath,
+                // so any visible non-bag application window counts.
                 if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                if (!w.isFocused && !w.isActive) continue
                 val root = try { w.root } catch (_: Exception) { null } ?: continue
                 val wpkg = root.packageName?.toString() ?: continue
                 if (wpkg == packageName || wpkg in bag) continue
@@ -136,7 +138,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 try { w.getBoundsInScreen(bounds) } catch (_: Exception) { continue }
                 val area = bounds.width().toLong() * bounds.height().toLong()
                 if (screenArea > 0 && area * 50 < screenArea) continue // tiny bubble
-                showBlock("session", wpkg)
+                showBlock("session", wpkg, force = true)
+                // Floating windows can survive one relaunch; re-check and
+                // bring the session front again until it is gone.
+                Handler(Looper.getMainLooper()).postDelayed({ checkFloatingWindows() }, 600)
                 return true
             }
         } catch (_: Exception) {}
@@ -394,16 +399,17 @@ class BlockOnAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun showBlock(reason: String, key: String) {
+    private fun showBlock(reason: String, key: String, force: Boolean = false) {
         val now = System.currentTimeMillis()
         val k = "$reason:$key"
-        if (k == lastBlockKey && now - lastBlockAt < 1200) return
+        if (!force && k == lastBlockKey && now - lastBlockAt < 1200) return
+        if (force && k == lastBlockKey && now - lastBlockAt < 400) return
         lastBlockKey = k; lastBlockAt = now
         try {
             startActivity(
                 Intent(this, BlockActivity::class.java)
                     .putExtra("reason", reason).putExtra("key", key)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             )
         } catch (_: Exception) {}
     }

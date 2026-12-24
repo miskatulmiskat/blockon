@@ -149,7 +149,7 @@ object Prefs {
         p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + mins * 60000L)
             .putInt("sessionMinutes", mins).putBoolean("sessionStudy", studyMode)
             // Focus is never study: no subject is recorded for focus sessions.
-            .putString("sessionSubject", if (studyMode) subject else "")
+            .putString("sessionSubject", "")
             .putBoolean("sessionStrict", true).putBoolean("sessionPomodoro", pomodoro)
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
             .putInt("pomoCycle", 1).putBoolean("pomoBreak", false)
@@ -207,7 +207,7 @@ object Prefs {
                     val segMin = if (start > 0) ((end - start) / 60000).toInt().coerceAtLeast(0) else 0
                     if (segMin > 0 && start > 0) {
                         addDaily(c, start, end, studyMode)
-                        val sub = if (studyMode) getStr(c, "sessionSubject") else ""
+                        val sub = ""
                         addHistory(c, SessionRec(start, end, segMin, if (studyMode) "Study" else "Focus", sub))
                         if (studyMode && sub.isNotBlank()) addSubjectMinutes(c, sub, segMin)
                         if (studyMode) bumpStreak(c)
@@ -251,7 +251,7 @@ object Prefs {
             ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0)) else 0
         if (actualMin > 0) {
             val studyMode = getBool(c, "sessionStudy")
-            val subject = if (studyMode) getStr(c, "sessionSubject") else ""
+            val subject = ""
             addDaily(c, start, end, studyMode)
             addHistory(c, SessionRec(start, end, actualMin, if (studyMode) "Study" else "Focus", subject))
             if (studyMode && subject.isNotBlank()) addSubjectMinutes(c, subject, actualMin)
@@ -265,6 +265,57 @@ object Prefs {
         if (actualMin > 0 && getBool(c, "remindDone", true))
             Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!", high = true)
         return actualMin
+    }
+
+    // ---- Study stopwatch (Start / Pause / Save) ----
+    // Wall-clock timestamps are the source of truth: a running study timer
+    // keeps counting after leaving the app, process death or reboot, and
+    // the elapsed time is rebuilt from the stored start on return.
+    // Keys: studyTimerRunning, studyTimerStartedAtMs, studyTimerAccumulatedMs.
+    fun studyTimerRunning(c: Context) = getBool(c, "studyTimerRunning") &&
+        getLong(c, "studyTimerStartedAtMs") > 0
+    fun studyTimerElapsedMs(c: Context, now: Long = System.currentTimeMillis()): Long {
+        val acc = getLong(c, "studyTimerAccumulatedMs").coerceAtLeast(0)
+        val started = getLong(c, "studyTimerStartedAtMs")
+        return acc + if (getBool(c, "studyTimerRunning") && started > 0)
+            (now - started).coerceAtLeast(0) else 0
+    }
+    fun startStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
+        if (studyTimerRunning(c)) return
+        p(c).edit().putBoolean("studyTimerRunning", true)
+            .putLong("studyTimerStartedAtMs", at).apply()
+    }
+    fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
+        if (!getBool(c, "studyTimerRunning")) return
+        p(c).edit().putBoolean("studyTimerRunning", false)
+            .putLong("studyTimerStartedAtMs", 0)
+            .putLong("studyTimerAccumulatedMs", studyTimerElapsedMs(c, at)).apply()
+    }
+    /**
+     * Save whole study minutes (no subject). Save pauses the timer and
+     * keeps the leftover seconds as the new accumulated time, so nothing
+     * is lost and Start resumes from there. With [stop] (Exit) the timer
+     * is fully cleared. Returns the minutes saved.
+     */
+    fun saveStudyTimer(c: Context, stop: Boolean = false,
+                       at: Long = System.currentTimeMillis()): Int {
+        val elapsed = studyTimerElapsedMs(c, at)
+        val minutes = (elapsed / 60000).toInt()
+        if (minutes >= 1) {
+            addManual(c, at - minutes * 60000L, minutes, "")
+            bumpStreak(c)
+        }
+        val e = p(c).edit().putBoolean("studyTimerRunning", false)
+            .putLong("studyTimerStartedAtMs", 0)
+        if (stop) e.putLong("studyTimerAccumulatedMs", 0)
+        else e.putLong("studyTimerAccumulatedMs", elapsed - minutes * 60000L)
+        e.apply()
+        return minutes
+    }
+    fun clearStudyTimer(c: Context) {
+        p(c).edit().putBoolean("studyTimerRunning", false)
+            .putLong("studyTimerStartedAtMs", 0)
+            .putLong("studyTimerAccumulatedMs", 0).apply()
     }
     fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
     fun splitByDay(start: Long, end: Long): Map<String, Long> {

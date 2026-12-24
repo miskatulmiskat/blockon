@@ -71,12 +71,12 @@ import kotlin.math.roundToInt
         T(text, 16, Color(0xFF1A0E00), true)
     }
 }
-@Composable fun GhostBtn(text: String, modifier: Modifier = Modifier, color: Color = Ocean.Aqua, onClick: () -> Unit) {
+@Composable fun GhostBtn(text: String, modifier: Modifier = Modifier, color: Color = Ocean.Orange, onClick: () -> Unit) {
     Box(modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, color.copy(alpha = .6f), RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 18.dp, vertical = 11.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
 }
 /** Small themed pill button (onboarding Skip / Back, header Support). */
-@Composable fun SmallBtn(text: String, color: Color = Ocean.Aqua, onClick: () -> Unit) {
+@Composable fun SmallBtn(text: String, color: Color = Ocean.Orange, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = .14f))
         .border(1.dp, color.copy(alpha = .55f), RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
@@ -200,7 +200,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Aqua, unfocusedLabelColor = Ocean.Muted),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
 }
 @Composable fun TextFieldOcean(label: String, value: String, onChange: (String) -> Unit) {
@@ -210,7 +210,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Aqua, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Aqua, unfocusedLabelColor = Ocean.Muted),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
 }
 
@@ -219,8 +219,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable private fun StepperColumn(value: Int, label: String, onStep: (Int) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(12.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Aqua.copy(alpha = .5f), RoundedCornerShape(12.dp))
-            .clickable { onStep(1) }, contentAlignment = Alignment.Center) { T("+", 20, Ocean.Aqua, true) }
+            .border(1.dp, Ocean.Orange.copy(alpha = .5f), RoundedCornerShape(12.dp))
+            .clickable { onStep(1) }, contentAlignment = Alignment.Center) { T("+", 20, Ocean.Orange, true) }
         T(value.toString().padStart(2, '0'), 40, Ocean.Text, true)
         T(label, 12, Ocean.Muted)
         Spacer(Modifier.height(4.dp))
@@ -261,8 +261,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 5, 10, 15, 25, 30, 45).forEach { m ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                    .background(if (total % 60 == m) Ocean.Aqua else Ocean.Bg)
-                    .border(1.dp, if (total % 60 == m) Ocean.Aqua else Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))
+                    .background(if (total % 60 == m) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (total % 60 == m) Ocean.Orange else Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))
                     .clickable { total = ((total / 60) * 60 + m).coerceIn(minMinutes, maxMinutes) }
                     .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                     T("$m", 13, if (total % 60 == m) Color(0xFF10131A) else Ocean.Text, total % 60 == m)
@@ -271,7 +271,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         }
         T("minutes", 12, Ocean.Muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
         Spacer(Modifier.height(12.dp))
-        T("Total: ${fmtMin(total)}", 15, Ocean.Aqua, true, Modifier.align(Alignment.CenterHorizontally))
+        T("Total: ${fmtMin(total)}", 15, Ocean.Orange, true, Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(14.dp))
         PrimaryBtn("Set time", Modifier.fillMaxWidth()) { onConfirm(total); onDismiss() }
     }
@@ -351,8 +351,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             }, contentAlignment = Alignment.Center) {
             // highlighted pill exactly on the centre row
             Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
-                .background(Ocean.Aqua.copy(alpha = .16f))
-                .border(1.dp, Ocean.Aqua.copy(alpha = .65f), RoundedCornerShape(999.dp)))
+                .background(Ocean.Orange.copy(alpha = .16f))
+                .border(1.dp, Ocean.Orange.copy(alpha = .65f), RoundedCornerShape(999.dp)))
             val centerIndex = (scroll.value / itemPx).roundToInt()
             for (i in (centerIndex - 3)..(centerIndex + 3)) {
                 if (i !in values.indices) continue
@@ -420,7 +420,9 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun BagRow(launch: Boolean = true, onEdit: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val bag = Prefs.bag(ctx).toList()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Row(Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp,
+            if (onEdit == null) Alignment.CenterHorizontally else Alignment.Start),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
             .clickable {
@@ -444,11 +446,13 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
                 }
                 .clickable { onEdit?.invoke() }, contentAlignment = Alignment.Center) {
-                T("+", 22, Ocean.Aqua, true)
+                T("+", 22, Ocean.Orange, true)
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (onEdit != null) SmallBtn("Edit") { onEdit() }
+        if (onEdit != null) {
+            Spacer(Modifier.weight(1f))
+            SmallBtn("Edit") { onEdit() }
+        }
     }
 }
 
@@ -475,12 +479,11 @@ object InboxStore {
     /** Seeds update notes once, locally. Returns all items, newest first. */
     fun items(c: Context): List<InboxItem> {
         val list = load(c)
-        if (!Prefs.getBool(c, "inboxSeed440")) {
-            list.add(0, InboxItem("v440", "BlockOn 4.4.0 is here",
-                "Study is back with today, goal, exam and manual time. Bigger Shield and Ocean, " +
-                "GitHub-style study calendar, one merged focus/block screen and a flip timer in BlockOn theme.",
+        if (!Prefs.getBool(c, "inboxSeed450")) {
+            list.add(0, InboxItem("v451", "BlockOn 4.5.1 is here",
+                "Logo orange theme, Achievement badges, Bag fix and Start Study landscape flip timer.",
                 System.currentTimeMillis(), false))
-            save(c, list); Prefs.setBool(c, "inboxSeed440", true)
+            save(c, list); Prefs.setBool(c, "inboxSeed450", true)
         }
         if (!Prefs.getBool(c, "inboxSeed432")) {
             list.add(0, InboxItem("v433", "BlockOn 4.3.3 is here",
@@ -495,8 +498,8 @@ object InboxStore {
         }
         if (!Prefs.getBool(c, "inboxSeed430")) {
             list.add(0, InboxItem("v430", "BlockOn 4.3.0 is here",
-                "Scroll-wheel time pickers, a cleaner header and bottom bar, and a flip " +
-                "table timer with subject switching and Pomodoro built in. " +
+                "Scroll-wheel time pickers, a cleaner header and bottom bar, and " +
+                "a flip timer with Pomodoro built in. " +
                 "Thank you for diving with BlockOn.",
                 System.currentTimeMillis(), false))
             save(c, list); Prefs.setBool(c, "inboxSeed430", true)

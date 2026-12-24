@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Prefs.scheduleRoutines(this)
         if (Prefs.sessionRunning(this)) FocusService.start(this)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.Aqua, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
     }
     override fun onResume() { super.onResume(); if (Prefs.sessionRunning(this)) FocusService.start(this) }
 }
@@ -99,13 +99,13 @@ class MainActivity : ComponentActivity() {
                         LogoImage(104); Spacer(Modifier.height(18.dp))
                         T("Welcome to BlockOn", 29, Ocean.Text, true)
                         Spacer(Modifier.height(8.dp))
-                        T("Block distractions, dive into focus, and watch your study grow.", 15, Ocean.Muted)
+                        T("Block distractions, focus deep, and watch your study grow.", 15, Ocean.Muted)
                     }
                     step in 1..3 -> {
                         val slides = listOf(
                             Triple(Icons.Filled.Shield, "Block distractions", "Start a dive and distracting apps stay blocked until it ends. Calls and your bag apps always work."),
-                            Triple(Icons.Filled.MenuBook, "Track your study", "Subjects, streaks, an exam countdown and a flip table timer for study sessions."),
-                            Triple(Icons.Filled.Waves, "Grow your ocean", "Every study hour grows your Ocean and unlocks sea creatures."))
+                            Triple(Icons.Filled.MenuBook, "Track your study", "Streaks, an exam countdown and a flip table timer for study sessions."),
+                            Triple(Icons.Filled.EmojiEvents, "Earn achievements", "Every study hour builds your streak and unlocks new achievements."))
                         val s = slides[step - 1]
                         Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
                             .border(1.dp, Ocean.Aqua.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
@@ -268,10 +268,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var query by remember { mutableStateOf("") }
     val apps = remember { Apps.launchable(ctx) }
     val phone = Apps.defaultPhone(ctx)
+    // Commit synchronously (not apply): select + Done must persist even
+    // if the process dies right after, and Dive re-reads on close.
+    fun saveBag(next: MutableSet<String>) {
+        bag = next
+        Prefs.p(ctx).edit().putStringSet("bagApps", next.toSet()).commit()
+    }
     if (onDone != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             T("Your bag · ${bag.size}/4", 17, Ocean.Text, true, Modifier.weight(1f))
-            PrimaryBtn("Done") { onDone() }
+            PrimaryBtn("Done") { saveBag(bag); onDone() }
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -286,7 +292,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         bag.forEach { pkg ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
-                GhostBtn("Remove", color = Ocean.Danger) { bag = (bag - pkg).toMutableSet(); Prefs.setSet(ctx, "bagApps", bag) }
+                GhostBtn("Remove", color = Ocean.Danger) { saveBag((bag - pkg).toMutableSet()) }
             }
         }
     }
@@ -300,13 +306,13 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     shown.forEach { app ->
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ocean.Card).clickable {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
-            else { bag = (bag + app.pkg).toMutableSet(); Prefs.setSet(ctx, "bagApps", bag) }
+            else saveBag((bag + app.pkg).toMutableSet())
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp)); T(app.label, 16, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.Aqua, true)
         }
         Spacer(Modifier.height(6.dp))
     }
-    if (onDone != null) { Spacer(Modifier.height(6.dp)); PrimaryBtn("Done", Modifier.fillMaxWidth()) { onDone() } }
+    if (onDone != null) { Spacer(Modifier.height(6.dp)); PrimaryBtn("Done", Modifier.fillMaxWidth()) { saveBag(bag); onDone() } }
 }
 
 @Composable fun MainShell(refresh: Int, bump: () -> Unit) {
@@ -348,7 +354,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
  * no raised centre circle), one shared height, icon and label sizes.
  */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Ocean" to Icons.Filled.Water)
+    val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Achievement" to Icons.Filled.EmojiEvents)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(5.dp),
@@ -361,7 +367,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, name, tint = if (sel) Color(0xFF1A0E00) else Ocean.Muted, modifier = Modifier.size(22.dp))
-                    T(name, 11, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                    T(name, if (name.length > 7) 10 else 11, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
                 }
             }
         }

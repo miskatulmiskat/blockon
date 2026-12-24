@@ -10,8 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,81 +17,82 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
 
 @Composable fun ShieldBadge() { LogoImage(104) }
 
+/**
+ * The one and only block surface: the default Session page.
+ * Whatever the block reason (session, routine, limit, reels, website)
+ * the same Session design is shown — logo + "Focus mode on", the big
+ * session countdown, locked-until, progress, and the Bag pinned to the
+ * bottom. There is no separate block page and no "Back to focus" page;
+ * Back returns to the Session page in MainActivity.
+ */
 class BlockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val reason = intent.getStringExtra("reason") ?: "session"
-        val key = intent.getStringExtra("key") ?: ""
+        // The reason/key extras are accepted for compatibility with the
+        // blocking service but never change what is shown.
+        @Suppress("UNUSED_VARIABLE") val reason = intent.getStringExtra("reason") ?: "session"
+        @Suppress("UNUSED_VARIABLE") val key = intent.getStringExtra("key") ?: ""
+        Prefs.reconcileSession(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
-                // Merged design: the block screen IS the session screen —
-                // logo + Focus dive, big countdown, locked-until, progress,
-                // Back to focus, Bag pinned at the bottom. Same everywhere.
                 var now by remember { mutableStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        delay(500)
+                        Prefs.reconcileSession(this@BlockActivity)
+                        now = System.currentTimeMillis()
+                    }
+                }
                 val end = Prefs.sessionEnd(this@BlockActivity)
                 val planned = Prefs.getInt(this@BlockActivity, "sessionMinutes", 25)
                 val start = Prefs.getLong(this@BlockActivity, "sessionStartMs")
                 val leftMs = (end - now).coerceAtLeast(0)
                 val frac = if (planned > 0 && start > 0 && end > 0)
                     ((now - start).toFloat() / (planned * 60000f)).coerceIn(0f, 1f) else 0f
-                val (title, sub) = when (reason) {
-                    "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} · resets at midnight"
-                    "reels" -> "Short videos are off" to "Reels / Shorts blocked"
-                    "website" -> "Website blocked" to key
-                    "routine" -> "Routine time" to "Back after your routine"
-                    else -> "Focus dive" to if (end > 0) "Locked until ${clock(end)}" else "Focus running"
-                }
                 OceanBg {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
+                    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
+                        // Header: logo + Focus mode on
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            LogoImage(38); Spacer(Modifier.width(10.dp))
-                            T(title, 16, Ocean.Aqua, true)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (end > 0) {
-                            val sec = leftMs / 1000
-                            T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
-                                sec / 3600, sec / 60 % 60, sec % 60), 70, Ocean.Text, true)
-                            Spacer(Modifier.height(8.dp))
-                        } else {
-                            ShieldBadge(); Spacer(Modifier.height(14.dp))
-                        }
-                        T(sub, 17, Ocean.Orange, true)
-                        if (reason == "limit") {
-                            Spacer(Modifier.height(14.dp))
-                            val limit = Prefs.limits(this@BlockActivity)[key] ?: 0
-                            val used = (Apps.usageTodayMs(this@BlockActivity, key) / 60000).toInt()
-                            val usedFrac = if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 1f
-                            T("Used ${fmtMin(used)} of ${fmtMin(limit)} today · opens ${Prefs.opensToday(this@BlockActivity, key)}${Prefs.openLimits(this@BlockActivity)[key]?.let { "/$it" } ?: ""}",
-                                14, Ocean.Muted)
-                            Spacer(Modifier.height(8.dp))
-                            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
-                                Box(Modifier.fillMaxWidth(usedFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                                    .background(Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))))
-                            }
-                        } else if (end > 0) {
-                            Spacer(Modifier.height(18.dp))
-                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
-                                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                                    .background(Ocean.Aqua))
+                            LogoImage(42)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                T("BlockOn", 18, Ocean.Text, true)
+                                T("Focus mode on", 14, Ocean.Orange, true)
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        PrimaryBtn("Back to focus", Modifier.fillMaxWidth()) {
-                            startActivity(Intent(this@BlockActivity, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                            finish()
+                        // Logo fills the middle gap above the countdown
+                        LogoImage(112)
+                        Spacer(Modifier.height(20.dp))
+                        T("Focus mode on", 20, Ocean.Orange, true)
+                        Spacer(Modifier.height(10.dp))
+                        val sec = leftMs / 1000
+                        T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                            sec / 3600, sec / 60 % 60, sec % 60), 72, Ocean.Text, true)
+                        Spacer(Modifier.height(8.dp))
+                        T(if (end > now) "Locked until ${clock(end)}" else "Stay focused",
+                            17, Ocean.Muted, true)
+                        Spacer(Modifier.height(20.dp))
+                        Box(Modifier.fillMaxWidth().height(8.dp)
+                            .clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
+                            Box(Modifier.fillMaxWidth(frac).fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Brush.horizontalGradient(
+                                    listOf(Color(0xFFFFB36E), Ocean.Orange))))
                         }
-                        Spacer(Modifier.height(12.dp))
-                        BagCard(launch = true, slot = 50)
+                        Spacer(Modifier.weight(1f))
+                        // Bag pinned to the bottom, centred full width
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            BagCard(launch = true, slot = 50)
+                        }
                     }
                 }
             }
@@ -101,7 +100,8 @@ class BlockActivity : ComponentActivity() {
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 }
@@ -125,9 +125,10 @@ class PauseActivity : ComponentActivity() {
                         Spacer(Modifier.height(6.dp))
                         T("Opening ${Apps.label(this@PauseActivity, pkg)} in $secondsLeft…", 16, Ocean.Muted)
                         Spacer(Modifier.height(24.dp))
-                        Box(Modifier.size(130.dp).scale(scale).clip(CircleShape).background(Ocean.Aqua.copy(alpha = .25f))
-                            .border(2.dp, Ocean.Aqua, CircleShape),
-                            contentAlignment = Alignment.Center) { T("$secondsLeft", 40, Ocean.Aqua, true) }
+                        Box(Modifier.size(130.dp).scale(scale).clip(CircleShape)
+                            .background(Ocean.Orange.copy(alpha = .22f))
+                            .border(2.dp, Ocean.Orange, CircleShape),
+                            contentAlignment = Alignment.Center) { T("$secondsLeft", 40, Ocean.Orange, true) }
                         Spacer(Modifier.height(28.dp))
                         if (secondsLeft <= 0) {
                             PrimaryBtn("Close", Modifier.fillMaxWidth()) {
@@ -137,7 +138,7 @@ class PauseActivity : ComponentActivity() {
                                 finish()
                             }
                             Spacer(Modifier.height(12.dp))
-                            GhostBtn("Open anyway") {
+                            GhostBtn("Open anyway", color = Ocean.Orange) {
                                 Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg", System.currentTimeMillis() + 5 * 60000)
                                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
                                 finish()

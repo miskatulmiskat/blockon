@@ -28,10 +28,15 @@ import androidx.compose.ui.unit.sp
 import com.miskatul.blockon.R
 import kotlin.math.*
 
+/**
+ * Logo-orange theme (object/property names kept for call-site
+ * compatibility): dark warm navy fading to black-orange, warm card,
+ * and [Aqua] is now a warm amber accent — no green/aqua anywhere.
+ */
 object Ocean {
-    val Bg = Color(0xFF040814); val BgTop = Color(0xFF0E2A4F); val Card = Color(0xFF0C1F3D)
-    val Orange = Color(0xFFFF8A2B); val Aqua = Color(0xFF3EF2D0); val Text = Color(0xFFEAF4FF)
-    val Muted = Color(0xFF8FB0CC); val Danger = Color(0xFFFF5C6C)
+    val Bg = Color(0xFF070503); val BgTop = Color(0xFF141826); val Card = Color(0xFF1B140E)
+    val Orange = Color(0xFFFF8A2B); val Aqua = Color(0xFFFFB36E); val Text = Color(0xFFFFF3E6)
+    val Muted = Color(0xFFC7B299); val Danger = Color(0xFFFF5A4E)
 }
 val SpaceGrotesk = FontFamily(Font(R.font.space_grotesk))
 
@@ -45,12 +50,12 @@ fun ShieldMark(modifier: Modifier = Modifier, color: Color = Ocean.Orange) {
         modifier = modifier.size(120.dp).clip(RoundedCornerShape(24.dp)))
 }
 
-/** Custom, distinct dialer icon: green rounded square + white handset. */
+/** Custom, distinct dialer icon: orange rounded square + white handset. */
 @Composable
 fun DialerIcon(modifier: Modifier = Modifier) {
     Canvas(modifier.size(44.dp)) {
         val u = size.minDimension / 100f
-        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF2EE06F), Color(0xFF12A94B))),
+        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFFB36E), Color(0xFFFF7A1A))),
             cornerRadius = CornerRadius(26f * u))
         val handset = Path().apply {
             // classic handset silhouette, drawn in a 100x100 box
