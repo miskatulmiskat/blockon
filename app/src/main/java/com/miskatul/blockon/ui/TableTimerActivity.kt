@@ -3,20 +3,29 @@ package com.miskatul.blockon.ui
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,6 +38,11 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
+/**
+ * Flip table timer (landscape, immersive).
+ * Extras: mode = "study" (stopwatch, records study time on stop),
+ * "pomodoro" / "focus" (countdown to the running session end), subject.
+ */
 class TableTimerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,79 +51,147 @@ class TableTimerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        setContent { TableTimerScreen(onExit = { finish() }) }
+        val mode = intent?.getStringExtra("mode") ?: "focus"
+        val subject = intent?.getStringExtra("subject") ?: ""
+        setContent { TableTimerScreen(mode, subject) { finish() } }
     }
 }
 
 @Composable
-fun TableTimerScreen(onExit: () -> Unit) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+private fun FlipCard(value: String, fontSize: Int, modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(28.dp)).background(Color(0xFF1C1C1C)),
+        contentAlignment = Alignment.Center) {
+        AnimatedContent(targetState = value, label = "flip",
+            transitionSpec = {
+                (slideInVertically(tween(420)) { -it / 2 } + fadeIn(tween(420)))
+                    .togetherWith(slideOutVertically(tween(420)) { it / 2 } + fadeOut(tween(420)))
+            }) { v ->
+            Text(v, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold,
+                fontFamily = SpaceGrotesk, maxLines = 1, softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"))
+        }
+        // flip seam across the middle of the card
+        Box(Modifier.fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = .85f))
+            .align(Alignment.Center))
+    }
+}
+
+@Composable
+fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () -> Unit) {
+    val ctx = LocalContext.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var controls by remember { mutableStateOf(true) }
     var taps by remember { mutableStateOf(0) }
-    var mode by remember { mutableStateOf(Prefs.getStr(ctx, "tableMode", "Study")) }
-    var style by remember { mutableStateOf(Prefs.getStr(ctx, "tableStyle", "Ocean")) }
-    var dim by remember { mutableStateOf(Prefs.getBool(ctx, "tableDim")) }
-    // study stopwatch state persisted
-    var startedAt by remember { mutableStateOf(Prefs.getLong(ctx, "tableStartedAt")) }
-    var savedMs by remember { mutableStateOf(Prefs.getLong(ctx, "tableSavedMs")) }
+    // study stopwatch: runs from open, pause accumulates
+    var startedAt by remember { mutableStateOf(if (mode == "study") System.currentTimeMillis() else 0L) }
+    var savedMs by remember { mutableStateOf(0L) }
+    var recorded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(200) } }
-    LaunchedEffect(taps) { delay(3000); controls = false }
-    val shift = (now / 60000 % 5).toInt() - 2
-    val elapsed = savedMs + if (startedAt > 0) now - startedAt else 0
-    val sessionLeft = Prefs.sessionEnd(ctx) - now
-    val time = when (mode) {
-        "Clock" -> SimpleDateFormat("hh:mm:ss", Locale.US).format(Date(now))
-        "Pomodoro" -> {
-            val s = (sessionLeft.coerceAtLeast(0)) / 1000
-            String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-        }
-        else -> { val s = elapsed / 1000; String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
-    }
-    val bg = when (style) { "Pure black" -> Color.Black; "Neon" -> Color(0xFF050510); "Flip" -> Color(0xFF0A0A0A); else -> Ocean.Bg }
-    val fg = when (style) { "Neon" -> Ocean.Aqua; "Flip" -> Color.White; else -> Ocean.Text }
-    val width = LocalConfiguration.current.screenWidthDp
-    val big = with(LocalDensity.current) { (width / 6).dp.toSp() }
-    Box(Modifier.fillMaxSize().background(bg)
-        .clickable(remember { MutableInteractionSource() }, null) { controls = true; taps++ },
-        contentAlignment = Alignment.Center) {
-        Column(Modifier.offset((shift * 4).dp, (shift * 3).dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (style == "Flip") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    time.split(":").forEach { part ->
-                        Box(Modifier.background(Color(0xFF1C1C1C), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                            Text(part, color = fg.copy(alpha = if (dim) .55f else 1f), fontSize = big, fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
-                        }
-                    }
-                }
-            } else {
-                Text(time, color = fg.copy(alpha = if (dim) .55f else 1f), fontSize = big, fontWeight = FontWeight.Bold,
-                    fontFamily = SpaceGrotesk, maxLines = 1, softWrap = false, style = TextStyle(fontFeatureSettings = "tnum"))
+    LaunchedEffect(taps) { delay(3500); controls = false }
+
+    val elapsedMs = savedMs + if (startedAt > 0) now - startedAt else 0
+    fun stopAndExit() {
+        if (mode == "study" && !recorded) {
+            recorded = true
+            val minutes = (elapsedMs / 60000).toInt()
+            if (minutes >= 1) {
+                Prefs.addManual(ctx, System.currentTimeMillis() - elapsedMs, minutes, subject)
+                Prefs.bumpStreak(ctx)
             }
-            Text(SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date(now)), color = Ocean.Muted, fontSize = 22.sp, fontFamily = SpaceGrotesk)
-            Text(mode, color = Ocean.Aqua, fontSize = 14.sp, fontFamily = SpaceGrotesk)
         }
-        AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row {
-                    listOf("Study", "Pomodoro", "Clock").forEach { m ->
-                        TextButton(onClick = { mode = m; Prefs.setStr(ctx, "tableMode", m) }) { Text(m, color = if (mode == m) Ocean.Orange else Ocean.Muted) }
+        onExit()
+    }
+    BackHandler { stopAndExit() }
+
+    val onBreak = Prefs.getBool(ctx, "pomoBreak") || Prefs.getBool(ctx, "pomodoroBreak")
+    val sessionEnd = Prefs.sessionEnd(ctx)
+    val totalSeconds = when (mode) {
+        "study" -> elapsedMs / 1000
+        // focus/pomodoro count down to the session end; with no session, show the clock
+        else -> if (sessionEnd > 0) ((sessionEnd - now).coerceAtLeast(0)) / 1000
+                else { val c = Calendar.getInstance(); (c.get(Calendar.HOUR_OF_DAY) * 3600 +
+                    c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)).toLong() }
+    }
+    val hh = (totalSeconds / 3600).toString().padStart(2, '0')
+    val mm = ((totalSeconds / 60) % 60).toString().padStart(2, '0')
+    val ss = (totalSeconds % 60).toString().padStart(2, '0')
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+        .clickable(remember { MutableInteractionSource() }, null) { controls = true; taps++ }) {
+        val cardW = maxWidth * 0.40f
+        val cardH = maxHeight * 0.66f
+        val fontSize = (maxWidth.value * 0.30f).toInt().coerceIn(72, 280)
+
+        // date left, weekday right
+        Row(Modifier.fillMaxWidth().padding(start = 76.dp, end = 36.dp, top = 26.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
+                color = Color(0xFF9A9A9A), fontSize = 21.sp, fontFamily = SpaceGrotesk, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(SimpleDateFormat("EEEE", Locale.US).format(Date(now)),
+                color = Color(0xFF9A9A9A), fontSize = 21.sp, fontFamily = SpaceGrotesk, maxLines = 1)
+        }
+        if (mode == "study" && subject.isNotBlank()) {
+            Text(subject, color = Ocean.Aqua, fontSize = 17.sp, fontFamily = SpaceGrotesk,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 26.dp), maxLines = 1)
+        }
+
+        // two charcoal flip cards
+        Row(Modifier.align(Alignment.Center).padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            FlipCard(hh, fontSize, Modifier.size(cardW, cardH))
+            FlipCard(mm, fontSize, Modifier.size(cardW, cardH))
+        }
+
+        // seconds, bottom-right
+        Text(ss, color = Color(0xFF8A8A8A), fontSize = 30.sp, fontWeight = FontWeight.Bold,
+            fontFamily = SpaceGrotesk, maxLines = 1,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 24.dp))
+
+        // pomodoro break overlay
+        if (mode == "pomodoro" && onBreak) {
+            val breathe by rememberInfiniteTransition(label = "rest").animateFloat(0.85f, 1.12f,
+                infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .78f)),
+                contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(120.dp).scale(breathe).clip(CircleShape)
+                        .background(Ocean.Aqua.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(64.dp).clip(CircleShape).background(Ocean.Aqua.copy(alpha = .5f)))
                     }
-                    listOf("Flip", "Neon", "Ocean", "Pure black").forEach { s ->
-                        TextButton(onClick = { style = s; Prefs.setStr(ctx, "tableStyle", s) }) { Text(s, color = if (style == s) Ocean.Orange else Ocean.Muted) }
-                    }
+                    Spacer(Modifier.height(26.dp))
+                    Text("It's break time", color = Color.White, fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Rest your eyes. Breathe in, breathe out.", color = Color(0xFFBDBDBD),
+                        fontSize = 18.sp, fontFamily = SpaceGrotesk)
+                    Spacer(Modifier.height(10.dp))
+                    Text("$mm:$ss left", color = Ocean.Aqua, fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                 }
-                Row {
-                    TextButton(onClick = {
-                        if (startedAt > 0) { savedMs = elapsed; startedAt = 0 } else startedAt = System.currentTimeMillis()
-                        Prefs.setLong(ctx, "tableStartedAt", startedAt); Prefs.setLong(ctx, "tableSavedMs", savedMs)
-                    }) { Text(if (startedAt > 0) "Pause" else "Start", color = Ocean.Aqua) }
-                    TextButton(onClick = {
-                        if (elapsed > 60000) Prefs.addManual(ctx, System.currentTimeMillis() - elapsed, (elapsed / 60000).toInt(), Prefs.getStr(ctx, "sessionSubject"))
-                        savedMs = 0; startedAt = 0; Prefs.setLong(ctx, "tableStartedAt", 0); Prefs.setLong(ctx, "tableSavedMs", 0)
-                    }) { Text("Stop", color = Ocean.Orange) }
-                    TextButton(onClick = { dim = !dim; Prefs.setBool(ctx, "tableDim", dim) }) { Text("Dim", color = Ocean.Muted) }
-                    TextButton(onClick = onExit) { Text("Exit", color = Ocean.Muted) }
+            }
+        }
+
+        // controls: X top-left, green play/pause bottom-right (study stopwatch)
+        AnimatedVisibility(controls, Modifier.align(Alignment.TopStart).padding(20.dp),
+            enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0xFF262626))
+                .clickable { stopAndExit() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, "Stop and exit", tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+        if (mode == "study") {
+            AnimatedVisibility(controls, Modifier.align(Alignment.BottomEnd).padding(end = 92.dp, bottom = 20.dp),
+                enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFF22C55E))
+                    .clickable {
+                        if (startedAt > 0) { savedMs = elapsedMs; startedAt = 0 }
+                        else startedAt = System.currentTimeMillis()
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(if (startedAt > 0) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (startedAt > 0) "Pause" else "Play",
+                        tint = Color.White, modifier = Modifier.size(30.dp))
                 }
             }
         }

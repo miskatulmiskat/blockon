@@ -6,17 +6,33 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
+
+@Composable fun ShieldBadge() {
+    Box(contentAlignment = Alignment.Center) {
+        LogoImage(150)
+        Box(Modifier.align(Alignment.BottomEnd).size(52.dp).clip(CircleShape)
+            .background(Ocean.Card).border(2.dp, Ocean.Aqua, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Shield, "Strict shield", tint = Ocean.Aqua, modifier = Modifier.size(30.dp))
+        }
+    }
+}
 
 class BlockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,25 +44,30 @@ class BlockActivity : ComponentActivity() {
                 OceanBg {
                     Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
-                        Misku(Mood.SLEEPING, Modifier.size(170.dp), animate = !Prefs.getBool(this@BlockActivity, "reduceMotion"))
+                        ShieldBadge()
+                        Spacer(Modifier.height(22.dp))
                         val left = ((Prefs.sessionEnd(this@BlockActivity) - System.currentTimeMillis()) / 60000).toInt().coerceAtLeast(0)
                         val (title, sub) = when (reason) {
-                            "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} resets at midnight."
-                            "reels" -> "Short videos are off" to "Reels / Shorts are blocked by Shield."
-                            "website" -> "Website blocked" to "$key is on your blocked list."
-                            "routine" -> "Routine time" to "This app is blocked during your routine."
-                            else -> "Shh… diving" to "$left min left. Back to focus."
+                            "limit" -> "Limit reached" to "${Apps.label(this@BlockActivity, key)} resets at midnight. Strict limit is on."
+                            "reels" -> "Short videos are off" to "Reels / Shorts are Strict-blocked by Shield."
+                            "website" -> "Website blocked" to "$key is on your Strict blocked list."
+                            "routine" -> "Routine time" to "This app is Strict-blocked during your routine."
+                            else -> "Strict dive running" to "$left min left. Strict mode is always on — back to focus."
                         }
                         T(title, 30, Ocean.Text, true)
+                        Spacer(Modifier.height(6.dp))
                         T(sub, 16, Ocean.Muted)
                         if (reason == "limit") {
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(20.dp))
                             val limit = Prefs.limits(this@BlockActivity)[key] ?: 0
                             val used = (Apps.usageTodayMs(this@BlockActivity, key) / 60000).toInt()
-                            Box(contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(progress = { if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 1f },
-                                    modifier = Modifier.size(110.dp), color = Ocean.Danger, trackColor = Ocean.Card)
-                                T("$used/$limit", 16, Ocean.Text, true)
+                            val frac = if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 1f
+                            T("Used ${fmtMin(used)} of ${fmtMin(limit)} today · opens ${Prefs.opensToday(this@BlockActivity, key)}${Prefs.openLimits(this@BlockActivity)[key]?.let { "/$it" } ?: ""}",
+                                14, Ocean.Muted)
+                            Spacer(Modifier.height(8.dp))
+                            Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Card)) {
+                                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
+                                    .background(Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))))
                             }
                         }
                         Spacer(Modifier.height(28.dp))
@@ -85,11 +106,14 @@ class PauseActivity : ComponentActivity() {
                 OceanBg {
                     Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
-                        Misku(Mood.HAPPY, Modifier.size(130.dp))
+                        ShieldBadge()
+                        Spacer(Modifier.height(20.dp))
                         T("Take a breath", 28, Ocean.Text, true)
+                        Spacer(Modifier.height(6.dp))
                         T("Opening ${Apps.label(this@PauseActivity, pkg)} in $secondsLeft…", 16, Ocean.Muted)
                         Spacer(Modifier.height(24.dp))
-                        Box(Modifier.size(130.dp).scale(scale).clip(CircleShape).background(Ocean.Aqua.copy(alpha = .25f)),
+                        Box(Modifier.size(130.dp).scale(scale).clip(CircleShape).background(Ocean.Aqua.copy(alpha = .25f))
+                            .border(2.dp, Ocean.Aqua, CircleShape),
                             contentAlignment = Alignment.Center) { T("$secondsLeft", 40, Ocean.Aqua, true) }
                         Spacer(Modifier.height(28.dp))
                         if (secondsLeft <= 0) {

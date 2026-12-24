@@ -4,20 +4,26 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.1.0
-- **Dive** — Focus only (no study UI): Timer/Pomodoro, Depth Dial (one turn = 60 min, up to 12h, Strict max 4h), presets, Bag Phone + 4, Normal/Strict, focus sounds, Hold to Dive
-- **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Bag, Normal/Strict, sounds, table timer. Only Study sessions count as study time
-- **Misku** — original panda mascot with diving mask and orange snorkel
-- **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking, Reels/Shorts blocking, 5-second pause
+## Version 4.2.0
+- **Dive** — Focus only (never counted as study): Timer/Pomodoro, Depth Dial up to 4h, presets, Bag Phone + 4, Hold to Dive
+- **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Bag, table timer. Only Study sessions count as study time
+- **Always strict** — every session is strict: it cannot be paused or ended early, and only Bag apps (plus Phone/calls) open during it. Pressing Home or Back to the launcher returns to the session screen
+- **Pomodoro** — break and back-to-focus notifications; break state is stored for the landscape table-timer overlay, and apps can open during breaks if that option is on
+- **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking in browsers, custom tabs and in-app WebViews, Reels/Shorts blocking, 5-second pause before chosen apps. A site merely mentioned in a chat message does not trigger a block — only an address-bar-like URL does
 - **Stats** — Day/Week/Month, goal ring, bars, subject split, calendar heatmap, manual time, weekly report card share
 - **Ocean** — sea creatures unlock at 1/5/10/25/50/100 study hours, Meet the creator, Support
-- **Table timer** — landscape Flip/Neon/Ocean/Pure black, auto-hide controls, dim, burn-in shift
+- **Landscape flip timer** — two charcoal flip cards, date/day, seconds, tap-to-show controls
+- Sessions run from stored start/end timestamps, so they survive the app being killed, a reboot, or the phone being off past the end — an expired session is finished at its scheduled end, and Pomodoro phases advance to the correct cycle
+- Calls, the notification shade, keyboard, Settings and file/photo pickers are never blocked
 - Splash, onboarding, per-permission setup with restricted-settings and OEM guidance
-- Support: bKash/Nagad Send Money 01788576615 (tap to copy). Rocket card hidden (no number given)
+- Support: bKash/Nagad Send Money 01788576615 (tap to copy)
 - Package `com.miskatul.blockon`, English only, data on device (SharedPreferences)
 
 ## Build
 GitHub Actions builds the release APK (`.github/workflows/build-apk.yml`). Optional same-key signing via `BLOCKON_KEYSTORE_*` secrets; without them the APK is debug-signed.
 
 ## Privacy
-Accessibility is used only to see which app or website is on screen to block distractions. Nothing is collected or sent anywhere. Phone calls always work; BlockOn is never the dialer.
+Accessibility is used only to see which app or website address is on screen to block distractions. Nothing is collected or sent anywhere. Phone calls always work; BlockOn is never the dialer.
+
+## Honest limits
+Website and Reels/Shorts detection is accessibility best-effort: it reads address-bar-like URL nodes (view id, editable field, toolbar, top-of-window URL) in known browsers, custom tabs and WebViews, so a browser or app that exposes no URL node cannot be matched, and a page that only mentions a blocked site in its text is deliberately not blocked. Blocking needs Accessibility (and, for limits, Usage access) to stay enabled; Android does not let any app block Settings or the power menu, so strict mode is strong friction, not a device-owner lock. Session timing uses wall-clock timestamps, so changing the phone clock changes the remaining time.

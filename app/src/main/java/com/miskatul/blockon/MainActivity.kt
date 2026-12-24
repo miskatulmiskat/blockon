@@ -2,7 +2,7 @@ package com.miskatul.blockon
 
 import android.app.DatePickerDialog
 import android.content.Intent
-import android.media.*
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -23,53 +23,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.*
-
-object SoundPlayer {
-    private var track: AudioTrack? = null
-    private var thread: Thread? = null
-    @Volatile private var running = false
-    fun play(kind: String) {
-        stop(); if (kind == "Off") return
-        running = true
-        thread = Thread {
-            try {
-                val rate = 22050
-                val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                val t = AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                    .setBufferSizeInBytes(maxOf(minBuf, 8192)).build()
-                track = t; t.play()
-                var last = 0.0; var phase = 0.0; val rnd = Random(42)
-                val buf = ShortArray(2048)
-                while (running) {
-                    for (i in buf.indices) {
-                        phase += 1.0 / rate
-                        val white = rnd.nextDouble() * 2 - 1
-                        val alpha = when (kind) { "Rain" -> 0.25; "Waves" -> 0.03; else -> 0.008 }
-                        last += alpha * (white - last)
-                        val swell = when (kind) {
-                            "Waves" -> 0.5 + 0.5 * sin(2 * PI * 0.12 * phase)
-                            "Underwater" -> 0.6 + 0.4 * sin(2 * PI * 0.05 * phase)
-                            else -> 1.0
-                        }
-                        val amp = when (kind) { "Rain" -> 9000; "Waves" -> 16000; else -> 20000 }
-                        buf[i] = (last * amp * swell).toInt().coerceIn(-32767, 32767).toShort()
-                    }
-                    if (t.write(buf, 0, buf.size) < 0) break
-                }
-                t.stop(); t.release()
-            } catch (_: Exception) {}
-        }.apply { isDaemon = true; start() }
-    }
-    fun stop() { running = false; try { track?.stop() } catch (_: Exception) {}; track = null; thread = null }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +48,7 @@ class MainActivity : ComponentActivity() {
     val ctx = LocalContext.current
     var splash by remember { mutableStateOf(true) }
     var refresh by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { delay(if (Prefs.getBool(ctx, "reduceMotion")) 500 else 1400); splash = false }
+    LaunchedEffect(Unit) { delay(1200); splash = false }
     LaunchedEffect(Unit) { while (true) { delay(1000); refresh++ } }
     if (splash) { Splash(); return }
     if (!Prefs.getBool(ctx, "onboardDone")) { Onboarding { refresh++ }; return }
@@ -93,89 +56,76 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable fun Splash() {
-    val ctx = LocalContext.current
     OceanBg {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            LogoImage(96); Spacer(Modifier.height(16.dp))
-            Misku(Mood.HAPPY, Modifier.size(130.dp), animate = !Prefs.getBool(ctx, "reduceMotion"))
-            T("BlockOn", 36, Ocean.Text, true); T("Break your addiction", 16, Ocean.Aqua)
+            LogoImage(110); Spacer(Modifier.height(18.dp))
+            T("BlockOn", 38, Ocean.Text, true); T("Break your addiction", 16, Ocean.Aqua)
             Spacer(Modifier.height(24.dp)); T("by Miskatul Miskat", 13, Ocean.Muted)
         }
     }
 }
 
+/**
+ * Onboarding: welcome → 3 short slides → 6 permission guideline steps → Home.
+ * No bag choice, no first-dive step. "Skip setup" (small, themed) goes
+ * straight Home from anywhere; each permission can be skipped on its own.
+ */
 @Composable fun Onboarding(done: () -> Unit) {
     val ctx = LocalContext.current
-    var step by remember { mutableStateOf(Prefs.getInt(ctx, "onboardStep", 0)) }
-    fun go(n: Int) { step = n; Prefs.setInt(ctx, "onboardStep", n) }
-    fun finish() { Prefs.setBool(ctx, "onboardDone", true); done() }
+    var step by remember { mutableStateOf(Prefs.getInt(ctx, "onboardStep", 0).coerceIn(0, 9)) }
+    var backwards by remember { mutableStateOf(false) }
+    fun go(n: Int) { backwards = n < step; step = n; Prefs.setInt(ctx, "onboardStep", n) }
+    fun finish() { Prefs.setBool(ctx, "onboardDone", true); Prefs.setInt(ctx, "onboardStep", 0); done() }
     OceanBg {
-        Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(24.dp))
-            when {
-                step == 0 -> {
-                    Misku(Mood.HAPPY, Modifier.size(170.dp))
-                    T("Hi, I'm Misku!", 30, Ocean.Text, true)
-                    T("Welcome to BlockOn. Let's dive together.", 16, Ocean.Muted)
-                    Spacer(Modifier.height(28.dp))
-                    PrimaryBtn("Let's dive", Modifier.fillMaxWidth()) { go(1) }
-                    GhostBtn("Skip setup") { finish() }
-                }
-                step in 1..3 -> {
-                    val slides = listOf(
-                        Triple(Mood.HAPPY, "Block distractions", "Dive into focus. Distracting apps stay on the surface."),
-                        Triple(Mood.CHEER, "Track your study", "Subjects, streaks and a calendar that grows with you."),
-                        Triple(Mood.LOVE, "Grow your ocean", "Study hours unlock sea creatures in your Ocean."))
-                    val s = slides[step - 1]
-                    Misku(s.first, Modifier.size(170.dp))
-                    T(s.second, 28, Ocean.Text, true); T(s.third, 16, Ocean.Muted)
-                    Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(3) { i -> Box(Modifier.size(if (i == step - 1) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(99.dp)).background(if (i == step - 1) Ocean.Orange else Ocean.Muted.copy(alpha = .4f))) }
+        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (step > 0) SmallBtn("← Back", Ocean.Muted) { go(step - 1) }
+                Spacer(Modifier.weight(1f))
+                SmallBtn("Skip setup") { finish() }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(if (step in 4..9) 10.dp else 56.dp))
+                when {
+                    step == 0 -> {
+                        LogoImage(104); Spacer(Modifier.height(18.dp))
+                        T("Welcome to BlockOn", 29, Ocean.Text, true)
+                        Spacer(Modifier.height(8.dp))
+                        T("Block distractions, dive into focus, and watch your study grow.", 15, Ocean.Muted)
                     }
-                    Spacer(Modifier.height(28.dp))
-                    PrimaryBtn(if (step == 3) "Set up permissions" else "Continue", Modifier.fillMaxWidth()) { go(step + 1) }
-                    Row { GhostBtn("Back") { go(step - 1) }; Spacer(Modifier.width(12.dp)); GhostBtn("Skip") { go(10) } }
-                }
-                step in 4..9 -> PermissionStep(step - 4, onNext = { go(step + 1) }, onSkip = { go(step + 1) })
-                step == 10 -> {
-                    T("Choose your bag", 26, Ocean.Text, true)
-                    T("Phone is always allowed. Add up to 4 apps.", 15, Ocean.Muted)
-                    Spacer(Modifier.height(14.dp)); BagEditor()
-                    Spacer(Modifier.height(16.dp))
-                    PrimaryBtn("Continue", Modifier.fillMaxWidth()) { go(11) }
-                    GhostBtn("Skip") { go(11) }
-                }
-                step == 11 -> {
-                    var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0).toString()) }
-                    T("Your study goal", 26, Ocean.Text, true)
-                    T("Daily goal in minutes. You can skip and set it later.", 15, Ocean.Muted)
-                    Spacer(Modifier.height(14.dp)); NumField("Daily goal minutes", goal) { goal = it }
-                    Spacer(Modifier.height(12.dp)); ExamRow()
-                    Spacer(Modifier.height(16.dp))
-                    PrimaryBtn("Save and continue", Modifier.fillMaxWidth()) { Prefs.setInt(ctx, "dailyGoalMin", goal.toIntOrNull() ?: 0); go(12) }
-                    GhostBtn("Skip") { go(12) }
-                }
-                else -> {
-                    Misku(Mood.CHEER, Modifier.size(170.dp))
-                    T("Ready for a first dive?", 26, Ocean.Text, true)
-                    T("A gentle 5-minute dive to feel how it works.", 15, Ocean.Muted)
-                    Spacer(Modifier.height(24.dp))
-                    PrimaryBtn("Start 5-minute dive", Modifier.fillMaxWidth()) {
-                        Prefs.startSession(ctx, 5, false, "", false, false); finish()
+                    step in 1..3 -> {
+                        val slides = listOf(
+                            Triple(Icons.Filled.Shield, "Block distractions", "Start a dive and distracting apps stay blocked until it ends. Calls and your bag apps always work."),
+                            Triple(Icons.Filled.MenuBook, "Track your study", "Subjects, streaks, an exam countdown and a flip table timer for study sessions."),
+                            Triple(Icons.Filled.Waves, "Grow your ocean", "Every study hour grows your Ocean and unlocks sea creatures."))
+                        val s = slides[step - 1]
+                        Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
+                            .border(1.dp, Ocean.Aqua.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(s.first, null, tint = Ocean.Aqua, modifier = Modifier.size(50.dp))
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        T(s.second, 27, Ocean.Text, true); Spacer(Modifier.height(8.dp)); T(s.third, 15, Ocean.Muted)
+                        Spacer(Modifier.height(20.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(3) { i -> Box(Modifier.size(if (i == step - 1) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(99.dp)).background(if (i == step - 1) Ocean.Orange else Ocean.Muted.copy(alpha = .4f))) }
+                        }
                     }
-                    GhostBtn("Skip for now") { finish() }
+                    else -> PermissionStep(step - 4, autoAdvance = !backwards,
+                        onNext = { if (step >= 9) finish() else go(step + 1) })
                 }
             }
+            when {
+                step == 0 -> PrimaryBtn("Let's dive", Modifier.fillMaxWidth()) { go(1) }
+                step in 1..3 -> PrimaryBtn(if (step == 3) "Set up permissions" else "Continue", Modifier.fillMaxWidth()) { go(step + 1) }
+                else -> { /* permission steps carry their own Allow / Skip */ }
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
-@Composable fun PermissionStep(index: Int, onNext: () -> Unit, onSkip: () -> Unit) {
+@Composable fun PermissionStep(index: Int, autoAdvance: Boolean, onNext: () -> Unit) {
     val ctx = LocalContext.current
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(800); tick++ } }
     val names = listOf("Accessibility", "Usage access", "Display over other apps", "Notifications", "Alarms and reminders", "Battery unrestricted")
     val reasons = listOf(
         "BlockOn reads which app or website is on screen so it can block distractions. Nothing leaves your phone.",
@@ -184,50 +134,102 @@ class MainActivity : ComponentActivity() {
         "Session, routine and break alerts.",
         "Routines and sessions end on time, even when the phone sleeps.",
         "Keep BlockOn running in the background so blocking does not stop.")
-    val granted = Perms.all(ctx)[index]
-    Misku(if (granted) Mood.CHEER else Mood.HAPPY, Modifier.size(130.dp))
+    val guides = listOf(
+        listOf("Tap Allow below.", "Tap Installed apps, then BlockOn.", "Turn the switch on and confirm Allow.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "Find BlockOn in the list and tap it.", "Turn on Allow usage access.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "Turn on Allow display over other apps for BlockOn.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "Turn on Allow notifications for BlockOn.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "Turn on Allow setting alarms and reminders for BlockOn.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "In the system dialog, tap Allow so BlockOn can run unrestricted.", "Come back here — this step finishes by itself."))
+    var granted by remember(index) { mutableStateOf(Perms.all(ctx)[index]) }
+    var awaitingReturn by remember(index) { mutableStateOf(false) }
+    var advanced by remember(index) { mutableStateOf(false) }
+    val next by rememberUpdatedState(onNext)
+    fun checkAndAdvance() {
+        granted = Perms.all(ctx)[index]
+        if (granted && !advanced && (awaitingReturn || autoAdvance)) { advanced = true; next() }
+    }
+    // Auto-next on return: lifecycle resume + short polling while waiting.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, index) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) checkAndAdvance()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(index) {
+        delay(600); checkAndAdvance() // already allowed before onboarding: skip ahead
+        while (true) { delay(700); checkAndAdvance() }
+    }
+    ShieldMark(Modifier.size(84.dp), if (granted) Ocean.Aqua else Ocean.Orange)
+    Spacer(Modifier.height(14.dp))
     T(names[index], 26, Ocean.Text, true)
-    T(reasons[index], 15, Ocean.Muted)
-    if (index == 0) {
-        Spacer(Modifier.height(10.dp))
-        OceanCard { T("If Accessibility is greyed out (Android 13+ APK install): tap the switch once, then App info → ⋮ → Allow restricted settings, then come back here.", 14, Ocean.Aqua) }
-    }
-    val brand = android.os.Build.MANUFACTURER.lowercase()
-    if (index == 5 && brand in listOf("xiaomi", "oppo", "vivo", "huawei", "samsung", "redmi", "realme")) {
-        Spacer(Modifier.height(10.dp))
-        OceanCard { T("On ${android.os.Build.MANUFACTURER}: also allow Autostart / background running for BlockOn in battery settings, so ${brand} does not stop it.", 14, Ocean.Aqua) }
-    }
+    Spacer(Modifier.height(6.dp)); T(reasons[index], 15, Ocean.Muted)
     Spacer(Modifier.height(16.dp))
-    if (granted) { T("✓ Allowed", 18, Ocean.Aqua, true); Spacer(Modifier.height(12.dp)) }
-    else PrimaryBtn("Allow", Modifier.fillMaxWidth()) { openPermission(ctx, index) }
-    Spacer(Modifier.height(10.dp))
-    PrimaryBtn(if (granted) "Continue" else "Continue anyway", Modifier.fillMaxWidth()) { onNext() }
-    GhostBtn("Skip") { onSkip() }
-    T("Step ${index + 1} of 6", 13, Ocean.Muted)
+    OceanCard {
+        T("How to allow", 14, Ocean.Aqua, true)
+        Spacer(Modifier.height(8.dp))
+        guides[index].forEachIndexed { i, line ->
+            Row(Modifier.padding(vertical = 4.dp)) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(Ocean.Orange), contentAlignment = Alignment.Center) {
+                    T("${i + 1}", 12, Color(0xFF1A0E00), true)
+                }
+                Spacer(Modifier.width(10.dp)); T(line, 14, Ocean.Text, modifier = Modifier.weight(1f))
+            }
+        }
+        if (index == 0) {
+            Spacer(Modifier.height(8.dp))
+            T("Greyed out (Android 13+ APK install)? Tap the switch once, then App info → ⋮ → Allow restricted settings, then come back.", 13, Ocean.Aqua)
+        }
+        val brand = android.os.Build.MANUFACTURER.lowercase()
+        if (index == 5 && brand in listOf("xiaomi", "oppo", "vivo", "huawei", "samsung", "redmi", "realme")) {
+            Spacer(Modifier.height(8.dp))
+            T("On ${android.os.Build.MANUFACTURER}: also allow Autostart / background running for BlockOn in battery settings.", 13, Ocean.Aqua)
+        }
+    }
+    Spacer(Modifier.height(18.dp))
+    if (granted) {
+        T("✓ Allowed", 18, Ocean.Aqua, true); Spacer(Modifier.height(12.dp))
+        PrimaryBtn("Continue", Modifier.fillMaxWidth()) { if (!advanced) { advanced = true; onNext() } }
+    } else {
+        PrimaryBtn("Allow", Modifier.fillMaxWidth()) { awaitingReturn = true; openPermission(ctx, index) }
+        Spacer(Modifier.height(12.dp))
+        SmallBtn("Skip this permission", Ocean.Muted) { if (!advanced) { advanced = true; onNext() } }
+    }
+    Spacer(Modifier.height(12.dp))
+    T("Permission ${index + 1} of 6", 13, Ocean.Muted)
 }
 
 fun openPermission(ctx: android.content.Context, index: Int) {
-    val uri = android.net.Uri.parse("package:${ctx.packageName}")
+    val uri = Uri.parse("package:${ctx.packageName}")
     val intent = when (index) {
         0 -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         1 -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         2 -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri)
         3 -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
         4 -> if (android.os.Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
-        else -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        // direct system dialog: "Let BlockOn run in background?" — needs
+        // REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (already in the manifest)
+        else -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)
     }
     try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
-        try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        try {
+            val fallback = if (index == 5) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
+            ctx.startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {}
     }
 }
 
 @Composable fun ExamRow() {
     val ctx = LocalContext.current
     var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
+    val examName = Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }
     OceanCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                T("Exam countdown", 16, Ocean.Text, true)
+                T("$examName countdown", 16, Ocean.Text, true)
                 T(if (examMs <= 0) "No exam date set" else {
                     val days = ((examMs - System.currentTimeMillis()) / 86400000).toInt()
                     when { days < 0 -> "Exam date passed"; days == 0 -> "Exam is today"; days == 1 -> "Exam in 1 day"; else -> "Exam in $days days" }
@@ -253,7 +255,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     val phone = Apps.defaultPhone(ctx)
     OceanCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (phone != null) AppIcon(phone) else Icon(Icons.Filled.Phone, null, tint = Ocean.Aqua)
+            DialerIcon(Modifier.size(44.dp))
             Spacer(Modifier.width(12.dp)); Column { T("Phone", 16, Ocean.Text, true); T("Always allowed", 13, Ocean.Muted) }
         }
         Spacer(Modifier.height(8.dp)); T("Your bag · ${bag.size}/4", 14, Ocean.Aqua, true)
@@ -297,7 +299,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "About" -> AboutPage(onBack = { page = null }, onSupport = { page = "Support" })
                     page == "Settings" -> SettingsPage(onBack = { page = null }, onPage = { page = it }, bump = bump)
                     page == "Guide" -> GuidePage { page = null }
-                    showSession && sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; bump() }, onSupport = { showSession = false; page = "Support" })
+                    // stay on the session screen after it ends so "Dive complete" can show
+                    showSession -> SessionScreen(refresh, onDone = { showSession = false; bump() }, onSupport = { showSession = false; page = "Support" })
                     tab == "Study" -> StudyTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Dive" -> DiveTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
@@ -305,7 +308,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     else -> OceanTab(onPage = { page = it })
                 }
             }
-            if (page == null && !(showSession && sessionRunning)) BottomBar(tab) { tab = it }
+            if (page == null && !showSession) BottomBar(tab) { tab = it }
         }
     }
 }
@@ -328,17 +331,62 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
 }
 
+/**
+ * App header: logo + BlockOn (or the tab title), a small Support pill with a
+ * heart on Dive, the bell inbox (seeded locally, red dot when unread,
+ * opening marks everything read) and the custom sliders settings icon.
+ */
 @Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title == "BlockOn") { LogoImage(36); Spacer(Modifier.width(10.dp)) }
-        T(title, 26, Ocean.Text, true, Modifier.weight(1f))
+    val ctx = LocalContext.current
+    var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
+    var showInbox by remember { mutableStateOf(false) }
+    var inboxItems by remember { mutableStateOf<List<InboxItem>>(emptyList()) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (title == "BlockOn") { LogoImage(34); Spacer(Modifier.width(9.dp)) }
+        T(title, 25, Ocean.Text, true, Modifier.weight(1f))
         if (heart) {
-            val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.18f,
+            val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
-            Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Danger,
-                modifier = Modifier.size(28.dp).graphicsLayer(scaleX = scale, scaleY = scale).clickable { onPage("Support") })
-            Spacer(Modifier.width(16.dp))
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Danger.copy(alpha = .16f))
+                .border(1.dp, Ocean.Danger.copy(alpha = .55f), RoundedCornerShape(999.dp))
+                .clickable { onPage("Support") }.padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Danger,
+                    modifier = Modifier.size(15.dp).graphicsLayer(scaleX = scale, scaleY = scale))
+                Spacer(Modifier.width(5.dp)); T("Support", 12, Ocean.Danger, true)
+            }
+            Spacer(Modifier.width(14.dp))
         }
-        Icon(Icons.Filled.Settings, "Settings", tint = Ocean.Aqua, modifier = Modifier.size(28.dp).clickable { onPage("Settings") })
+        Box(Modifier.size(30.dp).clickable {
+            inboxItems = InboxStore.items(ctx)
+            InboxStore.markAllRead(ctx); unread = 0; showInbox = true
+        }, contentAlignment = Alignment.Center) {
+            BellIcon(Modifier.size(25.dp))
+            if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF3B30))
+                .align(Alignment.TopEnd))
+        }
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.size(30.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
+            SlidersIcon(Modifier.size(25.dp))
+        }
+    }
+    if (showInbox) {
+        Sheet("Inbox", { showInbox = false }) {
+            if (inboxItems.isEmpty()) T("No messages yet.", 15, Ocean.Muted)
+            inboxItems.forEach { item ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Box(Modifier.padding(top = 6.dp).size(9.dp).clip(CircleShape)
+                        .background(if (item.read) Ocean.Muted.copy(alpha = .35f) else Color(0xFFFF3B30)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T(item.title, 16, Ocean.Text, true)
+                        Spacer(Modifier.height(3.dp)); T(item.body, 14, Ocean.Muted)
+                        Spacer(Modifier.height(4.dp))
+                        T(SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(item.at)), 12, Ocean.Muted)
+                    }
+                }
+                HorizontalDivider(color = Ocean.Muted.copy(alpha = .15f))
+            }
+        }
     }
 }

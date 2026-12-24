@@ -1,5 +1,6 @@
 package com.miskatul.blockon
 
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +22,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.*
 
 @Composable fun OceanTab(onPage: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -33,10 +36,10 @@ import kotlinx.coroutines.delay
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OceanCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Misku(Mood.HAPPY, Modifier.size(90.dp), animate = !Prefs.getBool(ctx, "reduceMotion"))
-                    Column { T("Misku's ocean", 20, Ocean.Text, true); T("$hours study hours collected", 14, Ocean.Aqua) }
+                    LogoImage(84); Spacer(Modifier.width(14.dp))
+                    Column { T("BlockOn ocean", 20, Ocean.Text, true); T("$hours study hours collected", 14, Ocean.Aqua) }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 creatures.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         row.forEach { (need, emoji, name) ->
@@ -60,14 +63,14 @@ import kotlinx.coroutines.delay
             OceanCard(onClick = { onPage("About") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.developer_photo), "Miskatul Islam Miskat",
-                        Modifier.size(64.dp).clip(CircleShape))
+                        Modifier.size(64.dp).clip(CircleShape).border(2.dp, Ocean.Aqua, CircleShape))
                     Spacer(Modifier.width(14.dp))
                     Column { T("Meet the creator", 19, Ocean.Text, true); T("Miskatul Islam Miskat", 14, Ocean.Muted) }
                 }
             }
             OceanCard(onClick = { onPage("Support") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Misku(Mood.LOVE, Modifier.size(76.dp), animate = false)
+                    LogoImage(64); Spacer(Modifier.width(14.dp))
                     Column { T("Support BlockOn ❤️", 19, Ocean.Text, true); T("Free for everyone. No ads, no locked features.", 14, Ocean.Muted) }
                 }
             }
@@ -86,15 +89,20 @@ import kotlinx.coroutines.delay
             Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Aqua, modifier = Modifier.size(28.dp).clickable { onBack() })
             Spacer(Modifier.width(12.dp)); T("Support BlockOn", 24, Ocean.Text, true)
         }
-        Misku(Mood.LOVE, Modifier.size(150.dp))
+        Spacer(Modifier.height(16.dp))
+        LogoImage(130)
+        Spacer(Modifier.height(12.dp))
         T("BlockOn is free for everyone. No ads, no locked features, no account. A small donation keeps it free.", 16, Ocean.Muted)
         Spacer(Modifier.height(16.dp))
         SupportCard("bKash", "*247#", "com.bKash.customerapp")
         Spacer(Modifier.height(12.dp))
         SupportCard("Nagad", "*167#", "com.konasl.nagad")
-        // Rocket card hidden: no Rocket number given
         Spacer(Modifier.height(16.dp))
-        T("BlockOn never asks for your PIN or OTP.", 14, Ocean.Danger, true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Shield, null, tint = Ocean.Danger, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+            T("BlockOn never asks for your PIN or OTP.", 14, Ocean.Danger, true)
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -126,44 +134,83 @@ import kotlinx.coroutines.delay
 @Composable fun AboutPage(onBack: () -> Unit, onSupport: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().height(150.dp).background(
+        Box(Modifier.fillMaxWidth().height(140.dp).background(
             androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Aqua.copy(alpha = .35f), Ocean.Bg)))) {
             Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Text,
                 modifier = Modifier.padding(16.dp).size(28.dp).clickable { onBack() })
-            LogoImage(56)
-        }
-        Column(Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Image(painterResource(R.drawable.developer_photo), "Miskatul Islam Miskat", Modifier.size(110.dp).clip(CircleShape))
-            T("Miskatul Islam Miskat", 24, Ocean.Text, true)
-            T("Student · Learner · Tech Enthusiast", 15, Ocean.Aqua)
-            T("I build simple, useful apps for students — BlockOn for focus and study, MCQix for HSC preparation.", 15, Ocean.Muted)
-            PrimaryBtn("miskatulmiskat.pages.dev", Modifier.fillMaxWidth()) { openUrl(ctx, "https://miskatulmiskat.pages.dev/") }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostBtn("Facebook", Modifier.weight(1f)) { openUrl(ctx, "https://www.facebook.com/miskatulmiskatt") }
-                GhostBtn("Instagram", Modifier.weight(1f)) { openUrl(ctx, "https://www.instagram.com/miskat_insta") }
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                LogoImage(54); Spacer(Modifier.width(12.dp))
+                Column { T("About developer", 22, Ocean.Text, true); T("BlockOn · Break your addiction", 13, Ocean.Muted) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostBtn("TikTok", Modifier.weight(1f)) { openUrl(ctx, "https://www.tiktok.com/@miskatul_miskat") }
-                GhostBtn("Email", Modifier.weight(1f)) {
-                    try { ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:mail.miskatt@gmail.com"))) }
-                    catch (_: Exception) { copyText(ctx, "mail.miskatt@gmail.com", "Email copied") }
+        }
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 1) Profile
+            OceanCard {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.developer_photo), "Miskatul Islam Miskat",
+                        Modifier.size(118.dp).clip(CircleShape).border(3.dp, Ocean.Aqua, CircleShape))
+                    Spacer(Modifier.height(12.dp))
+                    T("Miskatul Islam Miskat", 24, Ocean.Text, true)
+                    T("Student · Learner · Tech Enthusiast", 15, Ocean.Aqua, true)
+                    Spacer(Modifier.height(8.dp))
+                    T("I build simple, useful apps for students — BlockOn for focus and study, MCQix for HSC preparation.", 15, Ocean.Muted)
                 }
             }
-            OceanCard(onClick = { openUrl(ctx, "https://mcqix.pages.dev/") }) {
-                T("📚 MCQix – HSC Prep App", 17, Ocean.Text, true)
-                T("HSC MCQ + CQ practice, subjects and exam tests — free. Tap to open.", 14, Ocean.Muted)
-            }
-            OceanCard(onClick = { openUrl(ctx, "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X") }) {
-                T("WhatsApp Channel", 17, Ocean.Text, true)
-                T("BlockOn and app updates. Tap to join.", 14, Ocean.Muted)
-            }
+            // 2) Website + social
+            T("Connect", 18, Ocean.Text, true)
             OceanCard {
-                T("What's new in 4.1.0", 17, Ocean.Text, true)
-                T("Study now has its own section. Dive is focus only. Dive / Study / Shield / Stats / Ocean, subjects, daily goal, exam countdown and manual study time live in Study.", 14, Ocean.Muted)
+                PrimaryBtn("miskatulmiskat.pages.dev", Modifier.fillMaxWidth()) { openUrl(ctx, "https://miskatulmiskat.pages.dev/") }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostBtn("Facebook", Modifier.weight(1f)) { openUrl(ctx, "https://www.facebook.com/miskatulmiskatt") }
+                    GhostBtn("Instagram", Modifier.weight(1f)) { openUrl(ctx, "https://www.instagram.com/miskat_insta") }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostBtn("TikTok", Modifier.weight(1f)) { openUrl(ctx, "https://www.tiktok.com/@miskatul_miskat") }
+                    GhostBtn("Email", Modifier.weight(1f)) {
+                        try { ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:mail.miskatt@gmail.com"))) }
+                        catch (_: Exception) { copyText(ctx, "mail.miskatt@gmail.com", "Email copied") }
+                    }
+                }
             }
-            PrimaryBtn("Support BlockOn ❤️", Modifier.fillMaxWidth()) { onSupport() }
-            T("BlockOn 4.1.0 · Break your addiction", 13, Ocean.Muted)
+            // 3) MCQix
+            T("More from me", 18, Ocean.Text, true)
+            OceanCard(onClick = { openUrl(ctx, "https://mcqix.pages.dev/") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.MenuBook, null, tint = Ocean.Aqua, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T("MCQix – HSC Prep App", 17, Ocean.Text, true)
+                        T("HSC MCQ + CQ practice, subjects and exam tests — free. Tap to open.", 14, Ocean.Muted)
+                    }
+                }
+            }
+            // 4) WhatsApp Channel
+            OceanCard(onClick = { openUrl(ctx, "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Campaign, null, tint = Ocean.Aqua, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T("WhatsApp Channel", 17, Ocean.Text, true)
+                        T("BlockOn and app updates. Tap to join.", 14, Ocean.Muted)
+                    }
+                }
+            }
+            // 5) Support
+            T("Support", 18, Ocean.Text, true)
+            OceanCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LogoImage(52); Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T("Support BlockOn ❤️", 17, Ocean.Text, true)
+                        T("Free for everyone. No ads, no locked features.", 14, Ocean.Muted)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn("Support BlockOn", Modifier.fillMaxWidth()) { onSupport() }
+            }
+            T("BlockOn 4.2.0 · Break your addiction", 13, Ocean.Muted, modifier = Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -171,20 +218,21 @@ import kotlinx.coroutines.delay
 
 @Composable fun GuidePage(onBack: () -> Unit) {
     val steps = listOf(
-        "Dive" to "Focus only. Turn the Depth Dial and hold Hold to Dive for 1 second.",
-        "Study" to "Subjects, goal, exam countdown and manual time live here. Only Study sessions count as study time.",
+        "Dive" to "Focus only, always Strict. Turn the Depth Dial and hold Hold to Dive for 1 second. A Strict dive cannot be paused or ended early.",
+        "Study" to "Subjects, goal, exam countdown and manual time live here. Only Study sessions count as study time. Study dives are always Strict too.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
-        "Shield" to "App limits, routines, website blocking, Reels/Shorts and the 5-second pause live here.",
-        "Stats" to "Study and Focus are counted separately. Tap a calendar day to see its sessions.",
+        "Shield" to "Routines first, then app limits, websites, Reels/Shorts and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
+        "Stats" to "Study time, goal chart, calendar and sessions. Download or share your weekly report card.",
         "Ocean" to "Study hours unlock sea creatures. Meet the creator and Support live here.",
-        "Table timer" to "Landscape clock for your desk. Controls hide after 3 seconds; tap to show them.")
+        "Landscape timer" to "Flip clock for study and focus. Controls hide; tap to show them.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Aqua, modifier = Modifier.size(28.dp).clickable { onBack() })
             Spacer(Modifier.width(12.dp)); T("App guide", 24, Ocean.Text, true)
         }
-        Misku(Mood.HAPPY, Modifier.size(120.dp).align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { LogoImage(110) }
         steps.forEach { (t, d) -> OceanCard { T(t, 17, Ocean.Aqua, true); T(d, 14, Ocean.Muted) } }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -192,14 +240,16 @@ import kotlinx.coroutines.delay
     val ctx = LocalContext.current
     var pinUnlocked by remember { mutableStateOf(Prefs.pinHash(ctx).isEmpty()) }
     var showPin by remember { mutableStateOf<String?>(null) } // unlock, set, remove
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
     if (!pinUnlocked) {
+        var tick by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Misku(Mood.HAPPY, Modifier.size(130.dp))
+            LogoImage(120)
+            Spacer(Modifier.height(14.dp))
             T("Settings locked", 24, Ocean.Text, true)
             Spacer(Modifier.height(16.dp))
             PrimaryBtn("Enter PIN", Modifier.fillMaxWidth()) { showPin = "unlock" }
+            Spacer(Modifier.height(10.dp))
             GhostBtn("Back") { onBack() }
             val waitUntil = Prefs.getLong(ctx, "pinResetAt")
             Spacer(Modifier.height(16.dp))
@@ -210,6 +260,7 @@ import kotlinx.coroutines.delay
                 Prefs.setLong(ctx, "pinResetAt", System.currentTimeMillis() + 24 * 3600000L)
                 toast(ctx, "PIN can be reset after 24 hours")
             }
+            if (tick < 0) T("", 1) // keep tick read so the countdown refreshes
         }
         if (showPin != null) PinSheet(showPin!!, onDone = { ok -> showPin = null; if (ok) pinUnlocked = true })
         return
@@ -232,6 +283,17 @@ import kotlinx.coroutines.delay
             Spacer(Modifier.width(12.dp)); T("Settings", 26, Ocean.Text, true)
         }
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            OceanCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Shield, null, tint = Ocean.Orange, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        T("Always Strict", 16, Ocean.Text, true)
+                        T("Every dive is Strict — no pause, no early exit.", 13, Ocean.Muted)
+                    }
+                }
+            }
+
             T("Permissions", 18, Ocean.Aqua, true)
             OceanCard {
                 val names = listOf("Accessibility", "Usage access", "Display over other apps", "Notifications", "Alarms and reminders", "Battery unrestricted")
@@ -243,16 +305,58 @@ import kotlinx.coroutines.delay
                     }
                 }
             }
-            T("Focus", 18, Ocean.Aqua, true)
+
+            T("Daily study goal", 18, Ocean.Aqua, true)
             OceanCard {
-                var strictDefault by remember { mutableStateOf(Prefs.getBool(ctx, "diveStrict")) }
-                SettingRow("Default Strict mode") { OceanSwitch(strictDefault) { strictDefault = it; Prefs.setBool(ctx, "diveStrict", it) } }
-                var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0).toString()) }
-                NumField("Daily study goal minutes", goal) { goal = it }
-                Spacer(Modifier.height(8.dp))
-                PrimaryBtn("Save goal", Modifier.fillMaxWidth()) { Prefs.setInt(ctx, "dailyGoalMin", goal.toIntOrNull() ?: 0); toast(ctx, "Goal saved") }
-                Spacer(Modifier.height(8.dp)); ExamRow()
+                var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0)) }
+                DurationPicker(goal, maxHours = 16) { goal = it }
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn("Save goal", Modifier.fillMaxWidth()) {
+                    Prefs.setInt(ctx, "dailyGoalMin", goal)
+                    toast(ctx, if (goal > 0) "Goal saved: ${fmtMin(goal)} a day" else "Goal cleared"); bump()
+                }
             }
+
+            T("Exam", 18, Ocean.Aqua, true)
+            OceanCard {
+                var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName")) }
+                var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
+                TextFieldOcean("Exam name", examName) { examName = it }
+                Spacer(Modifier.height(10.dp))
+                GhostBtn(if (examMs > 0) "Date: ${SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(examMs))}" else "Pick exam date",
+                    Modifier.fillMaxWidth()) {
+                    val cal = Calendar.getInstance(); if (examMs > 0) cal.timeInMillis = examMs
+                    DatePickerDialog(ctx, { _, y, m, d ->
+                        examMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                }
+                if (examMs > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    val days = ((examMs - System.currentTimeMillis()) / 86400000).toInt()
+                    T(when {
+                        days < 0 -> "Exam date passed"
+                        days == 0 -> "${examName.ifBlank { "Exam" }} is today"
+                        days == 1 -> "${examName.ifBlank { "Exam" }} in 1 day"
+                        else -> "${examName.ifBlank { "Exam" }} in $days days"
+                    }, 14, Ocean.Aqua, true)
+                }
+                Spacer(Modifier.height(12.dp))
+                PrimaryBtn("Save exam", Modifier.fillMaxWidth()) {
+                    if (examMs <= 0) toast(ctx, "Pick the exam date first")
+                    else {
+                        Prefs.setStr(ctx, "examName", examName.trim()); Prefs.study(ctx).edit().putLong("examDateMs", examMs).apply()
+                        toast(ctx, "Exam saved"); bump()
+                    }
+                }
+                if (examMs > 0 || examName.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    GhostBtn("Remove exam", Modifier.fillMaxWidth(), Ocean.Danger) {
+                        examName = ""; examMs = 0
+                        Prefs.setStr(ctx, "examName", ""); Prefs.study(ctx).edit().remove("examDateMs").apply(); bump()
+                    }
+                }
+            }
+
             T("Security", 18, Ocean.Aqua, true)
             OceanCard {
                 if (Prefs.pinHash(ctx).isEmpty()) PrimaryBtn("Set 4-digit PIN", Modifier.fillMaxWidth()) { showPin = "set" }
@@ -261,8 +365,10 @@ import kotlinx.coroutines.delay
                     Spacer(Modifier.height(8.dp))
                     GhostBtn("Remove PIN", Modifier.fillMaxWidth(), Ocean.Danger) { showPin = "remove" }
                 }
+                Spacer(Modifier.height(8.dp))
                 T("PIN protects Settings and blocking rules.", 13, Ocean.Muted)
             }
+
             T("Reminders", 18, Ocean.Aqua, true)
             OceanCard {
                 var routine by remember { mutableStateOf(Prefs.getBool(ctx, "remindRoutine", true)) }
@@ -270,20 +376,15 @@ import kotlinx.coroutines.delay
                 var done by remember { mutableStateOf(Prefs.getBool(ctx, "remindDone", true)) }
                 SettingRow("Session done alert") { OceanSwitch(done) { done = it; Prefs.setBool(ctx, "remindDone", it) } }
             }
-            T("Feel", 18, Ocean.Aqua, true)
+
+            T("Haptics", 18, Ocean.Aqua, true)
             OceanCard {
                 var haptics by remember { mutableStateOf(Prefs.getBool(ctx, "haptics", true)) }
-                SettingRow("Haptics") { OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) } }
-                var reduce by remember { mutableStateOf(Prefs.getBool(ctx, "reduceMotion")) }
-                SettingRow("Reduce motion", "Calm animations") { OceanSwitch(reduce) { reduce = it; Prefs.setBool(ctx, "reduceMotion", it) } }
-                var sound by remember { mutableStateOf(Prefs.getStr(ctx, "focusSound", "Off")) }
-                T("Focus sound", 15, Ocean.Text, true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Off", "Rain", "Waves", "Underwater").forEach { s ->
-                        Chip(s, sound == s, Ocean.Aqua) { sound = s; Prefs.setStr(ctx, "focusSound", s) }
-                    }
+                SettingRow("Haptics", "Vibration while turning the dial and holding buttons") {
+                    OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) }
                 }
             }
+
             T("Data", 18, Ocean.Aqua, true)
             OceanCard {
                 T("Your data stays on this phone. No account, no ads, no tracking. Accessibility only sees the app or website on screen to block distractions.", 14, Ocean.Muted)
@@ -292,22 +393,22 @@ import kotlinx.coroutines.delay
                 Spacer(Modifier.height(8.dp))
                 GhostBtn("Import backup", Modifier.fillMaxWidth()) { importLauncher.launch(arrayOf("application/json", "text/plain")) }
                 Spacer(Modifier.height(14.dp))
-                if (Prefs.sessionActive(ctx) && Prefs.getBool(ctx, "sessionStrict")) T("Reset is not available during a Strict dive.", 14, Ocean.Danger)
+                if (Prefs.sessionActive(ctx)) T("Reset is not available during a Strict dive.", 14, Ocean.Danger, true)
                 else {
                     T("Reset all data — hold to confirm", 14, Ocean.Danger, true)
                     Spacer(Modifier.height(8.dp))
                     HoldButton("HOLD TO RESET", 3) {
-                        Prefs.resetAll(ctx); SoundPlayer.stop(); toast(ctx, "All data reset"); bump(); onBack()
+                        Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack()
                     }
                 }
             }
+
             T("More", 18, Ocean.Aqua, true)
             OceanCard {
                 SettingRow("App guide") { GhostBtn("Open") { onPage("Guide") } }
                 SettingRow("About developer") { GhostBtn("Open") { onPage("About") } }
                 SettingRow("Support BlockOn") { GhostBtn("Open") { onPage("Support") } }
-                SettingRow("Version", "4.1.0") {}
-                SettingRow("Licenses", "Space Grotesk — SIL Open Font License (bundled)") {}
+                SettingRow("Version", "4.2.0") {}
             }
             Spacer(Modifier.height(24.dp))
         }

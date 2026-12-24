@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
@@ -24,8 +25,29 @@ object Prefs {
     const val DONATION = "01788576615"
     fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
     fun study(c: Context) = c.getSharedPreferences("blockon_study", Context.MODE_PRIVATE)
-    fun getBool(c: Context, k: String, d: Boolean = false) = p(c).getBoolean(k, d)
-    fun setBool(c: Context, k: String, v: Boolean) = p(c).edit().putBoolean(k, v).apply()
+    fun getBool(c: Context, k: String, d: Boolean = false): Boolean = when (k) {
+        // Sessions are always strict and cannot be paused, whatever older
+        // versions stored under these keys. Keys are kept for compatibility.
+        "sessionStrict", "diveStrict", "studyStrict" -> true
+        "sessionPaused" -> false
+        "pomodoroBreak", "pomoBreak" ->
+            p(c).getBoolean("pomodoroBreak", false) || p(c).getBoolean("pomoBreak", false)
+        else -> p(c).getBoolean(k, d)
+    }
+    fun isPomodoroBreak(c: Context) = getBool(c, "pomodoroBreak")
+    fun setPomodoroBreak(c: Context, v: Boolean) =
+        p(c).edit().putBoolean("pomodoroBreak", v).putBoolean("pomoBreak", v).apply()
+    fun setBool(c: Context, k: String, v: Boolean) {
+        val e = p(c).edit()
+        when (k) {
+            "sessionStrict", "diveStrict", "studyStrict" -> e.putBoolean(k, true)
+            "sessionPaused" -> e.putBoolean(k, false)
+            "pomodoroBreak", "pomoBreak" ->
+                e.putBoolean("pomodoroBreak", v).putBoolean("pomoBreak", v)
+            else -> e.putBoolean(k, v)
+        }
+        e.apply()
+    }
     fun getInt(c: Context, k: String, d: Int = 0) = p(c).getInt(k, d)
     fun setInt(c: Context, k: String, v: Int) = p(c).edit().putInt(k, v).apply()
     fun getLong(c: Context, k: String, d: Long = 0) = p(c).getLong(k, d)
@@ -36,10 +58,18 @@ object Prefs {
     fun setSet(c: Context, k: String, v: Collection<String>) = p(c).edit().putStringSet(k, v.toSet()).apply()
 
     fun bag(c: Context) = getSet(c, "bagApps").take(4).toMutableSet()
-    fun websites(c: Context) = getSet(c, "websites").sorted()
-    fun normalizeSite(s: String) = s.trim().lowercase().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore("/").substringBefore("?").substringBefore(":")
+    fun websites(c: Context) = getSet(c, "websites").map { normalizeSite(it) }
+        .filter { it.contains(".") }.distinct().sorted()
+    fun normalizeSite(s: String): String {
+        var h = s.trim().lowercase()
+        h = h.substringAfter("://", h).substringAfterLast("@")
+        h = h.substringBefore("/").substringBefore("?").substringBefore("#")
+        h = h.substringBefore(":").trimEnd('.')
+        return h.removePrefix("www.")
+    }
     fun siteBlocked(c: Context, host: String): Boolean {
         val h = normalizeSite(host); if (!h.contains(".")) return false
+        // Exact host or any subdomain of a listed site (m., www., …).
         return websites(c).any { h == it || h.endsWith(".$it") }
     }
     fun limits(c: Context): MutableMap<String, Int> {
@@ -105,50 +135,135 @@ object Prefs {
             }
         }
     }
-    // Session
+    // Session. Wall-clock start/end timestamps are the source of truth, so a
+    // session survives process death, reboot and the phone being off; an
+    // expired session is finished by reconcileSession() at its scheduled end.
     fun sessionEnd(c: Context) = getLong(c, "sessionEndMs")
-    fun sessionActive(c: Context) = sessionEnd(c) > System.currentTimeMillis() && !getBool(c, "sessionPaused")
-    fun sessionRunning(c: Context) = sessionEnd(c) > 0 && (sessionActive(c) || getBool(c, "sessionPaused"))
+    fun sessionActive(c: Context) = sessionEnd(c) > System.currentTimeMillis()
+    fun sessionRunning(c: Context) = sessionEnd(c) > 0
     fun startSession(c: Context, minutes: Int, studyMode: Boolean, subject: String, strict: Boolean, pomodoro: Boolean) {
+        // Always strict (the strict argument is kept for call-site
+        // compatibility and ignored); strict sessions cap at 4 hours.
+        val mins = minutes.coerceIn(1, 240)
         val now = System.currentTimeMillis()
-        p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + minutes * 60000L)
-            .putInt("sessionMinutes", minutes).putBoolean("sessionStudy", studyMode).putString("sessionSubject", subject)
-            .putBoolean("sessionStrict", strict).putBoolean("sessionPomodoro", pomodoro).putBoolean("sessionPaused", false)
-            .putLong("sessionPausedAt", 0).putInt("pomoCycle", 1).putBoolean("pomoBreak", false).apply()
+        p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + mins * 60000L)
+            .putInt("sessionMinutes", mins).putBoolean("sessionStudy", studyMode)
+            // Focus is never study: no subject is recorded for focus sessions.
+            .putString("sessionSubject", if (studyMode) subject else "")
+            .putBoolean("sessionStrict", true).putBoolean("sessionPomodoro", pomodoro)
+            .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
+            .putInt("pomoCycle", 1).putBoolean("pomoBreak", false)
+            .putBoolean("pomodoroBreak", false).apply()
         FocusService.start(c); scheduleSessionEnd(c)
     }
     fun scheduleSessionEnd(c: Context) {
+        val end = sessionEnd(c); if (end <= 0) return
         val am = c.getSystemService(AlarmManager::class.java) ?: return
         val pi = PendingIntent.getBroadcast(c, 9001, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         try {
-            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, sessionEnd(c), pi)
-            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, sessionEnd(c), pi)
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, pi)
         } catch (_: Exception) {}
     }
-    fun pauseSession(c: Context) {
-        if (getBool(c, "sessionStrict")) return
-        p(c).edit().putBoolean("sessionPaused", true).putLong("sessionPausedAt", System.currentTimeMillis()).apply()
+    fun cancelSessionAlarm(c: Context) {
+        try {
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(c, 9001, Intent(c, BlockOnReceiver::class.java).setAction("session_end"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            am.cancel(pi)
+        } catch (_: Exception) {}
     }
+    // No pausing a strict session. Kept as no-ops for existing call sites;
+    // resume only clears a legacy paused flag without shifting timestamps.
+    fun pauseSession(c: Context) {}
     fun resumeSession(c: Context) {
-        val pausedAt = getLong(c, "sessionPausedAt"); if (pausedAt <= 0) return
-        val shift = System.currentTimeMillis() - pausedAt
-        p(c).edit().putBoolean("sessionPaused", false).putLong("sessionEndMs", sessionEnd(c) + shift).putLong("sessionStartMs", getLong(c, "sessionStartMs") + shift).apply()
-        scheduleSessionEnd(c)
+        p(c).edit().putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0).apply()
+    }
+    @Volatile private var reconciling = false
+    /**
+     * Advance/finish a session whose stored end time has passed. Pomodoro
+     * phases are anchored to their scheduled ends, so being off through a
+     * break (or several cycles) lands in the correct phase or finishes.
+     * Returns true while a session is still running.
+     */
+    @Synchronized fun reconcileSession(c: Context): Boolean {
+        if (reconciling) return sessionEnd(c) > System.currentTimeMillis()
+        reconciling = true
+        try {
+            var guard = 0
+            while (guard++ < 40) {
+                val end = sessionEnd(c)
+                if (end <= 0) return false
+                val now = System.currentTimeMillis()
+                if (end > now) return true
+                if (!getBool(c, "sessionPomodoro")) { finishSession(c, true); return false }
+                val cycle = getInt(c, "pomoCycle", 1).coerceAtLeast(1)
+                val cycles = getInt(c, "pomoCycles", 4).coerceIn(1, 8)
+                if (!isPomodoroBreak(c)) {
+                    if (cycle >= cycles) { finishSession(c, true); return false }
+                    // Record the finished focus/study cycle, then start the
+                    // break at its scheduled time (not "now").
+                    val start = getLong(c, "sessionStartMs")
+                    val studyMode = getBool(c, "sessionStudy")
+                    val segMin = if (start > 0) ((end - start) / 60000).toInt().coerceAtLeast(0) else 0
+                    if (segMin > 0 && start > 0) {
+                        addDaily(c, start, end, studyMode)
+                        val sub = if (studyMode) getStr(c, "sessionSubject") else ""
+                        addHistory(c, SessionRec(start, end, segMin, if (studyMode) "Study" else "Focus", sub))
+                        if (studyMode && sub.isNotBlank()) addSubjectMinutes(c, sub, segMin)
+                        if (studyMode) bumpStreak(c)
+                    }
+                    val longEvery = getInt(c, "pomoLongEvery", 4).coerceAtLeast(1)
+                    val breakMin = if (cycle % longEvery == 0) getInt(c, "pomoLong", 15).coerceIn(1, 120)
+                        else getInt(c, "pomoShort", 5).coerceIn(1, 60)
+                    p(c).edit().putBoolean("pomoBreak", true).putBoolean("pomodoroBreak", true)
+                        .putBoolean("sessionPaused", false)
+                        .putLong("sessionStartMs", end)
+                        .putLong("sessionEndMs", end + breakMin * 60000L)
+                        .putInt("sessionMinutes", breakMin).apply()
+                    if (System.currentTimeMillis() < end + breakMin * 60000L)
+                        Notify.show(c, 43, "Break time", "$breakMin min break. Cycle $cycle of $cycles done.", high = true)
+                    scheduleSessionEnd(c)
+                } else {
+                    val focusMin = getInt(c, "pomoFocus", 25).coerceIn(1, 240)
+                    p(c).edit().putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false)
+                        .putBoolean("sessionPaused", false)
+                        .putInt("pomoCycle", cycle + 1)
+                        .putLong("sessionStartMs", end)
+                        .putLong("sessionEndMs", end + focusMin * 60000L)
+                        .putInt("sessionMinutes", focusMin).apply()
+                    if (System.currentTimeMillis() < end + focusMin * 60000L)
+                        Notify.show(c, 44, "Back to focus", "Cycle ${cycle + 1} of $cycles started.", high = true)
+                    scheduleSessionEnd(c)
+                }
+            }
+            return sessionEnd(c) > System.currentTimeMillis()
+        } finally { reconciling = false }
     }
     fun finishSession(c: Context, completed: Boolean): Int {
         val start = getLong(c, "sessionStartMs"); val planned = getInt(c, "sessionMinutes")
-        val end = if (completed) sessionEnd(c) else System.currentTimeMillis()
-        val actualMin = if (start > 0) ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0)) else 0
+        val scheduledEnd = sessionEnd(c)
+        if (start <= 0 && scheduledEnd <= 0) return 0
+        val now = System.currentTimeMillis()
+        // A break segment is never recorded as focus/study time.
+        val onBreak = isPomodoroBreak(c)
+        val end = if (completed && scheduledEnd > 0) minOf(scheduledEnd, maxOf(now, start)) else now
+        val actualMin = if (!onBreak && start > 0 && end > start)
+            ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0)) else 0
         if (actualMin > 0) {
-            val studyMode = getBool(c, "sessionStudy"); val subject = getStr(c, "sessionSubject")
+            val studyMode = getBool(c, "sessionStudy")
+            val subject = if (studyMode) getStr(c, "sessionSubject") else ""
             addDaily(c, start, end, studyMode)
             addHistory(c, SessionRec(start, end, actualMin, if (studyMode) "Study" else "Focus", subject))
             if (studyMode && subject.isNotBlank()) addSubjectMinutes(c, subject, actualMin)
-            bumpStreak(c)
+            if (studyMode) bumpStreak(c)
         }
-        p(c).edit().remove("sessionEndMs").remove("sessionStartMs").putBoolean("sessionPaused", false).apply()
+        p(c).edit().remove("sessionEndMs").remove("sessionStartMs")
+            .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
+            .putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false).apply()
+        cancelSessionAlarm(c)
         FocusService.stop(c)
-        if (getBool(c, "remindDone", true)) Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!")
+        if (actualMin > 0 && getBool(c, "remindDone", true))
+            Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!", high = true)
         return actualMin
     }
     fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
@@ -222,7 +337,10 @@ object Prefs {
     fun pinHash(c: Context) = getStr(c, "settingsPinHash")
     fun setPin(c: Context, pin: String) = setStr(c, "settingsPinHash", if (pin.isEmpty()) "" else hashPin(pin))
     fun checkPin(c: Context, pin: String) = pinHash(c).isNotEmpty() && pinHash(c) == hashPin(pin)
-    fun resetAll(c: Context) { p(c).edit().clear().apply(); study(c).edit().clear().apply() }
+    fun resetAll(c: Context) {
+        cancelSessionAlarm(c); FocusService.stop(c)
+        p(c).edit().clear().apply(); study(c).edit().clear().apply()
+    }
     fun exportJson(c: Context): String {
         val root = JSONObject(); root.put("app", "BlockOn"); root.put("version", 4)
         val o = JSONObject(); p(c).all.forEach { (k, v) -> if (k != "settingsPinHash") o.put(k, when (v) { is Set<*> -> JSONArray(v.toList()); else -> v }) }
@@ -244,6 +362,11 @@ object Prefs {
             }
             root.optJSONObject("prefs")?.let { restore(p(c), it) }
             root.optJSONObject("study")?.let { restore(study(c), it) }
+            // Restored data obeys current rules and timestamps.
+            p(c).edit().putBoolean("sessionStrict", true).putBoolean("sessionPaused", false)
+                .putBoolean("pomodoroBreak", p(c).getBoolean("pomoBreak", false)).apply()
+            if (reconcileSession(c)) { FocusService.start(c); scheduleSessionEnd(c) }
+            scheduleRoutines(c)
             true
         } catch (_: Exception) { false }
     }
@@ -268,22 +391,111 @@ object Apps {
                 .filter { it.packageName == pkg }.sumOf { it.totalTimeInForeground }
         } catch (_: Exception) { 0 }
     }
+    // Cached package roles: accessibility events arrive far too often to
+    // query PackageManager on every one.
+    @Volatile private var roleCacheAt = 0L
+    @Volatile private var launcherPkgs: Set<String> = emptySet()
+    @Volatile private var keyboardPkgs: Set<String> = emptySet()
+    @Volatile private var browserPkgs: Set<String> = emptySet()
+
+    private fun refreshRoles(c: Context) {
+        val now = System.currentTimeMillis()
+        if (now - roleCacheAt < 60000 && launcherPkgs.isNotEmpty()) return
+        synchronized(this) {
+            if (now - roleCacheAt < 60000 && launcherPkgs.isNotEmpty()) return
+            roleCacheAt = now
+            try {
+                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                launcherPkgs = c.packageManager.queryIntentActivities(home, PackageManager.MATCH_ALL)
+                    .map { it.activityInfo.packageName }.toSet()
+            } catch (_: Exception) {}
+            try {
+                val imm = c.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                keyboardPkgs = imm?.enabledInputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
+            } catch (_: Exception) {}
+            try {
+                // Known browsers plus the user's default browser. Deliberately
+                // NOT every https link handler: chat/social apps handle links
+                // too, and treating them as browsers would block a blocked
+                // site merely typed or mentioned in a message. An unlisted
+                // browser is still caught by address-bar view-id heuristics.
+                val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                val def = c.packageManager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)
+                    ?.activityInfo?.packageName
+                browserPkgs = knownBrowsers + listOfNotNull(def).filter { it !in nonBrowserHandlers }
+            } catch (_: Exception) { browserPkgs = knownBrowsers }
+        }
+    }
+    fun isLauncher(c: Context, pkg: String): Boolean {
+        refreshRoles(c); return pkg in launcherPkgs
+    }
+    fun isKeyboard(c: Context, pkg: String): Boolean {
+        refreshRoles(c); return pkg in keyboardPkgs
+    }
+    fun isBrowser(c: Context, pkg: String): Boolean {
+        if (pkg in knownBrowsers) return true
+        refreshRoles(c); return pkg in browserPkgs
+    }
+    private val nonBrowserHandlers = setOf(
+        "com.google.android.youtube", "com.instagram.android", "com.facebook.katana",
+        "com.facebook.lite", "com.twitter.android", "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill", "com.whatsapp", "org.telegram.messenger",
+        "com.snapchat.android", "com.pinterest", "com.linkedin.android",
+        "com.google.android.apps.maps", "com.spotify.music", "com.netflix.mediaclient"
+    )
+    private val knownBrowsers = setOf(
+        "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+        "com.google.android.apps.chrome", "com.android.browser",
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix",
+        "org.mozilla.focus", "org.mozilla.klar", "org.mozilla.rocket",
+        "com.microsoft.emmx", "com.opera.browser", "com.opera.mini.native",
+        "com.opera.touch", "com.opera.gx", "com.brave.browser",
+        "com.brave.browser_beta", "com.brave.browser_nightly",
+        "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta",
+        "com.duckduckgo.mobile.android", "com.vivaldi.browser",
+        "com.kiwibrowser.browser", "com.yandex.browser", "com.UCMobile.intl",
+        "com.uc.browser.en", "mobi.mgeek.TunnyBrowser", "com.dolphin.browser",
+        "com.cloudmosa.puffinFree", "com.ecosia.android", "com.startpage.app",
+        "org.torproject.torbrowser", "org.cromite.cromite", "org.bromite.bromite",
+        "org.waterfox.android.release", "io.github.forkmaintainers.iceraven",
+        "org.mozilla.fennec_fdroid", "us.spotco.fennec_dos", "mark.via.gp",
+        "com.mycompany.app.soulbrowser", "com.alohabrowser.alohalite",
+        "com.transsion.phoenix", "com.huawei.browser", "com.mi.globalbrowser",
+        "com.xiaomi.browser", "com.heytap.browser", "com.coloros.browser",
+        "com.vivo.browser", "com.samsung.android.app.sbrowseredge",
+        "com.qwant.liberty", "com.naver.whale", "jp.hazuki.yuzubrowser",
+        "com.bytedance.webview", "org.chromium.webview_shell"
+    )
+    private val safePkgs = setOf(
+        "android", "com.android.systemui", "com.android.incallui",
+        "com.android.server.telecom", "com.android.phone", "com.android.dialer",
+        "com.google.android.dialer", "com.samsung.android.dialer",
+        "com.android.settings", "com.google.android.settings",
+        "com.samsung.android.settings", "com.miui.securitycenter",
+        "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+        "com.google.android.packageinstaller", "com.android.packageinstaller",
+        "com.android.documentsui", "com.google.android.documentsui",
+        "com.google.android.photopicker", "com.android.photopicker",
+        "com.google.android.providers.media.module", "com.android.providers.media.module",
+        "com.android.externalstorage", "com.android.providers.downloads.ui",
+        "com.android.printspooler", "com.android.bluetooth", "com.android.nfc",
+        "com.android.captiveportallogin", "com.android.vpndialogs",
+        "com.android.emergency", "com.google.android.apps.safetyhub",
+        "com.android.setupwizard", "com.google.android.setupwizard",
+        "com.android.shell", "com.google.android.credentialmanager",
+        "com.android.credentialmanager", "com.google.android.gms",
+        "com.google.android.gsf", "com.android.keyguard"
+    )
+    /**
+     * Never blocked: BlockOn itself, calls/dialer, notification shade and
+     * system UI, keyboards, Settings, permission dialogs and file/photo
+     * pickers. The launcher is handled separately (session return).
+     */
     fun isSystemSafe(c: Context, pkg: String): Boolean {
-        if (pkg == c.packageName) return true
-        val safe = setOf("com.android.systemui", "com.android.incallui", "com.android.server.telecom", "com.android.phone",
-            "com.google.android.dialer", "com.samsung.android.dialer", "com.android.settings", "com.google.android.permissioncontroller",
-            "com.android.permissioncontroller", "com.google.android.packageinstaller", "com.android.packageinstaller")
-        if (pkg in safe) return true
+        if (pkg == c.packageName || pkg in safePkgs) return true
         if (pkg == defaultPhone(c)) return true
-        // launcher
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homes = c.packageManager.queryIntentActivities(home, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }
-        if (pkg in homes) return true
-        // keyboards
-        try {
-            val imm = c.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            if (imm?.enabledInputMethodList?.any { it.packageName == pkg } == true) return true
-        } catch (_: Exception) {}
+        if (isKeyboard(c, pkg)) return true
         return false
     }
 }
@@ -324,12 +536,18 @@ object Notify {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel("blockon") == null)
             nm.createNotificationChannel(NotificationChannel("blockon", "BlockOn", NotificationManager.IMPORTANCE_DEFAULT))
+        if (nm.getNotificationChannel("blockon_alerts") == null)
+            nm.createNotificationChannel(NotificationChannel("blockon_alerts", "BlockOn break and finish alerts", NotificationManager.IMPORTANCE_HIGH))
     }
-    fun show(c: Context, id: Int, title: String, text: String) {
+    fun show(c: Context, id: Int, title: String, text: String, high: Boolean = false) {
         channel(c)
         val pi = PendingIntent.getActivity(c, id, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon)
-            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
+        val n = NotificationCompat.Builder(c, if (high) "blockon_alerts" else "blockon")
+            .setSmallIcon(R.drawable.ic_stat_blockon)
+            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true)
+            .setPriority(if (high) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (high) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
+            .build()
         try { c.getSystemService(NotificationManager::class.java)?.notify(id, n) } catch (_: Exception) {}
     }
     fun sessionNotification(c: Context, text: String): Notification {

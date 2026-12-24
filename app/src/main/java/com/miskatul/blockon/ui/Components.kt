@@ -2,8 +2,8 @@ package com.miskatul.blockon.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -30,68 +30,129 @@ object Ocean {
 }
 val SpaceGrotesk = FontFamily(Font(R.font.space_grotesk))
 
-enum class Mood { HAPPY, SLEEPING, CHEER, WORRIED, LOVE }
-
+/** BlockOn shield mark (replaces the old mascot everywhere in these files). */
 @Composable
-fun Misku(mood: Mood, modifier: Modifier = Modifier, animate: Boolean = true) {
-    val bob = if (animate) {
-        val t by rememberInfiniteTransition(label = "misku").animateFloat(-2f, 2f,
-            infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "bob"); t
-    } else 0f
-    Canvas(modifier.size(140.dp)) {
+fun ShieldMark(modifier: Modifier = Modifier, color: Color = Ocean.Orange) {
+    Canvas(modifier.size(120.dp)) {
         val u = size.minDimension / 100f
         fun p(x: Float, y: Float) = Offset(x * u, y * u)
-        fun s(w: Float, h: Float) = Size(w * u, h * u)
-        val ink = Color(0xFF14181F); val line = Stroke(2.5f * u, cap = StrokeCap.Round)
-        translate(top = bob * u) {
-            drawCircle(ink, 13 * u, p(23f, 24f)); drawCircle(ink, 13 * u, p(77f, 24f))
-            drawCircle(Color.White, 38 * u, p(50f, 54f))
-            rotate(30f, p(36f, 50f)) { drawOval(ink, p(27f, 38f), s(18f, 24f)) }
-            rotate(-30f, p(64f, 50f)) { drawOval(ink, p(55f, 38f), s(18f, 24f)) }
-            for (x in listOf(37f, 63f)) when (mood) {
-                Mood.SLEEPING -> drawArc(Color.White, 20f, 140f, false, p(x - 5f, 45f), s(10f, 8f), style = line)
-                Mood.CHEER -> drawArc(Color.White, 200f, 140f, false, p(x - 5f, 46f), s(10f, 8f), style = line)
-                else -> { drawCircle(Color.White, 5 * u, p(x, 49f)); drawCircle(ink, 3 * u, p(x, 49.5f)); drawCircle(Color.White, 1.2f * u, p(x + 1f, 48f)) }
-            }
-            drawRoundRect(Ocean.Aqua.copy(alpha = 0.15f), p(21f, 37f), s(58f, 24f), CornerRadius(12 * u))
-            drawRoundRect(Ocean.Aqua, p(21f, 37f), s(58f, 24f), CornerRadius(12 * u), style = Stroke(3 * u))
-            drawLine(Ocean.Orange, p(90f, 22f), p(90f, 66f), 5 * u, StrokeCap.Round)
-            drawLine(Ocean.Orange, p(90f, 66f), p(72f, 74f), 5 * u, StrokeCap.Round)
-            val sad = mood == Mood.WORRIED
-            drawOval(ink, p(45f, 63f), s(10f, 6f))
-            drawArc(ink, if (sad) 200f else 20f, 140f, false, p(43f, if (sad) 74f else 66f), s(14f, 10f), style = line)
-            drawCircle(Color(0x66FF6F91), 5 * u, p(25f, 66f)); drawCircle(Color(0x66FF6F91), 5 * u, p(75f, 66f))
-            if (sad) { drawLine(ink, p(28f, 35f), p(40f, 30f), 2.5f * u, StrokeCap.Round); drawLine(ink, p(60f, 30f), p(72f, 35f), 2.5f * u, StrokeCap.Round) }
-            if (mood == Mood.SLEEPING) drawPath(Path().apply { moveTo(82*u,4*u); lineTo(94*u,4*u); lineTo(82*u,15*u); lineTo(94*u,15*u) }, Ocean.Aqua, style = line)
-            if (mood == Mood.LOVE) drawPath(Path().apply { moveTo(50*u,99*u); cubicTo(32*u,88*u,40*u,76*u,50*u,84*u); cubicTo(60*u,76*u,68*u,88*u,50*u,99*u); close() }, Ocean.Danger)
-            if (mood == Mood.CHEER) { drawCircle(Ocean.Aqua, 3*u, p(14f,20f)); drawCircle(Ocean.Orange, 3*u, p(86f,14f)); drawCircle(Ocean.Aqua, 2.5f*u, p(80f,86f)) }
+        val shield = Path().apply {
+            moveTo(50f * u, 4f * u)
+            cubicTo(62f * u, 12f * u, 74f * u, 15f * u, 88f * u, 16f * u)
+            cubicTo(88f * u, 48f * u, 80f * u, 78f * u, 50f * u, 96f * u)
+            cubicTo(20f * u, 78f * u, 12f * u, 48f * u, 12f * u, 16f * u)
+            cubicTo(26f * u, 15f * u, 38f * u, 12f * u, 50f * u, 4f * u)
+            close()
+        }
+        drawPath(shield, Brush.verticalGradient(listOf(color, color.copy(alpha = .72f))))
+        // power symbol cut into the shield
+        drawArc(Color(0xFF1A0E00), -55f, 290f, false, p(33f, 30f), Size(34f * u, 34f * u),
+            style = Stroke(7f * u, cap = StrokeCap.Round))
+        drawLine(Color(0xFF1A0E00), p(50f, 24f), p(50f, 46f), 7f * u, StrokeCap.Round)
+    }
+}
+
+/** Custom, distinct dialer icon: green rounded square + white handset. */
+@Composable
+fun DialerIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(44.dp)) {
+        val u = size.minDimension / 100f
+        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF2EE06F), Color(0xFF12A94B))),
+            cornerRadius = CornerRadius(26f * u))
+        val handset = Path().apply {
+            // classic handset silhouette, drawn in a 100x100 box
+            moveTo(30f * u, 18f * u)
+            cubicTo(26f * u, 18f * u, 22f * u, 21f * u, 22f * u, 26f * u)
+            cubicTo(22f * u, 50f * u, 50f * u, 78f * u, 74f * u, 78f * u)
+            cubicTo(79f * u, 78f * u, 82f * u, 74f * u, 82f * u, 70f * u)
+            lineTo(82f * u, 62f * u)
+            cubicTo(82f * u, 58f * u, 79f * u, 55f * u, 75f * u, 54f * u)
+            lineTo(62f * u, 51f * u)
+            cubicTo(58f * u, 50f * u, 54f * u, 52f * u, 52f * u, 56f * u)
+            cubicTo(44f * u, 50f * u, 38f * u, 44f * u, 33f * u, 36f * u)
+            cubicTo(37f * u, 34f * u, 39f * u, 30f * u, 38f * u, 26f * u)
+            lineTo(35f * u, 21f * u)
+            cubicTo(34f * u, 19f * u, 32f * u, 18f * u, 30f * u, 18f * u)
+            close()
+        }
+        drawPath(handset, Color.White)
+    }
+}
+
+/** Custom settings icon: three sliders with knobs (not the stock gear). */
+@Composable
+fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.Aqua) {
+    Canvas(modifier.size(26.dp)) {
+        val u = size.minDimension / 100f
+        val rows = listOf(26f to 66f, 50f to 34f, 74f to 58f)
+        rows.forEach { (y, knobX) ->
+            drawLine(color.copy(alpha = .45f), Offset(10f * u, y * u), Offset(90f * u, y * u), 8f * u, StrokeCap.Round)
+            drawCircle(color, 13f * u, Offset(knobX * u, y * u))
+            drawCircle(Ocean.Bg, 5.5f * u, Offset(knobX * u, y * u))
         }
     }
 }
 
+/** Custom bell icon for the header inbox. */
 @Composable
-fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTypeExact: () -> Unit, modifier: Modifier = Modifier,
+fun BellIcon(modifier: Modifier = Modifier, color: Color = Ocean.Text) {
+    Canvas(modifier.size(26.dp)) {
+        val u = size.minDimension / 100f
+        val bell = Path().apply {
+            moveTo(50f * u, 10f * u)
+            cubicTo(68f * u, 10f * u, 76f * u, 24f * u, 76f * u, 44f * u)
+            cubicTo(76f * u, 60f * u, 80f * u, 68f * u, 86f * u, 74f * u)
+            lineTo(14f * u, 74f * u)
+            cubicTo(20f * u, 68f * u, 24f * u, 60f * u, 24f * u, 44f * u)
+            cubicTo(24f * u, 24f * u, 32f * u, 10f * u, 50f * u, 10f * u)
+            close()
+        }
+        drawPath(bell, color)
+        drawCircle(color, 8f * u, Offset(50f * u, 86f * u))
+    }
+}
+
+/**
+ * Porthole time dial. Drag around the ring to change minutes; a tap anywhere
+ * on the dial calls [onTap] (callers open the hours/minutes picker).
+ * Centre shows hours and minutes with a label under each — no zone name,
+ * no tap-to-type text.
+ */
+@Composable
+fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, modifier: Modifier = Modifier.size(280.dp),
               maxMinutes: Int = 720, haptics: Boolean = true, animate: Boolean = true) {
     val haptic = LocalHapticFeedback.current
-    val latest by rememberUpdatedState(minutes); val send by rememberUpdatedState(onChange); val buzz by rememberUpdatedState(haptics)
+    val latest by rememberUpdatedState(minutes); val send by rememberUpdatedState(onChange)
+    val buzz by rememberUpdatedState(haptics); val tap by rememberUpdatedState(onTap)
+    var lastDragEnd by remember { mutableStateOf(0L) }
     val phase = if (animate) {
         val t by rememberInfiniteTransition(label = "wave").animateFloat(0f, 2f * PI.toFloat(),
             infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase"); t
     } else 0f
-    val level by animateFloatAsState((minutes / 120f).coerceIn(0.08f, 0.9f), label = "level")
-    Box(modifier.size(280.dp).pointerInput(maxMinutes) {
-        var last = 0f; var value = 0f; var sent = 0
-        fun angle(p: Offset) = atan2(p.y - size.height / 2f, p.x - size.width / 2f) * 180f / PI.toFloat()
-        detectDragGestures(onDragStart = { last = angle(it); sent = latest; value = latest.toFloat() }) { touch, _ ->
-            touch.consume(); val now = angle(touch.position)
-            value = (value + ((now - last + 540f) % 360f - 180f) / 6f).coerceIn(1f, maxMinutes.toFloat())
-            last = now; val next = value.roundToInt()
-            if (next != sent) { sent = next; if (buzz) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); send(next) }
+    val level by animateFloatAsState((minutes / 180f).coerceIn(0.08f, 0.9f), label = "level")
+    Box(modifier
+        .pointerInput(maxMinutes) {
+            var last = 0f; var value = 0f; var sent = 0
+            fun angle(p: Offset) = atan2(p.y - size.height / 2f, p.x - size.width / 2f) * 180f / PI.toFloat()
+            detectDragGestures(
+                onDragStart = { last = angle(it); sent = latest; value = latest.toFloat() },
+                onDragEnd = { lastDragEnd = System.currentTimeMillis() },
+                onDragCancel = { lastDragEnd = System.currentTimeMillis() }
+            ) { touch, _ ->
+                touch.consume(); val now = angle(touch.position)
+                value = (value + ((now - last + 540f) % 360f - 180f) / 6f).coerceIn(1f, maxMinutes.toFloat())
+                last = now; val next = value.roundToInt()
+                if (next != sent) { sent = next; if (buzz) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); send(next) }
+            }
         }
-    }, contentAlignment = Alignment.Center) {
+        .pointerInput(Unit) {
+            detectTapGestures(onTap = {
+                // a tap that ends a ring drag must not also open the picker
+                if (System.currentTimeMillis() - lastDragEnd > 350) tap()
+            })
+        }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val ring = 18.dp.toPx(); val r = size.minDimension / 2 - ring; val inner = r - ring
-            // ticks
+            val ring = 16.dp.toPx(); val r = size.minDimension / 2 - ring; val inner = r - ring
             for (i in 0 until 60 step 5) {
                 val a = (i * 6 - 90) * PI.toFloat() / 180f
                 drawLine(if (i <= minutes % 60) Ocean.Aqua else Ocean.Muted.copy(alpha = .4f),
@@ -106,7 +167,6 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTypeExact: () -> Unit, mo
                     lineTo(center.x + inner, center.y + inner); close()
                 }
                 drawPath(water, Brush.verticalGradient(listOf(Ocean.Aqua.copy(alpha = .35f), Ocean.Aqua.copy(alpha = .08f))))
-                // bubbles
                 for (i in 0 until 8) {
                     val bx = center.x - inner + (i * 37 % 100) / 100f * 2 * inner
                     val by = center.y + inner - ((phase * 20 + i * 29) % (2 * inner * level).coerceAtLeast(1f))
@@ -121,12 +181,19 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTypeExact: () -> Unit, mo
             drawCircle(Ocean.Orange, ring * .85f, Offset(center.x + r * cos(a), center.y + r * sin(a)))
             drawCircle(Color.White, ring * .55f, Offset(center.x + r * cos(a), center.y + r * sin(a)))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val zone = when { minutes < 45 -> "Shallow"; minutes < 90 -> "Reef"; minutes < 120 -> "Deep"; else -> "Abyss" }
-            Text("$zone dive", color = Ocean.Aqua, fontSize = 18.sp, fontFamily = SpaceGrotesk)
-            Text(if (minutes < 60) "$minutes" else "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}",
-                Modifier.clickable(onClick = onTypeExact), color = Ocean.Text, fontSize = 64.sp, fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-            Text(if (minutes < 60) "minutes · tap to type" else "hours · tap to type", color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk)
+        Row(verticalAlignment = Alignment.Top) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${minutes / 60}", color = Ocean.Text, fontSize = 56.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
+                Text("hours", color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk, maxLines = 1)
+            }
+            Text(":", color = Ocean.Muted, fontSize = 48.sp, fontWeight = FontWeight.Bold,
+                fontFamily = SpaceGrotesk, modifier = Modifier.padding(horizontal = 4.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text((minutes % 60).toString().padStart(2, '0'), color = Ocean.Text, fontSize = 56.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
+                Text("minutes", color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk, maxLines = 1)
+            }
         }
     }
 }
