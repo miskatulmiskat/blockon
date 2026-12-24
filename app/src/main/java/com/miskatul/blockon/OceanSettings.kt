@@ -462,7 +462,7 @@ import java.util.*
                 }
             }
 
-            T("Exam"            T("Exam", 16, Ocean.Aqua, true)
+            T("Exam", 16, Ocean.Aqua, true)
             CompactCardO {
                 var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName")) }
                 var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
