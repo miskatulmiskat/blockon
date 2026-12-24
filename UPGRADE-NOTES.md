@@ -1,3 +1,8 @@
+# BlockOn 4.14.0 (versionCode 418)
+
+- Landscape timer hubhu demo2: digits stretched wide extra-bold (scaleX 1.30 / scaleY 1.25), centres 0.67em apart so 00 almost touches; pair fills ~79% card width / ~75% card height; taller demo cards (36dp reserved bars, 36dp controls, still no overlap with date/seconds); warmer ember card, bolder date pill, bigger seconds pill; split-flap flip on the middle seam unchanged.
+- Study section: new Study Table mode (Stopwatch / Pomodoro / Study Table) — live preview of the landscape flip face with current study time, date/weekday/seconds; Open Study Table starts/resumes counting and opens the same fixed landscape timer; Pause shown while running.
+
 # BlockOn 4.13.0 (versionCode 417)
 
 - Final landscape timer (demo2): taller flip cards, condensed extra-bold digits fill the card almost touching, small seconds pill in the corner, split-flap flip on the middle seam; slim control bars never overlap date/seconds.
