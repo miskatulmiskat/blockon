@@ -1,3 +1,7 @@
+# BlockOn 4.1.0 — separate Study section
+
+Removed all Study UI from Dive/Home (Study/Focus switch, subjects, streak/exam chips). Added STUDY tab: Dive · Study · Shield · Stats · Ocean. Study has subjects, goal, exam countdown, today/week, manual add, Depth Dial Timer/Pomodoro, Bag, Normal/Strict, sounds, table timer; sessions tagged Study only from Study, Dive sessions tagged Focus. Existing data/keys preserved. versionCode 401.
+
 # BlockOn 4.0.0 — fresh rebuild notes
 
 Built fresh per the v4 master prompt (phases 1–8), native Kotlin + Jetpack Compose, package com.miskatul.blockon, versionCode 400.

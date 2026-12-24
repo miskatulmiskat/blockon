@@ -159,11 +159,11 @@ import kotlinx.coroutines.delay
                 T("BlockOn and app updates. Tap to join.", 14, Ocean.Muted)
             }
             OceanCard {
-                T("What's new in 4.0.0", 17, Ocean.Text, true)
-                T("Misku the panda, Depth Dial, Dive / Shield / Stats / Ocean, subjects, daily goal, weekly report, Ocean collection, focus sounds, Normal and Strict modes, landscape table timer.", 14, Ocean.Muted)
+                T("What's new in 4.1.0", 17, Ocean.Text, true)
+                T("Study now has its own section. Dive is focus only. Dive / Study / Shield / Stats / Ocean, subjects, daily goal, exam countdown and manual study time live in Study.", 14, Ocean.Muted)
             }
             PrimaryBtn("Support BlockOn ❤️", Modifier.fillMaxWidth()) { onSupport() }
-            T("BlockOn 4.0.0 · Break your addiction", 13, Ocean.Muted)
+            T("BlockOn 4.1.0 · Break your addiction", 13, Ocean.Muted)
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -171,7 +171,8 @@ import kotlinx.coroutines.delay
 
 @Composable fun GuidePage(onBack: () -> Unit) {
     val steps = listOf(
-        "Dive" to "Choose Study or Focus, turn the Depth Dial, hold Hold to Dive for 1 second.",
+        "Dive" to "Focus only. Turn the Depth Dial and hold Hold to Dive for 1 second.",
+        "Study" to "Subjects, goal, exam countdown and manual time live here. Only Study sessions count as study time.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
         "Shield" to "App limits, routines, website blocking, Reels/Shorts and the 5-second pause live here.",
         "Stats" to "Study and Focus are counted separately. Tap a calendar day to see its sessions.",
@@ -305,7 +306,7 @@ import kotlinx.coroutines.delay
                 SettingRow("App guide") { GhostBtn("Open") { onPage("Guide") } }
                 SettingRow("About developer") { GhostBtn("Open") { onPage("About") } }
                 SettingRow("Support BlockOn") { GhostBtn("Open") { onPage("Support") } }
-                SettingRow("Version", "4.0.0") {}
+                SettingRow("Version", "4.1.0") {}
                 SettingRow("Licenses", "Space Grotesk — SIL Open Font License (bundled)") {}
             }
             Spacer(Modifier.height(24.dp))

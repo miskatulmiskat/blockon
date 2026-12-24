@@ -99,7 +99,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     val cm = c.getSystemService(ClipboardManager::class.java)
     cm?.setPrimaryClip(ClipData.newPlainText("BlockOn", text)); toast(c, msg)
 }
-@Composable fun HoldButton(text: String, seconds: Int = 1, modifier: Modifier = Modifier, onShortTap: () -> Unit = {}, onComplete: () -> Unit) {
+@Composable fun HoldButton(text: String, seconds: Int = 1, modifier: Modifier = Modifier, onComplete: () -> Unit, onShortTap: () -> Unit = {}) {
     val complete by rememberUpdatedState(onComplete)
     val shortTap by rememberUpdatedState(onShortTap)
     var progress by remember { mutableStateOf(0f) }

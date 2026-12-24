@@ -21,19 +21,27 @@ import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
 import java.util.*
 
-@Composable fun DiveTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) {
+@Composable fun DiveTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) =
+    SessionSetupTab(false, onPage, onTab, onSession)
+
+@Composable fun StudyTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) =
+    SessionSetupTab(true, onPage, onTab, onSession)
+
+@Composable fun SessionSetupTab(studySection: Boolean, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) {
     val ctx = LocalContext.current
-    var studyMode by remember { mutableStateOf(Prefs.getBool(ctx, "diveStudyMode", true)) }
-    var mode by remember { mutableStateOf(Prefs.getStr(ctx, "diveMode", "Timer")) }
-    var minutes by remember { mutableStateOf(Prefs.getInt(ctx, "diveMinutes", 25).coerceIn(1, 720)) }
-    var strict by remember { mutableStateOf(Prefs.getBool(ctx, "diveStrict")) }
-    var sound by remember { mutableStateOf(Prefs.getStr(ctx, "focusSound", "Off")) }
+    val studyMode = studySection
+    var mode by remember { mutableStateOf(Prefs.getStr(ctx, if (studySection) "studyTimerMode" else "diveMode", "Timer")) }
+    var minutes by remember { mutableStateOf(Prefs.getInt(ctx, if (studySection) "diveMinutes" else "focusMinutes", 25).coerceIn(1, 720)) }
+    var strict by remember { mutableStateOf(Prefs.getBool(ctx, if (studySection) "studyStrict" else "diveStrict")) }
+    var sound by remember { mutableStateOf(Prefs.getStr(ctx, if (studySection) "studySound" else "focusSound", "Off")) }
     var subject by remember { mutableStateOf(Prefs.getStr(ctx, "diveSubject")) }
     var subjects by remember { mutableStateOf(Prefs.subjects(ctx)) }
     var showExact by remember { mutableStateOf(false) }
     var showBag by remember { mutableStateOf(false) }
     var showSubject by remember { mutableStateOf(false) }
     var showPomo by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+    var showGoal by remember { mutableStateOf(false) }
     var confirmStrict by remember { mutableStateOf(false) }
     val maxMin = if (strict) 240 else 720
     val bag = Prefs.bag(ctx); val phone = Apps.defaultPhone(ctx)
@@ -45,17 +53,39 @@ import java.util.*
     }
     fun startDive() {
         val mins = if (mode == "Pomodoro") Prefs.getInt(ctx, "pomoFocus", 25) else minutes.coerceAtMost(maxMin)
-        Prefs.setInt(ctx, "diveMinutes", minutes); Prefs.setBool(ctx, "diveStudyMode", studyMode)
-        Prefs.setStr(ctx, "diveMode", mode); Prefs.setBool(ctx, "diveStrict", strict)
-        Prefs.setStr(ctx, "focusSound", sound); Prefs.setStr(ctx, "diveSubject", subject)
+        Prefs.setInt(ctx, if (studySection) "diveMinutes" else "focusMinutes", minutes)
+        Prefs.setStr(ctx, if (studySection) "studyTimerMode" else "diveMode", mode)
+        Prefs.setBool(ctx, if (studySection) "studyStrict" else "diveStrict", strict)
+        Prefs.setStr(ctx, if (studySection) "studySound" else "focusSound", sound)
+        if (studySection) Prefs.setStr(ctx, "diveSubject", subject)
         Prefs.startSession(ctx, mins, studyMode, if (studyMode) subject else "", strict, mode == "Pomodoro")
         SoundPlayer.play(sound); onSession()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("BlockOn", onPage, heart = true)
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Chip("🔥 Streak: $streak ${if (streak == 1) "day" else "days"}", false, Ocean.Aqua) { onTab("Stats") }
-            Chip("🎯 $examText", false, Ocean.Aqua) { /* exam set in Stats/Ocean; open stats */ onTab("Stats") }
+        Header(if (studySection) "Study" else "BlockOn", onPage, heart = !studySection)
+        if (studySection) {
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip("🔥 Streak: $streak ${if (streak == 1) "day" else "days"}", false, Ocean.Aqua) { onTab("Stats") }
+                Chip("🎯 $examText", false, Ocean.Aqua) { onTab("Stats") }
+            }
+            Spacer(Modifier.height(12.dp))
+            val todayMs = Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true)
+            val weekMs = (0 until 7).sumOf { off ->
+                val c = Calendar.getInstance(); c.add(Calendar.DATE, -off)
+                Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
+            }
+            val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OceanCard(Modifier.weight(1f)) { T("Today", 14, Ocean.Aqua, true); T(fmtMs(todayMs), 26, Ocean.Text, true); T(if (goalMin > 0) "Goal ${fmtMin(goalMin)}" else "No daily goal", 12, Ocean.Muted) }
+                OceanCard(Modifier.weight(1f)) { T("This week", 14, Ocean.Aqua, true); T(fmtMs(weekMs), 26, Ocean.Text, true); T("Last 7 days", 12, Ocean.Muted) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.padding(horizontal = 20.dp)) { ExamRow() }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostBtn("+ Add time", Modifier.weight(1f)) { showManual = true }
+                GhostBtn(if (goalMin > 0) "Edit goal" else "Set goal", Modifier.weight(1f)) { showGoal = true }
+            }
         }
         if (Perms.count(ctx) < 6) {
             Spacer(Modifier.height(10.dp))
@@ -65,9 +95,8 @@ import java.util.*
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.padding(horizontal = 20.dp)) { Seg(listOf("Study", "Focus"), if (studyMode) "Study" else "Focus") { studyMode = it == "Study" } }
-        if (studyMode) {
+        if (studySection) {
+            Spacer(Modifier.height(14.dp))
             Spacer(Modifier.height(10.dp))
             LazyRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("No subject", subject.isBlank()) { subject = "" } }
@@ -140,7 +169,7 @@ import java.util.*
         }
         Spacer(Modifier.height(16.dp))
         Box(Modifier.padding(horizontal = 20.dp)) {
-            HoldButton("HOLD TO DIVE", 1) { if (strict) confirmStrict = true else startDive() }
+            HoldButton(if (studySection) "HOLD TO STUDY" else "HOLD TO DIVE", 1) { if (strict) confirmStrict = true else startDive() }
         }
         T("Hold 1 second to start", 13, Ocean.Muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
         Spacer(Modifier.height(24.dp))
@@ -179,12 +208,23 @@ import java.util.*
         }
     }
     if (showPomo) PomodoroSheet { showPomo = false }
+    if (showManual) ManualSheet { showManual = false }
+    if (showGoal) {
+        var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0).toString()) }
+        Sheet("Daily study goal", { showGoal = false }) {
+            NumField("Goal minutes (0 = no goal)", goal) { goal = it }
+            Spacer(Modifier.height(12.dp))
+            PrimaryBtn("Save goal", Modifier.fillMaxWidth()) {
+                Prefs.setInt(ctx, "dailyGoalMin", (goal.toIntOrNull() ?: 0).coerceIn(0, 1440)); showGoal = false
+            }
+        }
+    }
     if (confirmStrict) {
         AlertDialog(onDismissRequest = { confirmStrict = false },
             containerColor = Ocean.Card,
-            title = { T("Strict dive", 20, Ocean.Text, true) },
+            title = { T(if (studySection) "Strict study" else "Strict dive", 20, Ocean.Text, true) },
             text = { T("Locked until ${clock(System.currentTimeMillis() + minutes * 60000L)}. No pause and no early end. Calls always work.", 15, Ocean.Muted) },
-            confirmButton = { PrimaryBtn("Start strict dive") { confirmStrict = false; startDive() } },
+            confirmButton = { PrimaryBtn(if (studySection) "Start strict study" else "Start strict dive") { confirmStrict = false; startDive() } },
             dismissButton = { GhostBtn("Cancel") { confirmStrict = false } })
     }
 }

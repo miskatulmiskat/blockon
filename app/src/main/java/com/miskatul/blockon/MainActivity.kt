@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
                     T("A gentle 5-minute dive to feel how it works.", 15, Ocean.Muted)
                     Spacer(Modifier.height(24.dp))
                     PrimaryBtn("Start 5-minute dive", Modifier.fillMaxWidth()) {
-                        Prefs.startSession(ctx, 5, true, "", false, false); finish()
+                        Prefs.startSession(ctx, 5, false, "", false, false); finish()
                     }
                     GhostBtn("Skip for now") { finish() }
                 }
@@ -298,6 +298,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "Settings" -> SettingsPage(onBack = { page = null }, onPage = { page = it }, bump = bump)
                     page == "Guide" -> GuidePage { page = null }
                     showSession && sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; bump() }, onSupport = { showSession = false; page = "Support" })
+                    tab == "Study" -> StudyTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Dive" -> DiveTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
@@ -310,7 +311,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 }
 
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Dive" to Icons.Filled.Waves, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Ocean" to Icons.Filled.Water)
+    val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Ocean" to Icons.Filled.Water)
     Box(Modifier.fillMaxWidth().padding(14.dp)) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(6.dp)) {

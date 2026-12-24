@@ -4,8 +4,9 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.0.0
-- **Dive** — Study/Focus, subject chips, Timer/Pomodoro, Depth Dial (one turn = 60 min, up to 12h, Strict max 4h), presets, Bag Phone + 4, Normal/Strict, focus sounds, Hold to Dive
+## Version 4.1.0
+- **Dive** — Focus only (no study UI): Timer/Pomodoro, Depth Dial (one turn = 60 min, up to 12h, Strict max 4h), presets, Bag Phone + 4, Normal/Strict, focus sounds, Hold to Dive
+- **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Bag, Normal/Strict, sounds, table timer. Only Study sessions count as study time
 - **Misku** — original panda mascot with diving mask and orange snorkel
 - **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking, Reels/Shorts blocking, 5-second pause
 - **Stats** — Day/Week/Month, goal ring, bars, subject split, calendar heatmap, manual time, weekly report card share
