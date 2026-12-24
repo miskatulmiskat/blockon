@@ -70,7 +70,8 @@ import java.util.*
  * flip animation whenever a digit changes.
  *
  * Controls auto-hide after 3 s; tap anywhere to show them again:
- * Exit top-left, Pomodoro bottom-left, Save + Start/Pause bottom-right.
+ * Exit top-centre, Pomodoro bottom-left, Save + Start/Pause bottom-right
+ * (clear of the seconds pill).
  *
  * The study stopwatch and the local Pomodoro are timestamp-persisted
  * (see Prefs study-timer API): leaving the app does not stop them, and
@@ -133,41 +134,56 @@ class TableTimerActivity : ComponentActivity() {
 
 // Brand-new landscape face: warm black, ember glow, white digits,
 // orange accent only — calm and focus-first, no green/aqua.
-private val CardTop = Color(0xFF3D2410)
-private val CardBottom = Color(0xFF1A0E05)
+private val CardTop = Color(0xFF4A2A12)
+private val CardBottom = Color(0xFF201106)
 private val FaceGray = Color(0xFFE8C9A8)
 private val ControlBg = Color(0xFF241407)
 
 /**
- * Demo-exact digits: the pair's ink fills ~79% of the card width and
- * ~75% of its height, the two digits almost touching. SansSerif Black
- * ink is only ~0.50em wide, so each glyph is stretched (scaleX 1.30,
- * scaleY 1.25) to the demo's wide extra-bold shape and the digit
- * centres sit 0.67em apart — a hairline gap, never the wide split
- * the old 0.78 condensation produced. Centred in the FULL card; the
- * text box is exactly one line tall (lineHeight == fontSize, no font
- * padding), so the glyphs can never drift into one half.
+ * Same-to-same demo digits (measured on the demo image): each
+ * digit's ink is ~38% of the card width and ~71% of its height,
+ * the pair almost touching (~1.4% of card width between them),
+ * with a very heavy stroke (~15% of card width). Android's
+ * SansSerif Black ink is only ~0.43em wide / ~0.61em tall with a
+ * ~0.125em stroke, so the glyph is drawn twice — a white stroke
+ * layer under the fill, thickening it to the demo weight — then
+ * stretched tall (scaleY 1.33, scaleX 1.05) to the demo's
+ * condensed extra-bold shape. Font is 0.80 x card height (see
+ * TableTimerScreen), stroke 0.0625em, digit centres 0.54em
+ * apart. Centred in the FULL card; the text box is exactly one
+ * line tall (lineHeight == fontSize, no font padding), so the
+ * glyphs can never drift into one half.
  */
 @Composable
 private fun DigitRow(value: String, fontSize: Int) {
-    // Centres 0.72em box - 0.05em overlap = 0.67em apart; stretched
-    // ink is ~0.65em wide, so the pair almost touches like the demo.
-    // Each half is clipped at the middle seam, so the flip folds
-    // exactly on that seam line.
+    val strokePx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        (fontSize * 0.0625f).dp.toPx()
+    }
     Row(Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(
-            (-fontSize * 0.05f).dp, Alignment.CenterHorizontally),
+            (-fontSize * 0.04f).dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         value.padStart(2, '0').takeLast(2).forEach { digit ->
-            Box(Modifier.width((fontSize * 0.72f).dp).fillMaxHeight(),
+            Box(Modifier.width((fontSize * 0.58f).dp).fillMaxHeight(),
                 contentAlignment = Alignment.Center) {
-                Text("$digit", color = Color.White, fontSize = fontSize.sp,
-                    lineHeight = fontSize.sp,
-                    modifier = Modifier.graphicsLayer { scaleX = 1.30f; scaleY = 1.25f },
-                    fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif,
-                    maxLines = 1, softWrap = false,
-                    style = TextStyle(fontFeatureSettings = "tnum",
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                Box(Modifier.graphicsLayer { scaleX = 1.05f; scaleY = 1.33f },
+                    contentAlignment = Alignment.Center) {
+                    // Stroke layer under the fill: demo-heavy weight.
+                    Text("$digit", color = Color.White, fontSize = fontSize.sp,
+                        lineHeight = fontSize.sp,
+                        fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif,
+                        maxLines = 1, softWrap = false,
+                        style = TextStyle(fontFeatureSettings = "tnum",
+                            drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = strokePx),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                    Text("$digit", color = Color.White, fontSize = fontSize.sp,
+                        lineHeight = fontSize.sp,
+                        fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif,
+                        maxLines = 1, softWrap = false,
+                        style = TextStyle(fontFeatureSettings = "tnum",
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                }
             }
         }
     }
@@ -222,7 +238,7 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
         // soft ember glow behind the digits
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(Brush.radialGradient(
-                listOf(Ocean.Orange.copy(alpha = .20f), Color.Transparent)),
+                listOf(Ocean.Orange.copy(alpha = .26f), Color.Transparent)),
                 radius = size.minDimension * .62f, center = center)
             drawCircle(Ocean.Orange.copy(alpha = .10f), radius = size.minDimension * .46f,
                 center = center, style = Stroke(1.5f))
@@ -248,25 +264,22 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
                 .background(Color.Black.copy(alpha = 0.28f * shade)))
         }
         // thin flip seam across the middle, ember line with faint highlight
-        Box(Modifier.fillMaxWidth().height(2.dp)
-            .background(Brush.horizontalGradient(listOf(
-                Color.Transparent, Ocean.Orange.copy(alpha = .75f), Color.Transparent)))
+        Box(Modifier.fillMaxWidth().height(1.5.dp)
+            .background(Ocean.Orange.copy(alpha = .60f))
             .align(Alignment.Center))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .07f))
-            .align(Alignment.Center).offset(y = 2.dp))
         Box(Modifier.align(if (topEnd) Alignment.TopEnd else Alignment.TopStart)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
             .clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = .38f))
             .border(1.dp, Ocean.Orange.copy(alpha = .30f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 11.dp, vertical = 4.dp)) {
-            Text(topLabel, color = FaceGray, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            .padding(horizontal = 9.dp, vertical = 3.dp)) {
+            Text(topLabel, color = FaceGray, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 fontFamily = SpaceGrotesk, maxLines = 1)
         }
         if (seconds != null) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp)
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 9.dp)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
-                .padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(seconds, color = Color(0xFF1A0E00), fontSize = 16.sp, fontWeight = FontWeight.Black,
+                .padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Text(seconds, color = Color(0xFF1A0E00), fontSize = 14.sp, fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.SansSerif, maxLines = 1,
                     style = TextStyle(fontFeatureSettings = "tnum"))
             }
@@ -589,20 +602,21 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     radius = 1.6f + (i % 3) * 1.1f, center = Offset(x, y))
             }
         }
-        // Demo cards fill the screen: slim reserved bars (36dp
-        // top/bottom) are ALWAYS kept clear, so the 36dp controls
-        // can never overlap the cards, date pill, or seconds pill
-        // — shown or hidden, no shifting.
-        val gap = 14.dp
+        // Same-to-same demo geometry: 12dp margins all round and
+        // a 24dp gap between the cards, so the cards fill the
+        // screen exactly like the demo. Controls overlay the
+        // empty corners/centre gap (never the date, weekday or
+        // seconds pills) and auto-hide; nothing shifts.
+        val gap = 24.dp
         val cardW = (maxWidth - gap - 24.dp) / 2
-        val cardH = (maxHeight - 72.dp).coerceAtLeast(160.dp)
-        // Stretched ink pair is ~1.32em wide and ~0.89em tall:
-        // font 0.60 x cardW makes the pair fill ~79% of the card
-        // width, 0.84 x cardH makes it ~75% of the card height —
-        // the demo proportions, fitting BOTH flip halves with
-        // room for the date/weekday and small seconds pill.
-        val fontSize = minOf(cardW.value * 0.60f, cardH.value * 0.84f)
-            .toInt().coerceIn(64, 380)
+        val cardH = (maxHeight - 24.dp).coerceAtLeast(160.dp)
+        // Demo digit ink: ~71% of card height, ~38% of card
+        // width each. With the stroke layer + tall stretch in
+        // DigitRow, font 0.80 x cardH (0.735 x cardW at the demo
+        // card aspect) lands on those proportions, fitting BOTH
+        // flip halves with the date/weekday and seconds clear.
+        val fontSize = minOf(cardW.value * 0.735f, cardH.value * 0.80f)
+            .toInt().coerceIn(64, 420)
 
         // two ember flip cards: date inside the hour card,
         // weekday and small seconds inside the minute card
@@ -619,16 +633,16 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
 
         // pulsing colon dots between the cards
         Column(Modifier.align(Alignment.Center),
-            verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            verticalArrangement = Arrangement.spacedBy(48.dp)) {
             repeat(2) {
-                Box(Modifier.size(13.dp).clip(CircleShape)
+                Box(Modifier.size(12.dp).clip(CircleShape)
                     .background(Ocean.Orange.copy(alpha = pulseAlpha)))
             }
         }
         // slim progress line in the reserved bottom bar, clear of buttons
         Box(Modifier.align(Alignment.BottomCenter)
-            .padding(bottom = 14.dp)
-            .fillMaxWidth(0.34f).height(5.dp).clip(RoundedCornerShape(99.dp))
+            .padding(bottom = 4.dp)
+            .fillMaxWidth(0.28f).height(5.dp).clip(RoundedCornerShape(99.dp))
             .background(Color.White.copy(alpha = .10f))) {
             if (progressFrac > 0f) Box(Modifier.fillMaxWidth(progressFrac).fillMaxHeight()
                 .clip(RoundedCornerShape(99.dp))
@@ -638,7 +652,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
 
         // Break indicator stays visible even while controls are hidden
         if (onBreak) {
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
                 .padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("Break", color = Color(0xFF1A0E00), fontSize = 14.sp,
@@ -694,7 +708,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 // Exit top-left: stops and saves study time
-                Row(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 2.dp).height(36.dp)
+                Row(Modifier.align(Alignment.TopCenter).padding(top = 2.dp).height(36.dp)
                     .clip(RoundedCornerShape(999.dp)).background(ControlBg)
                     .border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(999.dp))
                     .clickable { stopAndExit() }.padding(horizontal = 16.dp),
@@ -705,30 +719,20 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     Text("Exit", color = Color.White, fontSize = 15.sp,
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                 }
-                // Pomodoro phase/cycle top-right while one is running
-                if (pomoRunning || sessionPomodoro) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 2.dp).height(36.dp)
-                        .clip(RoundedCornerShape(999.dp)).background(ControlBg)
-                        .border(1.dp, Ocean.Orange.copy(alpha = .6f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (pomoRunning) "$pomoPhase · Cycle $pomoCycle of $cycleInput"
-                            else if (sessionOnBreak) "Break" else "Focus",
-                            color = Ocean.Orange, fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                    }
-                }
                 // Pomodoro bottom-left
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 2.dp),
+                Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (canSetPomodoro) ControlPill("Pomodoro", highlighted = pomoRunning) {
+                    if (canSetPomodoro) ControlPill(
+                        if (pomoRunning) "$pomoPhase · Cycle $pomoCycle of $cycleInput"
+                        else if (sessionPomodoro) if (sessionOnBreak) "Break" else "Focus"
+                        else "Pomodoro", highlighted = pomoRunning) {
                         panel = !panel; poke()
                     }
                     if (pomoRunning) ControlPill("Stop Pomodoro") { stopPomodoro() }
                 }
                 // Save + Start/Pause bottom-right
-                Row(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 2.dp),
+                Row(Modifier.align(Alignment.BottomEnd).padding(end = 84.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (mode == "study" || studyRunning || elapsedMs > 0) ControlPill("Save") { saveStudy() }

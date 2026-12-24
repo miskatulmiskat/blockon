@@ -756,7 +756,7 @@ private fun examDaysLeft(examMs: Long): Int {
     val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
     val studyActive = studyRunning || (pomoRunning && !pomoPaused)
     val stopwatchLabel = when {
-        studyActive -> "❚❚  Pause"
+        studyActive -> "■  Stop & Save"
         studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "▶  Resume Study"
         else -> "▶  Start Study"
     }
@@ -769,6 +769,18 @@ private fun examDaysLeft(examMs: Long): Int {
         val saved = pauseStudyAndLocalPomodoro(ctx)
         manualTick++
         toast(ctx, if (saved >= 1) "Paused · saved $saved min study" else "Paused")
+    }
+    /** Stop & Save: study fully stops, whole minutes are saved and
+     *  any local Pomodoro is cleared too — no Resume afterwards. */
+    fun stopStudy() {
+        val saved = saveStudyFinal(ctx)
+        Prefs.p(ctx).edit().putBoolean("tablePomoRunning", false)
+            .putBoolean("tablePomoPaused", false)
+            .putString("tablePomoPhase", "Focus").putInt("tablePomoCycle", 1)
+            .putLong("tablePomoEndsAtMs", 0).putLong("tablePomoRemainingMs", 0)
+            .putBoolean("tablePomoStudyHeld", false).apply()
+        manualTick++
+        toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
     }
     fun startStudy() {
         // Tap only, no hold, no blocking: count study in landscape.
@@ -795,118 +807,9 @@ private fun examDaysLeft(examMs: Long): Int {
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
-            SegSmall(listOf("Stopwatch", "Pomodoro", "Study Table"), mode, Modifier.fillMaxWidth()) { mode = it }
+            SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) { mode = it }
             Spacer(Modifier.height(10.dp))
-            if (mode == "Study Table") {
-                // Study Table: phone on the table, big landscape
-                // flip timer (same demo face as the landscape).
-                // Preview shows the live study time; opening starts
-                // or resumes counting and goes landscape.
-                val tableSec = studyElapsedMs / 1000
-                Column(Modifier.weight(1f)) {
-                    Box(Modifier.fillMaxWidth().height(212.dp).clip(RoundedCornerShape(24.dp))
-                        .background(Brush.radialGradient(
-                            listOf(Color(0xFF2B1708), Color(0xFF0D0703), Color.Black)))
-                        .border(1.dp, Ocean.Orange.copy(alpha = .35f), RoundedCornerShape(24.dp))
-                        .clickable { startStudy() }.padding(12.dp)) {
-                        Row(Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            listOf(
-                                "%02d".format(tableSec / 3600) to
-                                    SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
-                                "%02d".format((tableSec / 60) % 60) to
-                                    SimpleDateFormat("EEEE", Locale.US).format(Date(now))
-                            ).forEachIndexed { i, (digits, label) ->
-                                Box(Modifier.weight(1f).fillMaxHeight()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(Brush.verticalGradient(
-                                        listOf(Color(0xFF3D2410), Color(0xFF1A0E05))))
-                                    .border(1.dp, Ocean.Orange.copy(alpha = .55f),
-                                        RoundedCornerShape(20.dp)),
-                                    contentAlignment = Alignment.Center) {
-                                    Text(digits, color = Color.White, fontSize = 62.sp,
-                                        lineHeight = 62.sp, fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.SansSerif, maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.graphicsLayer {
-                                            scaleX = 1.30f; scaleY = 1.25f },
-                                        style = TextStyle(fontFeatureSettings = "tnum",
-                                            letterSpacing = (-4).sp,
-                                            platformStyle = PlatformTextStyle(
-                                                includeFontPadding = false)))
-                                    Box(Modifier.fillMaxWidth().height(1.5.dp)
-                                        .background(Ocean.Orange.copy(alpha = .75f))
-                                        .align(Alignment.Center))
-                                    Box(Modifier.align(if (i == 0) Alignment.TopStart
-                                            else Alignment.TopEnd)
-                                        .padding(horizontal = 9.dp, vertical = 7.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.Black.copy(alpha = .38f))
-                                        .border(1.dp, Ocean.Orange.copy(alpha = .30f),
-                                            RoundedCornerShape(999.dp))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                        T(label, 10, Color(0xFFE8C9A8), true)
-                                    }
-                                    if (i == 1) Box(Modifier.align(Alignment.BottomEnd)
-                                        .padding(end = 8.dp, bottom = 7.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Ocean.Orange)
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                                        T("%02d".format(tableSec % 60), 12,
-                                            Color(0xFF1A0E00), true)
-                                    }
-                                }
-                                if (i == 0) Column(
-                                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                    repeat(2) {
-                                        Box(Modifier.size(8.dp).clip(CircleShape)
-                                            .background(Ocean.Orange))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    T("Study Table", 22, Ocean.Text, true)
-                    Spacer(Modifier.height(4.dp))
-                    T("Put your phone on the table — big landscape flip timer, " +
-                        "controls hide by themselves. Tap to bring them back.",
-                        14, Ocean.Muted)
-                    if (studyElapsedMs > 0 || pomoRunning) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(999.dp))
-                            .background(Ocean.Card)
-                            .border(1.dp, Ocean.Orange.copy(alpha = .45f),
-                                RoundedCornerShape(999.dp))
-                            .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange))
-                            Spacer(Modifier.width(10.dp))
-                            T(if (studyActive) "Timer running" else "Timer paused",
-                                15, Ocean.Text, true, Modifier.weight(1f))
-                            T(fmtHms(studyElapsedMs / 1000), 15, Ocean.Orange, true)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Brush.horizontalGradient(
-                            listOf(Color(0xFFFFB36E), Ocean.Orange)))
-                        .clickable { startStudy() }, contentAlignment = Alignment.Center) {
-                        T("▶  Open Study Table", 18, Color(0xFF1A0E00), true)
-                    }
-                    if (studyActive) {
-                        Spacer(Modifier.height(9.dp))
-                        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
-                            .background(Ocean.Card)
-                            .border(1.dp, Ocean.Orange.copy(alpha = .55f),
-                                RoundedCornerShape(999.dp))
-                            .clickable { pauseStudy() }, contentAlignment = Alignment.Center) {
-                            T("❚❚  Pause", 16, Ocean.Orange, true)
-                        }
-                    }
-                }
-            } else if (mode == "Pomodoro") {
+            if (mode == "Pomodoro") {
                 // Same demo layout/sizes as Home Pomodoro. No
                 // Today's sessions under Study Pomodoro (Stopwatch
                 // keeps its sessions list).
@@ -916,8 +819,8 @@ private fun examDaysLeft(examMs: Long): Int {
                     studyActive = studyActive, studyActionLabel = pomoLabel,
                     onStudyPause = { pauseStudy() })
             } else {
-                // Compact one page: today, exam, add, Start Study,
-                // then the recent Sessions list under Start Study.
+                // Compact one page: today, exam, add, Study Table,
+                // Stop & Save / Start Study, then Sessions under it.
                 Column(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(24.dp))
                     .background(Ocean.Card)
                     .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
@@ -987,9 +890,20 @@ private fun examDaysLeft(examMs: Long): Int {
                     T("+ Add time manually", 15, Ocean.Aqua, true)
                 }
                 Spacer(Modifier.height(9.dp))
+                // Study Table sits between Add time manually and
+                // Stop & Save / Start Study; the rest of the page
+                // (today, exam, sessions) is unchanged. It opens
+                // the landscape flip timer, starting/resuming count.
+                Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Card)
+                    .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp))
+                    .clickable { startStudy() }, contentAlignment = Alignment.Center) {
+                    T("🕐  Study Table", 16, Ocean.Orange, true)
+                }
+                Spacer(Modifier.height(9.dp))
                 Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(999.dp))
                     .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
-                    .clickable { if (studyActive) pauseStudy() else startStudy() },
+                    .clickable { if (studyActive) stopStudy() else startStudy() },
                     contentAlignment = Alignment.Center) {
                     T(stopwatchLabel, 18, Color(0xFF1A0E00), true)
                 }

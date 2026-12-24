@@ -1,3 +1,9 @@
+# BlockOn 4.15.0 (versionCode 419)
+
+- Study: Study Table tab deleted (Stopwatch / Pomodoro only). Study Table is now a button on the Stopwatch page between "+ Add time manually" and the big orange button; the rest of the page is unchanged. It opens the landscape flip timer, starting/resuming the count.
+- Study Stopwatch: Pause replaced with "■ Stop & Save" — study fully stops, whole minutes are saved, any local Pomodoro is cleared, no Resume afterwards. (Study Pomodoro keeps Pause/Resume.)
+- Landscape Study Table same-to-same as the demo: 12dp margins, 24dp card gap, cards fill the screen; digits measured from the demo (ink ~38% card width, ~71% card height, pair almost touching, heavy stroke via stroke+fill layers, tall condensed stretch); demo-size date/weekday/seconds pills, colon dots, solid seam, progress line at the very bottom. Controls overlay empty corners/centre (Exit top-centre, Save/Pause clear of the seconds pill, phase shown on the Pomodoro pill) and auto-hide — date/weekday/seconds never covered, no layout shift.
+
 # BlockOn 4.14.0 (versionCode 418)
 
 - Landscape timer hubhu demo2: digits stretched wide extra-bold (scaleX 1.30 / scaleY 1.25), centres 0.67em apart so 00 almost touches; pair fills ~79% card width / ~75% card height; taller demo cards (36dp reserved bars, 36dp controls, still no overlap with date/seconds); warmer ember card, bolder date pill, bigger seconds pill; split-flap flip on the middle seam unchanged.
