@@ -22,7 +22,6 @@ jobs:
       - name: Unzip to main excluding .github
         run: |
           set -eux
-          unzip -l temp/blockon-v4.1.0.zip | head -n 200
           mkdir -p extract
           unzip -o temp/blockon-v4.1.0.zip -d extract
           SRC=extract
@@ -31,13 +30,9 @@ jobs:
               if [ -d "${d}app" ]; then SRC="${d%/}"; break; fi
             done
           fi
-          echo "SRC=$SRC"
-          ls -la "$SRC"
           test -d "$SRC/app"
           rsync -a --exclude '.git' --exclude '.github' --exclude '__MACOSX' --exclude 'blockon-v4.1.0.zip' "$SRC"/ main/
           rm -f main/blockon-v4.1.0.zip
-          sed -i 's/v4\.0\.0/v4.1.0/g; s/4\.0\.0/4.1.0/g' main/.github/workflows/build-apk.yml
-          grep -RIn '4.1' main/app/build.gradle main/site/index.html main/.github/workflows/build-apk.yml || true
           grep -RIn 'versionName\|versionCode' main/app/build.gradle || true
           cd main
           git config user.name 'github-actions[bot]'
