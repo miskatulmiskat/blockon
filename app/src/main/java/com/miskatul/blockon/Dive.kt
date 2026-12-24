@@ -276,7 +276,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             PomodoroSection(study = false, onSession = onSession,
                 modifier = Modifier.weight(1f).padding(horizontal = 18.dp), fillHeight = true,
                 footer = {
-                    BagCard(launch = false, slot = 52, bagVersion = bagVersion + refresh) { showBag = true }
+                    BagCard(launch = false, slot = 58, bagVersion = bagVersion + refresh) { showBag = true }
                 })
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -373,7 +373,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
  * Pomodoro, identical on Home and Study: a total box at the top
  * (total time including breaks, focus total, and the clock time it
  * ends), then compact Focus / Break / Cycles cards in one row. Every
- * card clearly says "Tap to edit" and opens its wave-slider sheet.
+ * card shows only a pen mark and opens its wave-slider sheet.
  * Home starts a blocking dive with HOLD TO DIVE. Study starts with
  * Start Study and never blocks: it only counts study time in the
  * landscape timer (local Pomodoro phases pause/resume the study
@@ -440,7 +440,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             .background(Brush.horizontalGradient(
                 listOf(Ocean.Orange.copy(alpha = .20f), Ocean.Card)))
             .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 16.dp, vertical = if (fillHeight) 16.dp else 10.dp),
+            .padding(horizontal = 16.dp, vertical = if (fillHeight) 18.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("TOTAL", 11, Ocean.Orange, true)
@@ -456,7 +456,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         // Compact Focus / Break / Cycles cards, same normal height on
         // Home and Study (never stretched full-page).
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val cardMod = Modifier.weight(1f).height(if (fillHeight) 104.dp else 96.dp)
+            val cardMod = Modifier.weight(1f).height(if (fillHeight) 136.dp else 104.dp)
             PomoCard("FOCUS", fmtMin(focus), Ocean.Aqua, cardMod) { sheet = "focus" }
             PomoCard("BREAK", fmtMin(breakMin), Ocean.Orange, cardMod) { sheet = "break" }
             PomoCard("CYCLES", "$cycles", Ocean.Aqua, cardMod) { sheet = "cycles" }
@@ -469,7 +469,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 listOf(Triple(25, 5, 4), Triple(45, 10, 3), Triple(60, 10, 2), Triple(90, 15, 2))
                     .forEach { (f, b, c) ->
                         val sel = focus == f && breakMin == b && cycles == c
-                        Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(14.dp))
+                        Box(Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp))
                             .background(if (sel) Ocean.Orange.copy(alpha = .20f) else Ocean.Card)
                             .border(1.dp, if (sel) Ocean.Orange else Ocean.Muted.copy(alpha = .25f),
                                 RoundedCornerShape(14.dp))
@@ -536,15 +536,15 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(label, 11, accent, true)
             Spacer(Modifier.weight(1f))
-            Box(Modifier.clip(RoundedCornerShape(999.dp))
+            Box(Modifier.size(24.dp).clip(CircleShape)
                 .background(accent.copy(alpha = .16f))
-                .border(1.dp, accent.copy(alpha = .55f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                T("✎ Edit", 10, accent, true)
+                .border(1.dp, accent.copy(alpha = .55f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                T("✎", 12, accent, true)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        T(value, 25, Ocean.Text, true)
+        Spacer(Modifier.weight(1f))
+        T(value, 27, Ocean.Text, true)
     }
 }
 

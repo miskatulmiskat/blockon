@@ -1,6 +1,8 @@
 package com.miskatul.blockon.ui
 
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -24,15 +26,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -79,13 +83,49 @@ import java.util.*
 class TableTimerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
+        hideSystemBars()
         val mode = intent?.getStringExtra("mode") ?: "focus"
         setContent { TableTimerScreen(mode) { finish() } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Full immersive: no status bar (clock/Wi-Fi/battery) and no nav bar. */
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+            hide(WindowInsetsCompat.Type.navigationBars())
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        // Legacy flags as well: some OEM builds (e.g. Huawei) keep the
+        // status bar visible with the insets controller alone.
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
     }
 }
 
@@ -96,13 +136,69 @@ private val CardBottom = Color(0xFF120B06)
 private val FaceGray = Color(0xFFC9A98A)
 private val ControlBg = Color(0xFF241407)
 
-/** One ember flip card; [topLabel] pill inside its top, [seconds] pill bottom-right. */
+/**
+ * Squarer digits with real space between them: Space Grotesk (geometric,
+ * squarish zeros), each digit in its own half of the card, no squeeze.
+ */
+@Composable
+private fun DigitRow(value: String, fontSize: Int, height: Dp) {
+    Row(Modifier.fillMaxWidth().requiredHeight(height).padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        value.padStart(2, '0').takeLast(2).forEach { digit ->
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Text("$digit", color = Color.White, fontSize = fontSize.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+                    maxLines = 1, softWrap = false,
+                    style = TextStyle(fontFeatureSettings = "tnum"))
+            }
+        }
+    }
+}
+
+/** Top or bottom half of [value], clipped exactly at the middle seam. */
+@Composable
+private fun DigitHalf(value: String, fontSize: Int, height: Dp, top: Boolean,
+                      rotationX: Float = 0f) {
+    Box(Modifier.fillMaxWidth().height(height / 2).clipToBounds()
+        .graphicsLayer {
+            this.rotationX = rotationX
+            // Hinge on the middle seam: top half folds down around its
+            // bottom edge, bottom half unfolds around its top edge.
+            transformOrigin = TransformOrigin(0.5f, if (top) 1f else 0f)
+            cameraDistance = 18f * density
+        }) {
+        Box(Modifier.fillMaxWidth().requiredHeight(height)
+            .offset(y = if (top) 0.dp else -(height / 2))) {
+            DigitRow(value, fontSize, height)
+        }
+    }
+}
+
+/**
+ * One ember flip card; [topLabel] pill inside its top, [seconds] pill
+ * bottom-right. On a value change it split-flaps around the middle
+ * seam line: the old top half folds down to the seam, then the new
+ * bottom half unfolds from the seam.
+ */
 @Composable
 private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boolean,
                      seconds: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(36.dp))
+    var shown by remember { mutableStateOf(value) }
+    val flip = remember { Animatable(1f) }
+    LaunchedEffect(value) {
+        if (value != shown) {
+            flip.snapTo(0f)
+            flip.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+            shown = value
+        }
+    }
+    val progress = flip.value
+    val flipping = progress < 1f && value != shown
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(36.dp))
         .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
         .border(1.dp, Ocean.Orange.copy(alpha = .38f), RoundedCornerShape(36.dp))) {
+        val cardHeight = maxHeight
         // soft ember glow behind the digits
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(Brush.radialGradient(
@@ -111,20 +207,31 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
             drawCircle(Ocean.Orange.copy(alpha = .10f), radius = size.minDimension * .46f,
                 center = center, style = Stroke(1.5f))
         }
-        AnimatedContent(targetState = value, label = "flip", modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                (slideInVertically(tween(460)) { -it / 2 } + fadeIn(tween(460)) +
-                    scaleIn(tween(460), initialScale = .95f))
-                    .togetherWith(slideOutVertically(tween(460)) { it / 2 } + fadeOut(tween(460)) +
-                    scaleOut(tween(460), targetScale = .95f))
-            }) { v ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(v, color = Color.White, fontSize = fontSize.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.SansSerif, maxLines = 1, softWrap = false,
-                    style = TextStyle(fontFeatureSettings = "tnum",
-                        letterSpacing = (-fontSize * 0.03f).sp),
-                    modifier = Modifier.graphicsLayer(scaleX = 0.82f))
+        // Static halves underneath: new top is revealed as the old top
+        // folds away; old bottom stays until the new bottom unfolds.
+        Column(Modifier.fillMaxSize()) {
+            DigitHalf(value, fontSize, cardHeight, top = true)
+            DigitHalf(if (flipping) shown else value, fontSize, cardHeight, top = false)
+        }
+        if (flipping) {
+            if (progress < 0.5f) {
+                // Old top half folds down toward the seam.
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                    DigitHalf(shown, fontSize, cardHeight, top = true,
+                        rotationX = -90f * (progress * 2f))
+                }
+            } else {
+                // New bottom half unfolds from the seam.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    DigitHalf(value, fontSize, cardHeight, top = false,
+                        rotationX = 90f * (1f - (progress - 0.5f) * 2f))
+                }
             }
+            // Shading on the folding flap so the fold reads clearly.
+            val shade = if (progress < 0.5f) progress * 2f else 1f - (progress - 0.5f) * 2f
+            Box(Modifier.fillMaxWidth().fillMaxHeight(0.5f)
+                .align(if (progress < 0.5f) Alignment.TopCenter else Alignment.BottomCenter)
+                .background(Color.Black.copy(alpha = 0.28f * shade)))
         }
         // thin flip seam across the middle, ember line with faint highlight
         Box(Modifier.fillMaxWidth().height(2.dp)
@@ -145,7 +252,7 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
                 .padding(horizontal = 13.dp, vertical = 5.dp)) {
                 Text(seconds, color = Color(0xFF1A0E00), fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.SansSerif, maxLines = 1,
+                    fontFamily = SpaceGrotesk, maxLines = 1,
                     style = TextStyle(fontFeatureSettings = "tnum"))
             }
         }
@@ -470,7 +577,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         val gap = 18.dp
         val cardW = (maxWidth - gap - 36.dp) / 2
         val cardH = maxHeight * 0.86f
-        val fontSize = minOf(cardW.value * 0.92f, cardH.value * 0.98f).toInt().coerceIn(72, 360)
+        val fontSize = minOf(cardW.value * 0.80f, cardH.value * 0.92f).toInt().coerceIn(72, 340)
 
         // two ember flip cards: date inside the hour card,
         // weekday and small seconds inside the minute card

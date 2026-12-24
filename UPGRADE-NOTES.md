@@ -1,3 +1,9 @@
+# BlockOn 4.9.0 (versionCode 413)
+
+- Pomodoro cards slightly bigger, gap filled; pen-only edit mark (Home + Study).
+- Landscape: status bar hidden (full immersive), squarer spaced digits, split-flap flip from the middle seam.
+- Download site upgraded.
+
 # BlockOn 4.8.0 (versionCode 412)
 
 - Study today/exam cards bigger, goal text not cut, Sessions scroll.
