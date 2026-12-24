@@ -1,3 +1,9 @@
+# BlockOn 4.13.0 (versionCode 417)
+
+- Final landscape timer (demo2): taller flip cards, condensed extra-bold digits fill the card almost touching, small seconds pill in the corner, split-flap flip on the middle seam; slim control bars never overlap date/seconds.
+- Pomodoro icon imports synced (CenterFocusStrong, Repeat) from the main-branch build fix.
+- Achievement badges: 4 equal smaller medals (48dp) in equal slots — no squeezed 4th badge.
+
 # BlockOn 4.12.0 (versionCode 416)
 
 - Pomodoro cards stay the same size (Home + Study); icons smaller and more meaningful: focus frame, coffee break, repeat cycles.

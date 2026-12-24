@@ -86,18 +86,18 @@ private fun badgeLabel(min: Int): String = when {
 @Composable private fun AchievementBadge(label: String, needMin: Int, unlocked: Boolean, tier: Int) {
     val ring = listOf(Color(0xFFB87333), Color(0xFFD9DEE6), Color(0xFFFFC94D), Color(0xFFFF8A2B))[tier]
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(62.dp).clip(CircleShape)
+        Box(Modifier.size(48.dp).clip(CircleShape)
             .background(if (unlocked) Brush.radialGradient(listOf(Color(0xFFFFD9A8), ring, Color(0xFF8A3D00)))
                 else Brush.radialGradient(listOf(Color(0xFF3A2412), Color(0xFF1D1107))))
             .border(2.dp, if (unlocked) ring else Ocean.Muted.copy(alpha = .28f), CircleShape),
             contentAlignment = Alignment.Center) {
-            Box(Modifier.size(48.dp).clip(CircleShape)
+            Box(Modifier.size(37.dp).clip(CircleShape)
                 .border(1.dp, if (unlocked) Color.White.copy(alpha = .55f) else Ocean.Orange.copy(alpha = .16f), CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
                     if (unlocked) "$label badge unlocked" else "$label badge locked",
                     tint = if (unlocked) Color(0xFF2A1400) else Ocean.Muted.copy(alpha = .75f),
-                    modifier = Modifier.size(if (unlocked) 27.dp else 21.dp))
+                    modifier = Modifier.size(if (unlocked) 21.dp else 17.dp))
             }
         }
         Spacer(Modifier.height(3.dp))
@@ -192,10 +192,11 @@ private fun badgeLabel(min: Int): String = when {
                             10, Ocean.Muted, true)
                     }
                     Spacer(Modifier.width(8.dp))
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         thresholds.forEachIndexed { tier, needMin ->
-                            AchievementBadge(label, needMin, totalMs >= needMin * 60000L, tier)
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                AchievementBadge(label, needMin, totalMs >= needMin * 60000L, tier)
+                            }
                         }
                     }
                 }
@@ -406,7 +407,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.12.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.13.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -605,7 +606,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.12.0") {}
+                CompactRow("Version", "4.13.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }
