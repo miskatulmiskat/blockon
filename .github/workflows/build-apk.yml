@@ -36,7 +36,7 @@ jobs:
             echo "::error::Neither app/build.gradle.kts nor app/build.gradle was found."
             exit 1
           fi
-          version="$(awk -F'"' '/versionName/ && NF > 1 {print $2; exit}' "$gradle_file")"
+          version="$(sed -nE "s/.*versionName[[:space:]=]*[\"']([^\"']+)[\"'].*/\1/p" "$gradle_file" | head -n 1)"
           if [ -z "$version" ]; then
             version="$(awk -F"'" '/versionName/ && NF > 1 {print $2; exit}' "$gradle_file")"
           fi
