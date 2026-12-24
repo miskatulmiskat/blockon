@@ -67,8 +67,8 @@ class MainActivity : Activity() {
 
     private var selectedMinutes = 0
     private var durationChosen = false
-    private fun bn(): Boolean = Prefs.language(this) == "bn"
-    private fun t(en: String, bnText: String): String = if (bn()) bnText else en
+    // English only (3.0 THE DEEP): legacy t() calls resolve to English.
+    private fun t(en: String, bnText: String): String = en
     private var pomoOn = false
     private var wasActive = false
     private var timerBig: TextView? = null
@@ -78,6 +78,10 @@ class MainActivity : Activity() {
     private var wellDoneShowing = false
     private var settingsUnlocked = false
     private var statsPeriod = 1 // 0 Today, 1 This Week, 2 This Month
+    private var onboardingPage = 0
+    private var calMonthOffset = 0
+    private var calSelectedKey = ""
+    private var statsFilter = 0 // 0 All, 1 Study, 2 Focus
     private var studyTimerBig: TextView? = null
     private var studyTodayText: TextView? = null
 
@@ -114,9 +118,9 @@ class MainActivity : Activity() {
         Notify.ensureChannels(this)
         // Migration: Phone always allowed; chosen bag is max 4.
         Prefs.setBag(this, Prefs.bag(this) - Prefs.alwaysAllowed(this) - packageName)
-        durationChosen = true
-        selectedMinutes = if (Prefs.focusChosen(this))
-            Prefs.lastMinutes(this).coerceIn(5, 480) else 60
+        durationChosen = Prefs.focusChosen(this)
+        selectedMinutes = if (durationChosen)
+            Prefs.lastMinutes(this).coerceIn(5, 480) else 0
         pomoOn = Prefs.pomoMode(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -180,7 +184,16 @@ class MainActivity : Activity() {
             ))
         }
         setContentView(wrapper)
-        showTab(if (Prefs.language(this).isEmpty()) 10 else if (Prefs.setupDone(this)) 0 else 8)
+        showTab(12)
+        handler.postDelayed({
+            if (!isFinishing && tab == 12) {
+                showTab(when {
+                    !Prefs.onboardingDone(this) -> 13
+                    !Prefs.setupDone(this) -> 8
+                    else -> 0
+                })
+            }
+        }, if (Prefs.calmEffective(this)) 500L else 1500L)
     }
 
     override fun onResume() {
@@ -192,18 +205,63 @@ class MainActivity : Activity() {
         FocusService.startIfNeeded(this)
         Perms.checkTurnedOff(this)
         showTab(tab)
-        if (!gateShownThisLaunch && !Perms.allOn(this) && tab != 8 && tab != 10) {
+        if (!gateShownThisLaunch && !Perms.allOn(this) && tab != 8 && tab != 12 && tab != 13) {
             gateShownThisLaunch = true
             showPermissionGate()
         }
-        Inbox.refresh(this, { r -> handler.post(r) }) { changed ->
-            if (changed && !isFinishing) showTab(tab, rebuildNav = false)
-        }
+        // Notification inbox is fetched only when the bell is opened
+        // (no background network requests).
         maybeShowWellDone()
-        if (Prefs.setupDone(this) && !Prefs.tourDone(this) && tourStep < 0 && tab != 8 && tab != 10) startTour()
+        // Study/exam reminders: at most once a day, only if user enabled them.
+        try {
+            val examMs = studyPrefs().getLong("examDateMs", 0L)
+            if (Prefs.notifyExam(this) && examMs > System.currentTimeMillis() &&
+                examMs - System.currentTimeMillis() < 7 * 86_400_000L &&
+                !Prefs.notifiedToday(this, "exam")) {
+                val days = ((examMs - System.currentTimeMillis()) / 86_400_000L).toInt()
+                Notify.reminder(this, "Exam countdown", "Your exam is in $days day(s). Keep diving.")
+                Prefs.markNotified(this, "exam")
+            }
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            if (Prefs.notifyStudy(this) && hour >= 18 && studyTodayMinutes() == 0L &&
+                !Prefs.notifiedToday(this, "study")) {
+                Notify.reminder(this, "Study reminder", "No study recorded today yet. Misku is waiting.")
+                Prefs.markNotified(this, "study")
+            }
+        } catch (_: Exception) { }
+        if (Prefs.setupDone(this) && !Prefs.tourDone(this) && tourStep < 0 && tab != 8 && tab != 12 && tab != 13) startTour()
         else if (tourStep >= 0) renderGuide()
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 1000)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        try {
+            when (requestCode) {
+                41 -> {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(Prefs.exportBackup(this).toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(this, "Backup exported", Toast.LENGTH_LONG).show()
+                }
+                42 -> {
+                    val raw = contentResolver.openInputStream(uri)?.bufferedReader()
+                        ?.use { it.readText() } ?: ""
+                    if (Prefs.importBackup(this, raw)) {
+                        Toast.makeText(this, "Backup imported", Toast.LENGTH_LONG).show()
+                        showTab(4)
+                    } else {
+                        Toast.makeText(this, "Invalid backup file — nothing changed", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Backup failed", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onPause() {
@@ -220,8 +278,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
-        box.addView(TreeView(this).apply {
-            growth = 1f
+        box.addView(MiskuView(this).apply {
             val size = Ui.dp(this@MainActivity, 130)
             layoutParams = LinearLayout.LayoutParams(size, size)
         })
@@ -417,44 +474,50 @@ class MainActivity : Activity() {
         )
     }
 
-    /** Pomodoro wheel picker: focus / rest / cycles, no typing. */
+    /** Pomodoro config: focus / short / long / cycles / interval / sound /
+     *  vibration. Nothing is configured until the user taps Done. */
     private fun pomoSheet() {
         val focusValues = (5..120 step 5).toList()
         val restValues = (1..30).toList()
-        val cycleValues = (2..8).toList()
-        val focusWheel = wheel(focusValues.map { "$it" },
-            focusValues.indexOf(Prefs.pomoFocus(this)).coerceAtLeast(0))
-        val restWheel = wheel(restValues.map { "$it" },
-            restValues.indexOf(Prefs.pomoRest(this)).coerceAtLeast(0))
-        val cycleWheel = wheel(cycleValues.map { "$it" },
-            cycleValues.indexOf(Prefs.pomoCycles(this)).coerceAtLeast(0))
+        val longValues = (5..60 step 5).toList()
+        val cycleValues = (1..12).toList()
+        val intervalValues = (2..8).toList()
+        fun idx(values: List<Int>, v: Int) = values.indexOf(v).coerceAtLeast(0)
+        val focusWheel = wheel(focusValues.map { "$it" }, idx(focusValues, Prefs.pomoFocus(this)))
+        val restWheel = wheel(restValues.map { "$it" }, idx(restValues, Prefs.pomoRest(this)))
+        val longWheel = wheel(longValues.map { "$it" }, idx(longValues, Prefs.pomoLong(this)))
+        val cycleWheel = wheel(cycleValues.map { "$it" }, idx(cycleValues, Prefs.pomoCycles(this)))
+        val intervalWheel = wheel(intervalValues.map { "$it" }, idx(intervalValues, Prefs.pomoInterval(this)))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val summary = Ui.text(this, "", 16f, Ui.PEACH, bold = true).apply { gravity = Gravity.CENTER }
+        val summary = Ui.text(this, "", 15f, Ui.PEACH, bold = true).apply { gravity = Gravity.CENTER }
+        var sound = Prefs.pomoSound(this)
+        var vibration = Prefs.pomoVibration(this)
         fun refresh() {
-            val f = focusValues[focusWheel.value]
-            val r = restValues[restWheel.value]
-            val cy = cycleValues[cycleWheel.value]
-            val total = cy * f + (cy - 1) * r
-            summary.text = "$f focus · $r rest · $cy cycles · ${Ui.fmtMinutes(total.toLong())} total"
+            val f = focusValues[focusWheel.value]; val r = restValues[restWheel.value]
+            val l = longValues[longWheel.value]; val cy = cycleValues[cycleWheel.value]
+            summary.text = "$f focus · $r short · $l long · $cy cycles"
         }
         val listener = NumberPicker.OnValueChangeListener { v, _, _ ->
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            refresh()
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); refresh()
         }
-        focusWheel.setOnValueChangedListener(listener)
-        restWheel.setOnValueChangedListener(listener)
-        cycleWheel.setOnValueChangedListener(listener)
-        box.addView(summary)
-        box.addView(Ui.spacer(this, 6))
-        box.addView(wheelRow(listOf(
-            focusWheel to "🍅 Focus min", restWheel to "☕ Rest min", cycleWheel to "🔁 Cycles"
-        )))
+        listOf(focusWheel, restWheel, longWheel, cycleWheel, intervalWheel)
+            .forEach { it.setOnValueChangedListener(listener) }
+        box.addView(summary); box.addView(Ui.spacer(this, 6))
+        box.addView(wheelRow(listOf(focusWheel to "Focus", restWheel to "Short", longWheel to "Long")))
+        box.addView(wheelRow(listOf(cycleWheel to "Cycles", intervalWheel to "Long every")))
+        box.addView(settingRow("Sound on phase change", "", toggle = Switch(this).apply {
+            isChecked = sound
+            setOnCheckedChangeListener { _, v -> sound = v }
+        }))
+        box.addView(settingRow("Vibration on phase change", "", toggle = Switch(this).apply {
+            isChecked = vibration
+            setOnCheckedChangeListener { _, v -> vibration = v }
+        }))
         refresh()
         bottomSheet("Pomodoro", box, "Done", {
-            Prefs.setPomo(
-                this, focusValues[focusWheel.value],
-                restValues[restWheel.value], cycleValues[cycleWheel.value]
-            )
+            Prefs.setPomoFull(this, focusValues[focusWheel.value], restValues[restWheel.value],
+                longValues[longWheel.value], cycleValues[cycleWheel.value],
+                intervalValues[intervalWheel.value], sound, vibration)
             Prefs.setPomoConfigured(this, true)
             showTab(0)
             true
@@ -634,18 +697,21 @@ class MainActivity : Activity() {
             6 -> buildLimitPicker(page)
             7 -> buildPausePicker(page)
             9 -> buildStudy(page)
-            10 -> buildLanguage(page)
+            11 -> buildShield(page)
+            12 -> buildSplash(page)
+            13 -> buildOnboarding(page)
             else -> buildSetup(page)
         }
         scroll.addView(page)
         content.addView(scroll)
         page.alpha = 0f
         page.translationY = Ui.dp(this, 14).toFloat()
-        page.animate().alpha(1f).translationY(0f).setDuration(240)
+        page.animate().alpha(1f).translationY(0f)
+            .setDuration(if (Prefs.calmEffective(this)) 0L else 240L)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         updateStartBar()
-        navRow.visibility = if (t == 10) View.GONE else View.VISIBLE
-        if (t == 10) startBar.visibility = View.GONE
+        navRow.visibility = if (t == 12 || t == 13) View.GONE else View.VISIBLE
+        if (t == 12 || t == 13) startBar.visibility = View.GONE
         if (rebuildNav) buildNav()
     }
 
@@ -663,7 +729,7 @@ class MainActivity : Activity() {
 
     /** HOLD TO DIVE: ~1s press with progress; TalkBack tap (performClick) also works. */
     private fun holdToDiveButton(): FrameLayout {
-        val label = Ui.text(this, t("HOLD TO DIVE", "ডাইভ দিতে চেপে ধরুন"), 17f, Ui.DARK_TEXT, bold = true).apply {
+        val label = Ui.text(this, t("HOLD TO DIVE", ""), 17f, Ui.DARK_TEXT, bold = true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.18f
             layoutParams = FrameLayout.LayoutParams(
@@ -682,7 +748,7 @@ class MainActivity : Activity() {
                 .apply { bottomMargin = Ui.dp(this@MainActivity, 6) }
             isClickable = true
             contentDescription = t("Hold to dive. Press and hold for one second to start focus.",
-                "ডাইভ দিতে এক সেকেন্ড চেপে ধরুন।")
+                "")
             addView(progress); addView(label)
         }
         var downAt = 0L
@@ -712,7 +778,7 @@ class MainActivity : Activity() {
                     downAt = 0L; handler.removeCallbacks(tick)
                     progress.layoutParams = FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT)
                     if (!fired && held in 1..999) {
-                        Toast.makeText(this, t("Hold for 1 second to dive", "ডাইভ দিতে ১ সেকেন্ড চেপে ধরুন"),
+                        Toast.makeText(this, t("Hold for 1 second to dive", ""),
                             Toast.LENGTH_SHORT).show()
                     }
                     true
@@ -728,14 +794,14 @@ class MainActivity : Activity() {
     private fun buildNav() {
         navRow.removeAllViews()
         // Nav order differs from internal tab indices (see tab comment).
-        val navTabs = listOf(0, 9, 1, 2, 3)
-        val labels = listOf(t("Home","হোম"), t("Study","পড়া"), t("Limits","লিমিট"), t("Routines","রুটিন"), t("Stats","পরিসংখ্যান"))
+        val navTabs = listOf(0, 9, 11, 3, 4)
+        val labels = listOf("DIVE", "STUDY", "SHIELD", "STATS", "OCEAN")
         val icons = listOf(R.drawable.ic_dock_home, R.drawable.ic_dock_study,
-            R.drawable.ic_dock_limit, R.drawable.ic_dock_routine, R.drawable.ic_dock_stats)
+            R.drawable.ic_dock_shield, R.drawable.ic_dock_stats, R.drawable.ic_dock_ocean)
         for (i in labels.indices) {
             val target = navTabs[i]
             val selected = target == tab || (tab == 5 && target == 0) ||
-                (tab == 6 && target == 1) || (tab == 7 && target == 0)
+                ((tab == 1 || tab == 2 || tab == 6 || tab == 7) && target == 11)
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -749,7 +815,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (Prefs.hapticsOn(this@MainActivity))
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    showTab(target)
+                    if (target == 4) requireUnlock { showTab(4) } else showTab(target)
                 }
             }
             item.addView(ImageView(this).apply {
@@ -767,7 +833,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun header(page: LinearLayout, title: String, pill: String, back: Boolean = false) {
+    private fun header(page: LinearLayout, title: String, pill: String, back: Boolean = false, backTab: Int = 0) {
         // One-line header (reference): BlockOn text, orange Donate pill,
         // bell circle, settings circle. Info lives in Settings now.
         val row = LinearLayout(this).apply {
@@ -779,7 +845,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        row.addView(Ui.text(this, t("Donate", "দান করুন"), 15f, Ui.DARK_TEXT, bold = true).apply {
+        row.addView(Ui.text(this, t("Donate", ""), 15f, Ui.DARK_TEXT, bold = true).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             background = Ui.orangeGradient(999, this@MainActivity)
@@ -825,8 +891,8 @@ class MainActivity : Activity() {
         })
         val gearIcon = headerIcon(
             if (back) R.drawable.ic_header_back else R.drawable.ic_header_settings,
-            if (back) "Back" else "Settings") {
-            if (back) showTab(0) else requireUnlock { showTab(4) }
+            if (back) "Back" else "Ocean settings") {
+            if (back) showTab(backTab) else requireUnlock { showTab(4) }
         }
         tourTargets["settings"] = gearIcon
         row.addView(gearIcon)
@@ -845,24 +911,153 @@ class MainActivity : Activity() {
         page.addView(Ui.spacer(this, 10))
     }
 
-    // ---------------- First-run language (mandatory choice) ----------------
-    private fun buildLanguage(page: LinearLayout) {
-        page.addView(Ui.spacer(this, 48))
-        page.addView(OceanHeroView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 190))
+
+    // ---------------- Splash (short, cinematic) ----------------
+    private fun buildSplash(page: LinearLayout) {
+        page.gravity = Gravity.CENTER_HORIZONTAL
+        page.addView(Ui.spacer(this, 70))
+        page.addView(ImageView(this).apply {
+            setImageResource(R.drawable.logo_flat)
+            contentDescription = "BlockOn logo"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val size = Ui.dp(this@MainActivity, 150)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+                .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            if (!Prefs.calmEffective(this@MainActivity)) {
+                alpha = 0f; translationY = Ui.dp(this@MainActivity, 24).toFloat()
+                animate().alpha(1f).translationY(0f).setDuration(700).start()
+            }
         })
+        page.addView(MiskuView(this).apply {
+            val size = Ui.dp(this@MainActivity, 120)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+                .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            if (!Prefs.calmEffective(this@MainActivity)) {
+                translationY = Ui.dp(this@MainActivity, 30).toFloat()
+                animate().translationY(0f).setDuration(900).start()
+            }
+        })
+        page.addView(Ui.text(this, "BlockOn", 40f, Ui.CREAM, bold = true)
+            .apply { gravity = Gravity.CENTER })
+        page.addView(Ui.text(this, "Break your addiction.", 16f, Ui.PEACH, bold = true)
+            .apply { gravity = Gravity.CENTER })
+        page.addView(Ui.text(this, "THE DEEP", 12f, Ui.MUTED, bold = true).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.3f
+        })
+    }
+
+    // ---------------- Onboarding (5 pages) ----------------
+    private fun buildOnboarding(page: LinearLayout) {
+        val pages = listOf(
+            "Welcome to BlockOn" to "Misku will explore THE DEEP with you. No account, no ads, everything stays on your phone.",
+            "Take control of your phone habits" to "SHIELD limits apps, websites and short videos — honestly, best-effort, and calls always work.",
+            "Dive into focus sessions" to "Choose a duration on the depth dial, keep Phone and your Bag apps, and hold to dive.",
+            "Build your study consistency" to "STUDY is separate from Dive: stopwatch, countdown, Pomodoro, calendar and exam countdown.",
+            "Track your progress" to "STATS keeps study and focus analytics separate, from your real recorded sessions only."
+        )
+        val (title, body) = pages[onboardingPage.coerceIn(0, pages.lastIndex)]
+        page.addView(Ui.spacer(this, 36))
+        page.addView(MiskuView(this).apply {
+            val size = Ui.dp(this@MainActivity, 170)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+                .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            Ui.entrance(this)
+        })
+        page.addView(Ui.spacer(this, 18))
+        page.addView(Ui.text(this, title, 27f, Ui.CREAM, bold = true).apply { gravity = Gravity.CENTER })
+        page.addView(Ui.spacer(this, 10))
+        page.addView(Ui.text(this, body, 16f, Ui.MUTED).apply { gravity = Gravity.CENTER })
         page.addView(Ui.spacer(this, 24))
-        page.addView(Ui.text(this, "Choose your language", 26f, Ui.CREAM, bold = true).apply { gravity = Gravity.CENTER })
-        page.addView(Ui.text(this, "আপনার ভাষা বেছে নিন", 20f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER })
-        page.addView(Ui.spacer(this, 24))
-        page.addView(Ui.bigButton(this, "English") {
-            Prefs.setLanguage(this, "en")
+        val dots = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+        }
+        for (i in pages.indices) {
+            dots.addView(View(this).apply {
+                background = Ui.rounded(if (i == onboardingPage) Ui.ORANGE else Ui.TILE, 999, this@MainActivity)
+                val w = Ui.dp(this@MainActivity, if (i == onboardingPage) 26 else 10)
+                val h = Ui.dp(this@MainActivity, 10)
+                layoutParams = LinearLayout.LayoutParams(w, h)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 6) }
+            })
+        }
+        page.addView(dots)
+        page.addView(Ui.spacer(this, 28))
+        fun finish() {
+            Prefs.setOnboardingDone(this)
             showTab(if (Prefs.setupDone(this)) 0 else 8)
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (onboardingPage > 0) {
+            row.addView(Ui.pillButton(this, "Back", filled = false) {
+                onboardingPage--; showTab(13)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+            })
+        }
+        row.addView(Ui.pillButton(this, "Skip", filled = false) { finish() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
         })
-        page.addView(Ui.bigButton(this, "বাংলা") {
-            Prefs.setLanguage(this, "bn")
-            showTab(if (Prefs.setupDone(this)) 0 else 8)
+        val last = onboardingPage == pages.lastIndex
+        row.addView(Ui.pillButton(this, if (last) "Get started" else "Continue", filled = true) {
+            if (last) finish() else { onboardingPage++; showTab(13) }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        page.addView(row)
+    }
+
+    // ---------------- SHIELD dashboard ----------------
+    private fun buildShield(page: LinearLayout) {
+        header(page, "Shield", "SHIELD · Protection")
+        val active = Prefs.isBlocking(this)
+        val status = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        status.addView(Ui.text(this,
+            if (active) "🛡 Protection active" else "🛡 Protection ready",
+            22f, Ui.CREAM, bold = true).apply { gravity = Gravity.CENTER })
+        status.addView(Ui.spacer(this, 6))
+        status.addView(Ui.text(this,
+            "${Prefs.limits(this).size} app limits · ${Prefs.websites(this).size} websites · " +
+            "${Prefs.routines(this).count { it.on }} routines on · " +
+            "Reels/Shorts ${if (Prefs.reelsBlockOn(this)) "on" else "off"}",
+            14f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        page.addView(status)
+
+        fun shieldCard(title: String, body: String, target: Int, key: String) {
+            val card = Ui.card(this)
+            card.isClickable = true
+            card.contentDescription = title
+            Ui.pressFeedback(card)
+            card.setOnClickListener { requireUnlock { showTab(target) } }
+            card.addView(Ui.text(this, title, 18f, Ui.CREAM, bold = true))
+            card.addView(Ui.spacer(this, 4))
+            card.addView(Ui.text(this, body, 14f, Ui.MUTED))
+            tourTargets[key] = card
+            page.addView(card)
+        }
+        shieldCard("Daily app limits",
+            "Time and open-count limits per app, with remaining allowance. Resets at midnight.",
+            1, "shieldLimits")
+        shieldCard("Routines",
+            "Scheduled blocking by day and time, including overnight. Next: " +
+            (Prefs.nextRoutine(this)?.let { Ui.fmtClockTime(it.first) } ?: "none scheduled"),
+            2, "routineNew")
+        shieldCard("Pause delay",
+            "A ${Prefs.pauseSeconds(this)}-second breathing pause before chosen apps open.",
+            7, "shieldPause")
+
+        val toggles = Ui.card(this)
+        toggles.addView(Ui.text(this, "Short-video protection", 17f, Ui.CREAM, bold = true))
+        toggles.addView(settingRow("Block Reels / Shorts", "", toggle = Switch(this).apply {
+            isChecked = Prefs.reelsBlockOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setReelsBlockOn(this@MainActivity, v) }
+        }))
+        toggles.addView(Ui.text(this,
+            "Best-effort detection; it can vary between apps and versions.",
+            12f, Ui.MUTED))
+        page.addView(toggles)
+        page.addView(websiteCard(refreshTab = 11))
     }
 
     // ---------------- First-run setup (3 steps) ----------------
@@ -876,6 +1071,22 @@ class MainActivity : Activity() {
             15f, Ui.MUTED
         ))
         page.addView(Ui.spacer(this, 16))
+        val privacyCard = Ui.card(this)
+        privacyCard.addView(Ui.text(this, "Your privacy", 17f, Ui.CREAM, bold = true))
+        privacyCard.addView(Ui.spacer(this, 6))
+        privacyCard.addView(Ui.text(this,
+            "BlockOn works offline. Study, focus, limits and routines stay on this device. " +
+            "Accessibility is used only to see which app is open (and visible links for website " +
+            "blocking) so BlockOn can show the block screen — it does not read your messages. " +
+            "Blocking is best-effort: Android always lets you revoke permissions, force-stop or " +
+            "uninstall BlockOn, and calls and emergency dialling are never blocked.",
+            14f, Ui.MUTED))
+        privacyCard.addView(Ui.spacer(this, 8))
+        privacyCard.addView(Ui.text(this,
+            "Android 13+ restricted settings: if Accessibility is greyed out, open Settings → " +
+            "Apps → BlockOn → ⋮ menu → Allow restricted settings, then enable BlockOn in Accessibility.",
+            13f, Ui.PEACH))
+        page.addView(privacyCard)
 
         val step1 = Ui.card(this)
         step1.addView(Ui.text(this, "1 · Permissions", 17f, Ui.CREAM, bold = true))
@@ -900,12 +1111,12 @@ class MainActivity : Activity() {
         step3.addView(Ui.text(this, "3 · Focus time", 17f, Ui.CREAM, bold = true))
         step3.addView(Ui.spacer(this, 6))
         step3.addView(Ui.text(
-            this, "Pick a focus time on Home with the porthole ring.",
+            this, "Pick a focus time in DIVE with the depth dial. Nothing is preselected.",
             14f, Ui.MUTED
         ))
         step3.addView(Ui.spacer(this, 12))
         val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (preset in listOf(25, 45, 60, 90)) {
+        for (preset in listOf(25, 45, 60, 90, 120)) {
             presetRow.addView(Ui.pillButton(
                 this, "${preset}m", filled = preset == selectedMinutes
             ) {
@@ -950,20 +1161,20 @@ class MainActivity : Activity() {
         TourStep(9, "Study",
             "Turn this Study switch on only when you are studying. Blocking alone does not count as study time.",
             "studySwitch", "Tap here"),
-        TourStep(1, "Limit",
-            "Tap Add app limit to set a daily limit. You can also block websites below, including links inside other apps.",
-            "limitAdd", "Tap here"),
-        TourStep(2, "Routine",
+        TourStep(11, "Shield",
+            "App limits, websites, Reels/Shorts and routines live in SHIELD.",
+            "shieldLimits", "Tap here"),
+        TourStep(11, "Routines",
             "Tap New routine, pick the days and times, and BlockOn will block apps automatically.",
             "routineNew", "Tap here"),
         TourStep(3, "Stats",
             "Tap any bar in this chart to see that day. Your streak, badges and history are on this tab.",
             "statsChart", "Tap a bar"),
-        TourStep(0, "Settings and About",
-            "Tap the sliders icon at the top right for Settings. About Developer lives inside Settings.",
+        TourStep(0, "Ocean",
+            "Tap the sliders icon or OCEAN for settings, About Developer and Donate.",
             "settings", "Tap here"),
         TourStep(0, "You are ready",
-            "Set your time, check your Bag, then hold HOLD TO DIVE. Replay this guide anytime from Settings, then App guide.",
+            "Choose your time, check your Bag, then hold HOLD TO DIVE. Replay this guide anytime from OCEAN, then App guide.",
             "start", "Tap here")
     )
 
@@ -1048,14 +1259,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         sceneRow.addView(Ui.text(this,
-            t("Streak: $streak ${if (streak == 1) "day" else "days"}", "স্ট্রিক: $streak দিন"),
+            t("Streak: $streak ${if (streak == 1) "day" else "days"}", ""),
             14f, Ui.MUTED).apply {
             maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         val examMs = studyPrefs().getLong("examDateMs", 0L)
         val examText = if (examMs <= 0L) {
-            t("Set exam date", "পরীক্ষার তারিখ সেট করুন")
+            t("Set exam date", "")
         } else {
             val today = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -1063,10 +1274,10 @@ class MainActivity : Activity() {
             }
             val daysLeft = ((examMs - today.timeInMillis) / 86_400_000L).toInt()
             when {
-                daysLeft > 1 -> t("Exam in $daysLeft days", "পরীক্ষা $daysLeft দিন বাকি")
-                daysLeft == 1 -> t("Exam in 1 day", "পরীক্ষা ১ দিন বাকি")
-                daysLeft == 0 -> t("Exam today", "আজ পরীক্ষা")
-                else -> t("Set exam date", "পরীক্ষার তারিখ সেট করুন")
+                daysLeft > 1 -> t("Exam in $daysLeft days", "")
+                daysLeft == 1 -> t("Exam in 1 day", "")
+                daysLeft == 0 -> t("Exam today", "")
+                else -> t("Set exam date", "")
             }
         }
         sceneRow.addView(Ui.text(this, examText, 14f, Ui.MUTED).apply {
@@ -1084,7 +1295,7 @@ class MainActivity : Activity() {
         if (onCount < permItems.size) {
             page.addView(Ui.text(this,
                 t("● $onCount/${permItems.size} ready — tap to fix",
-                    "● $onCount/${permItems.size} প্রস্তুত — ঠিক করতে ট্যাপ করুন"),
+                    ""),
                 13f, Ui.CORAL, bold = true).apply {
                 gravity = Gravity.CENTER
                 isClickable = true
@@ -1141,10 +1352,40 @@ class MainActivity : Activity() {
             page.addView(ringBox)
             page.addView(Ui.spacer(this, 16))
             page.addView(bagRowCard(editable = false))
+            val ctrlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val paused = Prefs.sessionPaused(this)
+            ctrlRow.addView(Ui.pillButton(this, if (paused) "▶ Resume" else "❚❚ Pause", filled = true) {
+                if (Prefs.sessionPaused(this)) Prefs.resumeSession(this) else Prefs.pauseSession(this)
+                FocusService.startIfNeeded(this); showTab(0)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+            })
+            if (phase == "break") {
+                ctrlRow.addView(Ui.pillButton(this, "Skip break", filled = false) {
+                    Prefs.skipBreak(this); showTab(0)
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+                })
+            }
+            ctrlRow.addView(Ui.pillButton(this, "End session", filled = false) {
+                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                box.addView(Ui.text(this,
+                    "End this session now? Only your actual focus time so far is recorded.",
+                    15f, Ui.CREAM))
+                bottomSheet("End session?", box, "End session", {
+                    Prefs.endSessionEarly(this); showTab(0); true
+                })
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            page.addView(ctrlRow)
+            page.addView(Ui.spacer(this, 10))
             page.addView(Ui.text(this,
                 if (phase == "break")
                     "Break time · ${Prefs.pomoCyclesLeft(this)} rounds left. Blocking resumes automatically."
-                else "Session running · ends ${Ui.fmtClockTime(Prefs.activeUntil(this))}. Bag and routines cannot be edited until it ends.",
+                else if (Prefs.sessionPaused(this)) "Session paused. Blocking is paused until you resume." else "Session running · ends ${Ui.fmtClockTime(Prefs.activeUntil(this))}. Bag and routines cannot be edited until it ends.",
                 13f, Ui.MUTED).apply { gravity = Gravity.CENTER })
             return
         }
@@ -1173,10 +1414,10 @@ class MainActivity : Activity() {
                     action()
                 }
             }
-        toggleRow.addView(segment(t("Timer", "টাইমার"), !pomoOn) {
+        toggleRow.addView(segment(t("Timer", ""), !pomoOn) {
             pomoOn = false; Prefs.setPomoMode(this, false); showTab(0)
         })
-        toggleRow.addView(segment(t("Pomodoro", "পোমোডোরো"), pomoOn) {
+        toggleRow.addView(segment(t("Pomodoro", ""), pomoOn) {
             if (pomoOn) pomoSheet()
             else { pomoOn = true; Prefs.setPomoMode(this, true); showTab(0) }
         })
@@ -1196,8 +1437,8 @@ class MainActivity : Activity() {
             card.addView(Ui.spacer(this, 8))
             card.addView(Ui.text(this,
                 if (configured)
-                    "${Prefs.pomoFocus(this)} focus · ${Prefs.pomoRest(this)} rest · ${Prefs.pomoCycles(this)} rounds — tap to edit"
-                else t("Tap to set focus, rest and cycles", "ফোকাস, বিশ্রাম ও সাইকেল সেট করতে ট্যাপ করুন"),
+                    "${Prefs.pomoFocus(this)} focus · ${Prefs.pomoRest(this)} short · ${Prefs.pomoLong(this)} long · ${Prefs.pomoCycles(this)} cycles — tap to edit"
+                else t("Tap to set focus, rest and cycles", ""),
                 16f, Ui.PEACH, bold = true).apply { gravity = Gravity.CENTER })
             tourTargets["timer"] = card
             page.addView(card)
@@ -1234,7 +1475,7 @@ class MainActivity : Activity() {
                 resources.displayMetrics.density
             val portholeSize = Ui.dp(this, (heightDp * 0.36f).toInt().coerceIn(232, 308))
             val porthole = PortholeView(this).apply {
-                minutes = selectedMinutes.coerceIn(PortholeView.MIN_MIN, PortholeView.MAX_MIN)
+                minutes = if (durationChosen) selectedMinutes.coerceIn(PortholeView.MIN_MIN, PortholeView.MAX_MIN) else 0
                 layoutParams = LinearLayout.LayoutParams(0, portholeSize, 1f)
                 onChange = { mins, finished ->
                     selectedMinutes = mins
@@ -1258,9 +1499,9 @@ class MainActivity : Activity() {
 
             // Preset cards: 25 Shallow / 45 Reef / 90 Deep / 120 Abyss.
             val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val presets = listOf(25 to "Shallow", 45 to "Reef", 90 to "Deep", 120 to "Abyss")
+            val presets = listOf(25 to "Shallow", 45 to "Reef", 60 to "Reef", 90 to "Deep", 120 to "Abyss")
             presets.forEachIndexed { index, (mins, level) ->
-                val selected = selectedMinutes == mins
+                val selected = durationChosen && selectedMinutes == mins
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -1300,9 +1541,9 @@ class MainActivity : Activity() {
     /** Tap the porthole number: type exact minutes (5-480, keeps 8h). */
     private fun exactMinutesSheet(onDone: (Int) -> Unit) {
         val input = EditText(this).apply {
-            hint = "Minutes, e.g. 75"
+            hint = "Minutes, e.g. 75 (5–480)"
             inputType = InputType.TYPE_CLASS_NUMBER
-            setText("$selectedMinutes")
+            if (selectedMinutes > 0) setText("$selectedMinutes")
             setSelection(text.length)
             setTextColor(Ui.CREAM)
             setHintTextColor(Ui.MUTED)
@@ -1467,16 +1708,18 @@ class MainActivity : Activity() {
 
     private fun confirmStart() {
         if (!pomoOn && (!durationChosen || selectedMinutes < 1)) {
-            Toast.makeText(this, t("Choose a duration", "সময় বেছে নিন"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, t("Choose a duration", ""), Toast.LENGTH_LONG).show()
             return
         }
         if (pomoOn && !Prefs.pomoConfigured(this)) {
-            Toast.makeText(this, t("Set your Pomodoro first", "আগে পোমোডোরো সেট করুন"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, t("Set your Pomodoro first", ""), Toast.LENGTH_LONG).show()
             pomoSheet(); return
         }
         if (!requirePerms()) return
         val focus = Prefs.pomoFocus(this); val rest = Prefs.pomoRest(this); val cycles = Prefs.pomoCycles(this)
-        val totalMin = if (pomoOn) cycles * focus + (cycles - 1) * rest else selectedMinutes
+        val longBreaks = if (cycles > 1) (1 until cycles).count { it % Prefs.pomoInterval(this) == 0 } else 0
+        val totalMin = if (pomoOn) cycles * focus + (cycles - 1 - longBreaks) * rest +
+            longBreaks * Prefs.pomoLong(this) else selectedMinutes
         val endAt = System.currentTimeMillis() + totalMin * 60_000L
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1502,7 +1745,8 @@ class MainActivity : Activity() {
     }
 
     private fun startFocus() {
-        if (pomoOn) Prefs.startPomodoro(this, Prefs.pomoFocus(this), Prefs.pomoRest(this), Prefs.pomoCycles(this))
+        if (pomoOn) Prefs.startPomodoro(this, Prefs.pomoFocus(this), Prefs.pomoRest(this),
+            Prefs.pomoCycles(this), Prefs.pomoLong(this), Prefs.pomoInterval(this))
         else Prefs.startSession(this, selectedMinutes)
         FocusService.startIfNeeded(this)
         Toast.makeText(this, "Focus started", Toast.LENGTH_SHORT).show()
@@ -1622,7 +1866,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildPausePicker(page: LinearLayout) {
-        header(page, "5-second pause", "${Prefs.pauseApps(this).size} apps")
+        header(page, "Pause delay", "${Prefs.pauseApps(this).size} apps · ${Prefs.pauseSeconds(this)}s", back = true, backTab = 11)
         page.addView(Ui.text(
             this,
             "These apps wait 5 seconds before opening. Notifications are never paused.",
@@ -1705,7 +1949,7 @@ class MainActivity : Activity() {
 
     // ---------------- Daily limit + open count ----------------
     private fun buildLimit(page: LinearLayout) {
-        header(page, "Daily limit", java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.US).format(java.util.Date()))
+        header(page, "Daily limits", java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.US).format(java.util.Date()))
         val limits = Prefs.limits(this)
         val openLimits = Prefs.openLimits(this)
         val allPkgs = (limits.keys + openLimits.keys).toSet()
@@ -1828,7 +2072,7 @@ class MainActivity : Activity() {
         }))
         webCard.addView(Ui.text(
             this,
-            "Blocked everywhere — browsers and links inside apps, even without a focus session.",
+            "Blocked everywhere — browsers and links inside apps, even without a session. Detection is best-effort and can vary by browser/WebView. Tap a site to edit it.",
             13f, Ui.MUTED
         ))
         webCard.addView(Ui.spacer(this, 12))
@@ -1846,6 +2090,9 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                contentDescription = "Edit $site"
+                setOnClickListener { addWebsiteSheet(refreshTab, site) }
             })
             row.addView(Ui.pillButton(this, "✕", filled = false) {
                 val l = Prefs.websites(this); l.remove(site)
@@ -1865,7 +2112,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildLimitPicker(page: LinearLayout) {
-        header(page, "Add limit", "Pick app")
+        header(page, "Add limit", "Pick app", back = true, backTab = 11)
         val search = searchField("Search apps")
         page.addView(search)
         page.addView(Ui.spacer(this, 12))
@@ -1964,7 +2211,7 @@ class MainActivity : Activity() {
     private fun buildRoutine(page: LinearLayout) {
         val routines = Prefs.routines(this)
         val onCount = routines.count { it.on }
-        header(page, "Routines", "$onCount / ${routines.size} on")
+        header(page, "Routines", "$onCount / ${routines.size} on", back = true, backTab = 11)
         page.addView(Ui.text(this, "Apps are blocked automatically at these times.", 14f, Ui.MUTED))
         page.addView(Ui.spacer(this, 14))
 
@@ -2282,7 +2529,7 @@ class MainActivity : Activity() {
     // ---------------- Stats (all analytics live here, not Home) ----------------
     private fun buildStats(page: LinearLayout) {
         val periodNames = listOf("Today", "This Week", "This Month")
-        header(page, "Stats", periodNames[statsPeriod])
+        header(page, "Stats", "STATS · " + periodNames[statsPeriod])
 
         // Period selector
         val periodRow = LinearLayout(this).apply {
@@ -2471,6 +2718,87 @@ class MainActivity : Activity() {
             }
         }
         page.addView(historyCard)
+
+        // Study analytics — kept separate from Dive/Focus, never combined.
+        val studyCard = Ui.card(this)
+        studyCard.addView(Ui.text(this, "Study analytics", 17f, Ui.CREAM, bold = true))
+        studyCard.addView(Ui.spacer(this, 6))
+        val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val studyRows = listOf(
+            "Study today" to Ui.fmtMinutes(studyTodayMinutes()),
+            "Study yesterday" to Ui.fmtMinutes(
+                studyDayTotalMs(studyDayKey(yesterdayCal.timeInMillis)) / 60_000L),
+            "Study this week" to Ui.fmtMinutes(studyRangeMs(6, 0) / 60_000L),
+            "Study this month" to Ui.fmtMinutes(studyRangeMs(29, 0) / 60_000L),
+            "Study this year" to Ui.fmtMinutes(studyRangeMs(364, 0) / 60_000L)
+        )
+        for ((label, value) in studyRows) studyCard.addView(settingRow(label, value))
+        page.addView(studyCard)
+
+        val achCard = Ui.card(this)
+        achCard.addView(Ui.text(this, "Achievements", 17f, Ui.CREAM, bold = true))
+        achCard.addView(Ui.spacer(this, 6))
+        val studyTotalMin = studyRangeMs(364, 0) / 60_000L
+        val achievements = listOf(
+            Triple("First Study Session", studyTotalMin > 0, "Record any study time"),
+            Triple("First Successful Dive", sessions > 0, "Complete a Dive session"),
+            Triple("Consistent Study Week", studyRangeMs(6, 0) >= 5 * 60_000L, "Study 5h in a week"),
+            Triple("Monthly Study Milestone", studyRangeMs(29, 0) >= 20 * 60_000L, "Study 20h in a month")
+        )
+        for ((name, earned, hint) in achievements) {
+            achCard.addView(settingRow((if (earned) "🏆 " else "○ ") + name,
+                if (earned) "Earned" else hint))
+        }
+        if (sessions == 0 && studyTotalMin == 0L) {
+            achCard.addView(MiskuView(this).apply {
+                val size = Ui.dp(this@MainActivity, 90)
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            })
+            achCard.addView(Ui.text(this, "Misku is waiting for your first session.",
+                13f, Ui.MUTED).apply { gravity = Gravity.CENTER })
+        }
+        page.addView(achCard)
+
+        // Session history with Study/Focus filter (real records only).
+        val filterCard = Ui.card(this)
+        filterCard.addView(Ui.text(this, "Session history", 17f, Ui.CREAM, bold = true))
+        filterCard.addView(Ui.spacer(this, 10))
+        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("All", "Study", "Focus").forEachIndexed { i, label ->
+            filterRow.addView(Ui.pillButton(this, label, filled = i == statsFilter) {
+                statsFilter = i; showTab(3)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+            })
+        }
+        filterCard.addView(filterRow)
+        filterCard.addView(Ui.spacer(this, 8))
+        data class HistRow(val ts: Long, val label: String)
+        val rows = mutableListOf<HistRow>()
+        if (statsFilter != 1) for (e in history) rows.add(HistRow(e.startTs,
+            "Focus · ${e.type} · ${Ui.fmtMinutes(e.minutes.toLong())} · Completed"))
+        if (statsFilter != 2) {
+            try {
+                val arr = JSONArray(studyPrefs().getString("manualEntries", "[]") ?: "[]")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    rows.add(HistRow(o.optLong("ts", 0),
+                        "Study · ${o.optString("kind", "study")} · " +
+                        Ui.fmtMinutes(o.optLong("minutes", 0)) + " · Completed"))
+                }
+            } catch (_: Exception) { }
+        }
+        if (rows.isEmpty()) {
+            filterCard.addView(Ui.text(this, "No sessions recorded yet.", 14f, Ui.MUTED))
+        } else {
+            for (row in rows.sortedByDescending { it.ts }.take(15)) {
+                val dateText = SimpleDateFormat("EEE, d MMM · h:mm a", Locale.US).format(Date(row.ts))
+                filterCard.addView(settingRow(dateText, row.label))
+            }
+        }
+        page.addView(filterCard)
     }
 
 
@@ -2811,10 +3139,26 @@ class MainActivity : Activity() {
     }
 
     private fun buildSettings(page: LinearLayout) {
-        header(page, "Settings", "v3.0.0-phase2", back = true)
+        header(page, "Ocean", "OCEAN · v3.0.0")
 
-        // Full permission preview boxes with ticks.
+        val oceanCard = Ui.card(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        oceanCard.addView(MiskuView(this).apply {
+            val size = Ui.dp(this@MainActivity, 110)
+            layoutParams = LinearLayout.LayoutParams(size, size)
+                .apply { gravity = Gravity.CENTER_HORIZONTAL }
+        })
+        oceanCard.addView(Ui.text(this, "Misku is exploring THE DEEP with you", 15f, Ui.CREAM, bold = true)
+            .apply { gravity = Gravity.CENTER })
+        oceanCard.addView(Ui.text(this, "BlockOn 3.0.0 · Break your addiction.", 13f, Ui.MUTED)
+            .apply { gravity = Gravity.CENTER })
+        page.addView(oceanCard)
+        page.addView(donateView())
+        page.addView(Ui.spacer(this, 14))
+
+        // Permission Center: actual state, tap to open the right settings.
         val permCard = Ui.card(this)
+        permCard.addView(Ui.text(this, "Permission Center", 17f, Ui.CREAM, bold = true))
+        permCard.addView(Ui.spacer(this, 10))
         permCard.addView(permissionBoxesView())
         page.addView(permCard)
 
@@ -2822,19 +3166,14 @@ class MainActivity : Activity() {
         val look = Ui.card(this)
         look.addView(Ui.text(this, "General", 17f, Ui.CREAM, bold = true))
         look.addView(settingRow("App guide", "Replay") { startTour() })
+        look.addView(settingRow("Calm Mode", "", toggle = Switch(this).apply {
+            isChecked = Prefs.calmOn(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setCalmOn(this@MainActivity, v); showTab(4) }
+        }))
+        look.addView(Ui.text(this,
+            "Calm Mode reduces decorative motion. Android reduced-motion is respected too.",
+            12f, Ui.MUTED))
         look.addView(settingRow("About developer", "Info") { showAboutSheet() })
-        look.addView(settingRow(t("Language", "ভাষা"), if (bn()) "বাংলা" else "English") {
-            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            lateinit var dlg: Dialog
-            box.addView(Ui.pillButton(this, "English", filled = !bn()) {
-                Prefs.setLanguage(this, "en"); dlg.dismiss(); showTab(4)
-            })
-            box.addView(Ui.spacer(this, 10))
-            box.addView(Ui.pillButton(this, "বাংলা", filled = bn()) {
-                Prefs.setLanguage(this, "bn"); dlg.dismiss(); showTab(4)
-            })
-            dlg = bottomSheet(t("Language", "ভাষা"), box, primaryLabel = null, secondaryLabel = "Close")
-        })
         look.addView(settingRow("Haptic feedback", "", toggle = Switch(this).apply {
             isChecked = Prefs.hapticsOn(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setHapticsOn(this@MainActivity, v) }
@@ -2862,8 +3201,30 @@ class MainActivity : Activity() {
 
         // Blocking extras
         val extras = Ui.card(this)
-        extras.addView(Ui.text(this, "Focus", 17f, Ui.CREAM, bold = true))
-        extras.addView(settingRow("5-second pause", "", toggle = Switch(this).apply {
+        extras.addView(Ui.text(this, "Dive · Study · Shield", 17f, Ui.CREAM, bold = true))
+        extras.addView(settingRow("Pomodoro", if (Prefs.pomoConfigured(this))
+            "${Prefs.pomoFocus(this)}/${Prefs.pomoRest(this)}/${Prefs.pomoLong(this)}" else "Not set") { pomoSheet() })
+        extras.addView(settingRow("Daily study goal",
+            if (Prefs.studyGoalMin(this) > 0) Ui.fmtMinutes(Prefs.studyGoalMin(this).toLong()) else "Not set") {
+            durationSheet("Daily study goal", Prefs.studyGoalMin(this), 720, allowOff = true) { mins ->
+                Prefs.setStudyGoalMin(this, mins); showTab(4)
+            }
+        })
+        extras.addView(settingRow("Exam countdown",
+            if (studyPrefs().getLong("examDateMs", 0L) > 0) "Set" else "Not set") { pickExamDate() })
+        extras.addView(settingRow("Pause delay", "${Prefs.pauseSeconds(this)} seconds") {
+            val values = listOf(3, 5, 10, 15, 30, 60)
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            lateinit var dlg: Dialog
+            for (v in values) {
+                box.addView(Ui.pillButton(this, "$v seconds", filled = v == Prefs.pauseSeconds(this)) {
+                    Prefs.setPauseSeconds(this, v); dlg.dismiss(); showTab(4)
+                })
+                box.addView(Ui.spacer(this, 8))
+            }
+            dlg = bottomSheet("Pause delay", box, primaryLabel = null, secondaryLabel = "Close")
+        })
+        extras.addView(settingRow("Pause delay on/off", "", toggle = Switch(this).apply {
             isChecked = Prefs.pauseOn(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setPauseOn(this@MainActivity, v) }
         }))
@@ -2886,8 +3247,8 @@ class MainActivity : Activity() {
         lockCard.addView(Ui.text(
             this,
             if (Prefs.settingsPinHash(this).isEmpty())
-                "Set a 4-digit PIN so settings and edits need the PIN."
-            else "PIN is on. Settings and edits ask for it once per app open.",
+                "Set a 4-digit PIN so Ocean and edits need the PIN. Forgot it? Reset all data in Privacy & data (no backdoor)."
+            else "PIN is on. Ocean and edits ask for it once per app open. Forgot it? Reset all data below.",
             13f, Ui.MUTED
         ))
         lockCard.addView(Ui.spacer(this, 12))
@@ -2930,6 +3291,14 @@ class MainActivity : Activity() {
             isChecked = Prefs.notifyDone(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setNotifyDone(this@MainActivity, v) }
         }))
+        notif.addView(settingRow("Study reminder", "", toggle = Switch(this).apply {
+            isChecked = Prefs.notifyStudy(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setNotifyStudy(this@MainActivity, v) }
+        }))
+        notif.addView(settingRow("Exam countdown reminder", "", toggle = Switch(this).apply {
+            isChecked = Prefs.notifyExam(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setNotifyExam(this@MainActivity, v) }
+        }))
         page.addView(notif)
 
         // Privacy & data
@@ -2941,6 +3310,48 @@ class MainActivity : Activity() {
             "No account. Bag, routines, limits, stats and history stay only on this device. Nothing is collected or sent anywhere.",
             13f, Ui.MUTED
         ))
+        privacy.addView(Ui.spacer(this, 12))
+        privacy.addView(Ui.pillButton(this, "Export backup", filled = true) {
+            try {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                    putExtra(Intent.EXTRA_TITLE, "blockon-backup.json")
+                }, 41)
+            } catch (_: Exception) { Toast.makeText(this, "No file picker available", Toast.LENGTH_LONG).show() }
+        })
+        privacy.addView(Ui.spacer(this, 10))
+        privacy.addView(Ui.pillButton(this, "Import backup", filled = false) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(Ui.text(this,
+                "Importing replaces all current BlockOn data on this device. The file is validated first; your PIN is never exported or imported.",
+                15f, Ui.CREAM))
+            bottomSheet("Import backup?", box, "Choose file", {
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                    }, 42)
+                } catch (_: Exception) { Toast.makeText(this, "No file picker available", Toast.LENGTH_LONG).show() }
+                true
+            })
+        })
+        privacy.addView(Ui.spacer(this, 10))
+        privacy.addView(settingRow("Privacy information", "Read") {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(Ui.text(this,
+                "All study and focus records stay on this device. No account, no ads, no analytics. " +
+                "The only network request is the announcement inbox, fetched only when you tap the bell. " +
+                "External links open only when you tap them. Accessibility sees the foreground app and " +
+                "visible links for blocking; nothing is transmitted.",
+                14f, Ui.CREAM))
+            bottomSheet("Privacy", box, primaryLabel = null, secondaryLabel = "Close")
+        })
+        privacy.addView(settingRow("Open-source licenses", "Space Grotesk OFL") {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(Ui.text(this,
+                "Space Grotesk is bundled under the SIL Open Font License 1.1 (assets/licenses/SpaceGrotesk-OFL.txt). AndroidX Core is Apache 2.0.",
+                14f, Ui.CREAM))
+            bottomSheet("Licenses", box, primaryLabel = null, secondaryLabel = "Close")
+        })
         privacy.addView(Ui.spacer(this, 12))
         privacy.addView(Ui.pillButton(this, "Reset all BlockOn data", filled = false) {
             if (sessionRunning()) {
@@ -2973,7 +3384,7 @@ class MainActivity : Activity() {
         about.addView(Ui.spacer(this, 14))
         about.addView(Ui.text(
             this,
-            "BlockOn v3.0.0-phase2",
+            "BlockOn v3.0.0 · THE DEEP",
             13f, Ui.MUTED
         ).apply { gravity = Gravity.CENTER })
         page.addView(about)
@@ -3016,10 +3427,13 @@ class MainActivity : Activity() {
         return total
     }
 
-    /** Save finished study time into today's total. */
-    private fun studyCredit(ms: Long, kind: String) {
+    private fun studyCredit(ms: Long, kind: String) =
+        studyCreditAt(ms, kind, System.currentTimeMillis())
+
+    /** Save finished study time into that date's total (manual = labelled). */
+    private fun studyCreditAt(ms: Long, kind: String, ts: Long) {
         if (ms <= 0L) return
-        val key = "daily_" + studyDayKey(System.currentTimeMillis())
+        val key = "daily_" + studyDayKey(ts)
         val daily = try {
             JSONObject(studyPrefs().getString(key, "{}") ?: "{}")
         } catch (_: Exception) { JSONObject() }
@@ -3028,7 +3442,7 @@ class MainActivity : Activity() {
             JSONArray(studyPrefs().getString("manualEntries", "[]") ?: "[]")
         } catch (_: Exception) { JSONArray() }
         entries.put(JSONObject().apply {
-            put("ts", System.currentTimeMillis())
+            put("ts", ts)
             put("minutes", ms / 60_000L)
             put("kind", kind)
         })
@@ -3120,6 +3534,12 @@ class MainActivity : Activity() {
                 14f, Ui.MUTED
             ).apply { gravity = Gravity.CENTER })
         }
+        if (examMs > 0L) {
+            card.addView(Ui.spacer(this, 10))
+            card.addView(Ui.pillButton(this, "Remove exam countdown", filled = false) {
+                studyPrefs().edit().putLong("examDateMs", 0L).apply(); showTab(9)
+            })
+        }
         Ui.entrance(card)
         return card
     }
@@ -3150,23 +3570,38 @@ class MainActivity : Activity() {
     private fun studyMonthCard(): LinearLayout {
         val card = Ui.card(this)
         val now = Calendar.getInstance()
-        val monthName = SimpleDateFormat("MMMM yyyy", Locale.US).format(now.time)
-        card.addView(Ui.text(this, monthName, 17f, Ui.CREAM, bold = true))
+        val shown = Calendar.getInstance().apply { add(Calendar.MONTH, calMonthOffset) }
+        val monthName = SimpleDateFormat("MMMM yyyy", Locale.US).format(shown.time)
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(Ui.pillButton(this, "‹", filled = false) {
+            calMonthOffset--; showTab(9)
+        }.apply { minHeight = Ui.dp(this@MainActivity, 44) })
+        titleRow.addView(Ui.text(this, monthName, 17f, Ui.CREAM, bold = true).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        titleRow.addView(Ui.pillButton(this, "›", filled = false) {
+            if (calMonthOffset < 0) { calMonthOffset++; showTab(9) }
+        }.apply { minHeight = Ui.dp(this@MainActivity, 44) })
+        card.addView(titleRow)
         card.addView(Ui.spacer(this, 4))
         card.addView(Ui.text(
-            this, "Dark blue days are days you studied.",
+            this, "Teal days are days you studied. Tap a day for details.",
             13f, Ui.MUTED
         ))
         card.addView(Ui.spacer(this, 12))
 
         val first = Calendar.getInstance().apply {
+            timeInMillis = shown.timeInMillis
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
         val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
         val leadBlanks = first.get(Calendar.DAY_OF_WEEK) - 1 // Sunday first
-        val todayDay = now.get(Calendar.DAY_OF_MONTH)
+        val todayDay = if (calMonthOffset == 0) now.get(Calendar.DAY_OF_MONTH) else -1
 
         val headerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (label in listOf("S", "M", "T", "W", "T", "F", "S")) {
@@ -3200,10 +3635,10 @@ class MainActivity : Activity() {
                 if (day == todayDay) ms += studyElapsedMs()
                 val studied = ms > 0L
                 val bg = when {
-                    ms >= 180 * 60_000L -> Color.parseColor("#172554")
-                    ms >= 60 * 60_000L -> Color.parseColor("#1E40AF")
-                    studied -> Color.parseColor("#2563EB")
-                    else -> Ui.TILE
+                    ms >= 180 * 60_000L -> Color.parseColor("#0B7A6B")
+                    ms >= 60 * 60_000L -> Color.parseColor("#11998A")
+                    studied -> Color.parseColor("#1FB6A6")
+                    else -> Color.TRANSPARENT
                 }
                 row.addView(Ui.text(
                     this, "$day", 13f,
@@ -3216,7 +3651,15 @@ class MainActivity : Activity() {
                     bold = studied || day == todayDay
                 ).apply {
                     gravity = Gravity.CENTER
-                    background = Ui.rounded(bg, 10, this@MainActivity)
+                    background = GradientDrawable().apply {
+                        setColor(bg); cornerRadius = Ui.dp(this@MainActivity, 10).toFloat()
+                        setStroke(Ui.dp(this@MainActivity, if (day == todayDay) 2 else 1),
+                            if (day == todayDay) Ui.ORANGE else Ui.BORDER)
+                    }
+                    isClickable = true
+                    setOnClickListener {
+                        calSelectedKey = studyDayKey(dayCal.timeInMillis); showTab(9)
+                    }
                     contentDescription = if (studied)
                         "$day $monthName, studied ${Ui.fmtMinutes(ms / 60_000L)}"
                     else "$day $monthName"
@@ -3229,14 +3672,118 @@ class MainActivity : Activity() {
             }
             card.addView(row)
         }
+        if (calSelectedKey.isNotEmpty()) {
+            val selMs = studyDayTotalMs(calSelectedKey) +
+                if (calSelectedKey == studyDayKey(System.currentTimeMillis())) studyElapsedMs() else 0L
+            card.addView(Ui.spacer(this, 8))
+            card.addView(Ui.text(this,
+                "$calSelectedKey · " + if (selMs > 0) "studied ${Ui.fmtMinutes(selMs / 60_000L)}"
+                else "no study recorded",
+                14f, Ui.PEACH, bold = true).apply { gravity = Gravity.CENTER })
+        }
         Ui.entrance(card, 120)
         return card
     }
 
+    private fun studyRangeMs(fromOffsetDays: Int, toOffsetDays: Int): Long {
+        var total = 0L
+        for (offset in toOffsetDays..fromOffsetDays) {
+            val cal = Calendar.getInstance(); cal.add(Calendar.DAY_OF_YEAR, -offset)
+            total += studyDayTotalMs(studyDayKey(cal.timeInMillis))
+        }
+        return total + studyElapsedMs()
+    }
+
+    private fun studySummaryCard(): LinearLayout {
+        val card = Ui.card(this)
+        card.addView(Ui.text(this, "Study summary", 17f, Ui.CREAM, bold = true))
+        card.addView(Ui.spacer(this, 8))
+        val todayMs = studyTodayTotalMs()
+        val weekMs = studyRangeMs(6, 0)
+        val monthMs = studyRangeMs(29, 0)
+        val yearMs = studyRangeMs(364, 0)
+        val goal = Prefs.studyGoalMin(this)
+        val rows = listOf(
+            "Today" to Ui.fmtMinutes(todayMs / 60_000L),
+            "This week" to Ui.fmtMinutes(weekMs / 60_000L),
+            "This month" to Ui.fmtMinutes(monthMs / 60_000L),
+            "This year" to Ui.fmtMinutes(yearMs / 60_000L),
+            "Daily goal" to if (goal > 0)
+                "${Ui.fmtMinutes(todayMs / 60_000L)} of ${Ui.fmtMinutes(goal.toLong())}" else "Not set"
+        )
+        for ((label, value) in rows) card.addView(settingRow(label, value))
+        if (goal > 0) {
+            card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = goal.coerceAtLeast(1)
+                progress = (todayMs / 60_000L).toInt().coerceAtMost(max)
+                progressTintList = android.content.res.ColorStateList.valueOf(Ui.GLOW_TEAL)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.TILE)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 10))
+            })
+        }
+        // 7-day bar chart (real stored study only)
+        val values = (6 downTo 0).map { offset ->
+            val cal = Calendar.getInstance(); cal.add(Calendar.DAY_OF_YEAR, -offset)
+            var ms = studyDayTotalMs(studyDayKey(cal.timeInMillis))
+            if (offset == 0) ms += studyElapsedMs()
+            ms / 60_000L
+        }
+        val letters = arrayOf("S", "M", "T", "W", "T", "F", "S")
+        val labels = (6 downTo 0).map { offset ->
+            val cal = Calendar.getInstance(); cal.add(Calendar.DAY_OF_YEAR, -offset)
+            letters[cal.get(Calendar.DAY_OF_WEEK) - 1]
+        }
+        val chartLabel = Ui.text(this, "Tap a bar to see that day", 13f, Ui.MUTED)
+            .apply { gravity = Gravity.CENTER }
+        card.addView(BarChartView(this).apply {
+            this.values = values; this.labels = labels
+            selectedIndex = values.lastIndex
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 150))
+            onSelect = { idx -> chartLabel.text = "${Ui.fmtMinutes(values[idx])} studied" }
+        })
+        card.addView(chartLabel)
+        return card
+    }
+
+    private fun manualEntrySheet() {
+        val cal = Calendar.getInstance()
+        DatePickerDialog(this, { _, year, month, day ->
+            val picked = Calendar.getInstance().apply {
+                set(year, month, day, 12, 0, 0); set(Calendar.MILLISECOND, 0)
+            }
+            durationSheet("Manual study time", 0, 720) { mins ->
+                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                box.addView(Ui.text(this,
+                    "Add ${Ui.fmtMinutes(mins.toLong())} of manual study on " +
+                    SimpleDateFormat("d MMM yyyy", Locale.US).format(picked.time) + "?",
+                    15f, Ui.CREAM))
+                bottomSheet("Confirm manual entry", box, "Save", {
+                    studyCreditAt(mins * 60_000L, "manual", picked.timeInMillis)
+                    Toast.makeText(this, "Manual study saved", Toast.LENGTH_SHORT).show()
+                    showTab(9); true
+                })
+            }
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
     private fun buildStudy(page: LinearLayout) {
-        header(page, "Study", Ui.fmtMinutes(studyTodayMinutes()))
+        header(page, "Study", "STUDY · Today " + Ui.fmtMinutes(studyTodayMinutes()))
         // Exam countdown first, timer in the middle, month at the bottom.
         page.addView(examCountdownCard())
+        page.addView(studySummaryCard())
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Stopwatch", "Countdown", "Pomodoro").forEachIndexed { i, label ->
+            modeRow.addView(Ui.pillButton(this, label, filled = i == 0) {
+                fullscreenStudy(i)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
+            })
+        }
+        page.addView(modeRow)
+        page.addView(Ui.spacer(this, 14))
 
         val running = studyRunning()
         val on = studyOn()
@@ -3321,17 +3868,14 @@ class MainActivity : Activity() {
         card.addView(Ui.spacer(this, 10))
         val btnRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow2.addView(Ui.pillButton(this, "+ Manual", filled = false) {
-            durationSheet("Add study time", 30, 480) { mins ->
-                studyCredit(mins * 60_000L, "manual")
-                showTab(9)
-            }
+            manualEntrySheet()
         }.apply {
             minHeight = Ui.dp(this@MainActivity, 52)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { rightMargin = Ui.dp(this@MainActivity, 8) }
         })
         btnRow2.addView(Ui.pillButton(this, "⛶ Full screen", filled = false) {
-            fullscreenStudy()
+            fullscreenStudy(0)
         }.apply {
             minHeight = Ui.dp(this@MainActivity, 52)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -3360,10 +3904,10 @@ class MainActivity : Activity() {
      * Stopwatch / Countdown / Pomodoro; screen stays on. Finished
      * countdown / Pomodoro focus time is saved when Study is on.
      */
-    private fun fullscreenStudy() {
+    private fun fullscreenStudy(startMode: Int = 0) {
         val dialog = Dialog(this)
-        var mode = 0 // 0 Stopwatch, 1 Countdown, 2 Pomodoro
-        var countdownMin = 25
+        var mode = startMode.coerceIn(0, 2) // 0 Stopwatch, 1 Countdown, 2 Pomodoro
+        var countdownMin = studyPrefs().getInt("studyCountdownMin", 0)
         var countdownLeftMs = countdownMin * 60_000L
         var countdownEnd = 0L
         var countdownRunning = false
@@ -3372,6 +3916,7 @@ class MainActivity : Activity() {
         var pomoLeftMs = Prefs.pomoFocus(this) * 60_000L
         var pomoEnd = 0L
         var pomoRunning = false
+        var controlsShown = true
 
         lateinit var hourBox: TextView
         lateinit var minBox: TextView
@@ -3393,7 +3938,7 @@ class MainActivity : Activity() {
             val totalSec = (ms / 1000L).coerceAtLeast(0L)
             setFlip(hourBox, "%02d".format(totalSec / 3600L))
             setFlip(minBox, "%02d".format((totalSec % 3600L) / 60L))
-            secText.text = ":%02d".format(totalSec % 60L)
+            setFlip(secText, "%02d".format(totalSec % 60L))
         }
         fun paintModes() {
             modeChips.forEachIndexed { i, chip ->
@@ -3412,21 +3957,26 @@ class MainActivity : Activity() {
                         studyOn() -> " · paused"
                         else -> " · off"
                     }
-                    primaryBtn.text = if (studyRunning()) "❚❚ Pause" else "▶ Play"
+                    primaryBtn.text = if (studyRunning()) "❚❚ Pause" else if (studyElapsedMs() > 0) "▶ Resume" else "▶ Start"
                 }
                 1 -> {
                     showMs(if (countdownRunning) countdownEnd - now else countdownLeftMs)
-                    statusText.text = "Countdown · ${countdownMin}m"
-                    primaryBtn.text = if (countdownRunning) "❚❚ Pause" else "▶ Play"
+                    statusText.text = if (countdownMin <= 0) "Countdown · choose a duration below"
+                        else "Countdown · ${countdownMin}m"
+                    primaryBtn.text = when {
+                        countdownRunning -> "❚❚ Pause"
+                        countdownLeftMs in 1 until countdownMin * 60_000L -> "▶ Resume"
+                        else -> "▶ Start"
+                    }
                 }
                 else -> {
                     showMs(if (pomoRunning) pomoEnd - now else pomoLeftMs)
                     statusText.text = (if (pomoPhaseFs == "focus") "🍅 Focus" else "☕ Rest") +
                         " · $pomoCyclesLeftFs rounds left"
-                    primaryBtn.text = if (pomoRunning) "❚❚ Pause" else "▶ Play"
+                    primaryBtn.text = if (pomoRunning) "❚❚ Pause" else "▶ Start"
                 }
             }
-            adjustRow.visibility = if (mode == 1) View.VISIBLE else View.GONE
+            adjustRow.visibility = if (mode == 1 && controlsShown) View.VISIBLE else View.GONE
         }
 
         val tickFs = object : Runnable {
@@ -3437,6 +3987,8 @@ class MainActivity : Activity() {
                     countdownLeftMs = 0L
                     if (studyOn()) studyCredit(countdownMin * 60_000L, "countdown")
                     Toast.makeText(this@MainActivity, "Countdown done", Toast.LENGTH_LONG).show()
+                    if (Prefs.notifyDone(this@MainActivity))
+                        Notify.sessionDone(this@MainActivity, countdownMin)
                 }
                 if (mode == 2 && pomoRunning && now >= pomoEnd) {
                     if (pomoPhaseFs == "focus") {
@@ -3493,7 +4045,7 @@ class MainActivity : Activity() {
             setPadding(pad, pad, pad, pad)
         }
         for ((i, label) in listOf("Stopwatch", "Countdown", "Pomodoro").withIndex()) {
-            val chip = Ui.pillButton(this, label, filled = i == 0) {
+            val chip = Ui.pillButton(this, label, filled = i == mode) {
                 mode = i
                 paintModes()
                 refresh()
@@ -3529,7 +4081,7 @@ class MainActivity : Activity() {
                 background = Ui.rounded(Color.parseColor("#232323"), 28, this@MainActivity)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             }
-            val digits = Ui.text(this, "00", 120f, Color.WHITE, bold = true).apply {
+            val digits = Ui.text(this, "00", 92f, Color.WHITE, bold = true).apply {
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
                 layoutParams = FrameLayout.LayoutParams(
@@ -3570,13 +4122,13 @@ class MainActivity : Activity() {
         }
         val today = Date()
         val (hourCard, hourDigits) = flipCard(
-            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(today), withSeconds = false
+            SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(today), withSeconds = false
         )
-        val (minCard, minDigits) = flipCard(
-            SimpleDateFormat("EEEE", Locale.US).format(today), withSeconds = true
-        )
+        val (minCard, minDigits) = flipCard("MINUTES", withSeconds = false)
+        val (secCard, secDigits) = flipCard("SECONDS", withSeconds = false)
         hourBox = hourDigits
         minBox = minDigits
+        secText = secDigits
         val boxRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -3585,9 +4137,13 @@ class MainActivity : Activity() {
         }
         boxRow.addView(hourCard)
         boxRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 16), 1)
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 14), 1)
         })
         boxRow.addView(minCard)
+        boxRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 14), 1)
+        })
+        boxRow.addView(secCard)
         root.addView(boxRow)
         root.addView(Ui.spacer(this, 10))
 
@@ -3606,6 +4162,7 @@ class MainActivity : Activity() {
                 action()
                 countdownRunning = false
                 countdownLeftMs = countdownMin * 60_000L
+                studyPrefs().edit().putInt("studyCountdownMin", countdownMin).apply()
                 refresh()
             }.apply {
                 textSize = 13f
@@ -3619,6 +4176,29 @@ class MainActivity : Activity() {
         adjustChip("45m") { countdownMin = 45 }
         adjustChip("60m") { countdownMin = 60 }
         adjustChip("+5") { countdownMin = (countdownMin + 5).coerceIn(1, 480) }
+        adjustChip("Exact") {
+            val input = EditText(this).apply {
+                hint = "Minutes:seconds, e.g. 12:30"
+                setTextColor(Ui.CREAM); setHintTextColor(Ui.MUTED)
+                background = Ui.rounded(Ui.TILE, 16, this@MainActivity)
+                val pad = Ui.dp(this@MainActivity, 16); setPadding(pad, pad, pad, pad)
+            }
+            bottomSheet("Exact countdown", input, "Set", {
+                val parts = input.text.toString().trim().split(":")
+                val mins = parts.getOrNull(0)?.toIntOrNull()
+                val secs = if (parts.size > 1) parts[1].toIntOrNull() else 0
+                if (mins == null || secs == null || mins !in 0..480 || secs !in 0..59 ||
+                    (mins == 0 && secs == 0)) {
+                    Toast.makeText(this, "Type minutes:seconds", Toast.LENGTH_SHORT).show(); false
+                } else {
+                    countdownMin = mins
+                    countdownLeftMs = mins * 60_000L + secs * 1000L
+                    countdownRunning = false
+                    studyPrefs().edit().putInt("studyCountdownMin", countdownMin).apply()
+                    refresh(); true
+                }
+            })
+        }
         root.addView(adjustRow)
         root.addView(Ui.spacer(this, 10))
 
@@ -3633,7 +4213,9 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis()
             when (mode) {
                 0 -> if (studyRunning()) studyPause() else studyStart()
-                1 -> if (countdownRunning) {
+                1 -> if (countdownMin <= 0 && countdownLeftMs <= 0L) {
+                    Toast.makeText(this, "Choose a countdown duration first", Toast.LENGTH_LONG).show()
+                } else if (countdownRunning) {
                     countdownLeftMs = (countdownEnd - now).coerceAtLeast(0L)
                     countdownRunning = false
                 } else {
@@ -3641,7 +4223,10 @@ class MainActivity : Activity() {
                     countdownEnd = now + countdownLeftMs
                     countdownRunning = true
                 }
-                else -> if (pomoRunning) {
+                else -> if (!Prefs.pomoConfigured(this)) {
+                    Toast.makeText(this, "Configure Pomodoro first", Toast.LENGTH_LONG).show()
+                    pomoSheet()
+                } else if (pomoRunning) {
                     pomoLeftMs = (pomoEnd - now).coerceAtLeast(0L)
                     pomoRunning = false
                 } else {
@@ -3684,7 +4269,32 @@ class MainActivity : Activity() {
         })
         root.addView(controlRow)
 
+        // Auto-hide controls after 3s; tap anywhere to reveal them.
+        val hideRunnable = object : Runnable {
+            override fun run() {
+                controlsShown = false
+                for (v in listOf(topRow, statusText, adjustRow, controlRow)) {
+                    v.animate().alpha(0f).setDuration(250).withEndAction {
+                        v.visibility = View.INVISIBLE
+                    }.start()
+                }
+            }
+        }
+        fun showControls() {
+            controlsShown = true
+            handler.removeCallbacks(hideRunnable)
+            for (v in listOf(topRow, statusText, controlRow)) {
+                v.visibility = View.VISIBLE
+                v.animate().alpha(1f).setDuration(200).start()
+            }
+            adjustRow.visibility = if (mode == 1) View.VISIBLE else View.GONE
+            adjustRow.alpha = 1f
+            handler.postDelayed(hideRunnable, 3000L)
+        }
+        root.isClickable = true
+        root.setOnClickListener { showControls() }
         dialog.setContentView(root)
+        showControls()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.BLACK))
             setLayout(
@@ -3692,6 +4302,10 @@ class MainActivity : Activity() {
                 WindowManager.LayoutParams.MATCH_PARENT
             )
             addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            @Suppress("DEPRECATION")
+            decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         }
         // Landscape while the flip clock is open, back to normal after.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -3707,9 +4321,10 @@ class MainActivity : Activity() {
         handler.post(tickFs)
     }
 
-    private fun addWebsiteSheet(refreshTab: Int = 4) {
+    private fun addWebsiteSheet(refreshTab: Int = 4, editSite: String = "") {
         val input = EditText(this).apply {
             hint = "facebook.com"
+            if (editSite.isNotEmpty()) setText(editSite)
             inputType = InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(Ui.CREAM)
             setHintTextColor(Ui.MUTED)
@@ -3717,10 +4332,11 @@ class MainActivity : Activity() {
             val pad = Ui.dp(this@MainActivity, 16)
             setPadding(pad, pad, pad, pad)
         }
-        bottomSheet("Block website", input, "Add", {
+        bottomSheet(if (editSite.isEmpty()) "Block website" else "Edit website", input, "Save", {
             val site = Prefs.normalizeSite(input.text.toString())
             if (site.contains(".")) {
                 val l = Prefs.websites(this)
+                if (editSite.isNotEmpty()) l.remove(editSite)
                 if (site !in l) l.add(site)
                 Prefs.setWebsites(this, l)
                 showTab(refreshTab)

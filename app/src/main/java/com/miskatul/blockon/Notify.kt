@@ -80,6 +80,8 @@ object Notify {
         } catch (_: Exception) { }
     }
 
+    fun reminder(c: Context, title: String, text: String) = alert(c, 77, title, text)
+
     fun sessionDone(c: Context, minutes: Int) {
         if (!Prefs.notifyDone(c)) return
         alert(c, ID_DONE, "Well done", "You focused ${Ui.fmtMinutes(minutes.toLong())}. Streak: ${Prefs.streak(c)} ${if (Prefs.streak(c) == 1) "day" else "days"}.")

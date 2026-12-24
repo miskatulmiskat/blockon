@@ -24,37 +24,37 @@ import java.util.Locale
 
 object Ui {
     // Glowing deep sea / submarine palette (redesign Step 1+2).
-    val DEEP_TOP = Color.parseColor("#123A63")
-    val DEEP_MID = Color.parseColor("#081633")
-    val DEEP_BOTTOM = Color.parseColor("#03060F")
+    val DEEP_TOP = Color.parseColor("#0E3A5C")
+    val DEEP_MID = Color.parseColor("#0B1026")
+    val DEEP_BOTTOM = Color.parseColor("#020B14")
     val NIGHT_SKY = DEEP_MID
     val SURFACE_WATER = DEEP_TOP
-    val DEEP_WATER = Color.parseColor("#0A2140")
+    val DEEP_WATER = Color.parseColor("#06233A")
     val ABYSS = DEEP_BOTTOM
-    val LAMP_ORANGE = Color.parseColor("#F5761A")
+    val LAMP_ORANGE = Color.parseColor("#FF8A2A")
     val GLOW_TEAL = Color.parseColor("#3EF0D0")
     val CORAL = Color.parseColor("#FF5D73")
     val FOAM = Color.parseColor("#EAF6FF")
     val MIST = Color.parseColor("#8FB3C9")
     var BG = DEEP_BOTTOM
-    var CARD = Color.parseColor("#0A2140")
-    var TILE = Color.parseColor("#102E52")
-    var ELEVATED = Color.parseColor("#0D2A4D")
+    var CARD = Color.parseColor("#06233A")
+    var TILE = Color.parseColor("#0E3A5C")
+    var ELEVATED = Color.parseColor("#0A2E4D")
     var CREAM = FOAM
     var MUTED = MIST
     var PEACH = GLOW_TEAL
     var BORDER = Color.parseColor("#1E4A73")
-    val ORANGE = Color.parseColor("#F5761A")
-    val DEEP_ORANGE = Color.parseColor("#F5761A")
+    val ORANGE = Color.parseColor("#FF8A2A")
+    val DEEP_ORANGE = Color.parseColor("#FF8A2A")
     val ACCENT_LIGHT = Color.parseColor("#FFB36E")
-    val ACCENT_DARK = Color.parseColor("#F5761A")
+    val ACCENT_DARK = Color.parseColor("#FF8A2A")
     val SUCCESS = Color.parseColor("#3EF0D0")
     val WARNING = Color.parseColor("#E9A23B")
     val ERROR = Color.parseColor("#E65F5F")
 
     fun applyTheme(c: Context) {
-        BG = DEEP_BOTTOM; CARD = Color.parseColor("#0A2140")
-        TILE = Color.parseColor("#102E52"); ELEVATED = Color.parseColor("#0D2A4D")
+        BG = DEEP_BOTTOM; CARD = Color.parseColor("#06233A")
+        TILE = Color.parseColor("#0E3A5C"); ELEVATED = Color.parseColor("#0A2E4D")
         CREAM = FOAM; MUTED = MIST; PEACH = GLOW_TEAL
         BORDER = Color.parseColor("#1E4A73")
     }
@@ -70,25 +70,17 @@ object Ui {
         }
     }
 
-    // Bundled fonts: Space Grotesk (interface/timers), Hind Siliguri (Bangla).
-    // OFL licenses in assets/licenses/.
+    // Bundled font: Space Grotesk (English only). OFL license in assets/licenses/.
     private var grotesk: Typeface? = null
     private var groteskBold: Typeface? = null
-    private var hind: Typeface? = null
-    private var hindBold: Typeface? = null
     fun font(c: Context, bold: Boolean = false, bangla: Boolean = false): Typeface {
         fun load(res: Int): Typeface = try {
             androidx.core.content.res.ResourcesCompat.getFont(c, res) ?: Typeface.SANS_SERIF
         } catch (_: Exception) { Typeface.SANS_SERIF }
-        return if (bangla) {
-            if (bold) hindBold ?: load(R.font.hind_siliguri_bold).also { hindBold = it }
-            else hind ?: load(R.font.hind_siliguri_regular).also { hind = it }
-        } else {
-            if (bold) groteskBold ?: load(R.font.space_grotesk_bold).also { groteskBold = it }
-            else grotesk ?: load(R.font.space_grotesk_regular).also { grotesk = it }
-        }
+        return if (bold) groteskBold ?: load(R.font.space_grotesk_bold).also { groteskBold = it }
+        else grotesk ?: load(R.font.space_grotesk_regular).also { grotesk = it }
     }
-    fun isBangla(s: String): Boolean = s.any { it in '\u0980'..'\u09FF' }
+    fun isBangla(s: String): Boolean = false
     val DARK_TEXT = Color.parseColor("#081633")
     val RED = Color.parseColor("#E65F5F")
 
@@ -183,6 +175,7 @@ object Ui {
 
     /** Gentle entrance for empty-state / highlight cards. */
     fun entrance(v: View, delayMs: Long = 0) {
+        if (Prefs.calmEffective(v.context)) { v.alpha = 1f; v.translationY = 0f; return }
         v.alpha = 0f
         v.translationY = dp(v.context, 16).toFloat()
         v.animate().alpha(1f).translationY(0f).setStartDelay(delayMs)
@@ -570,11 +563,12 @@ class OceanHeroView(c: Context) : View(c) {
  * to type an exact time. Centre shows minutes, dive level and end time.
  */
 class PortholeView(c: Context) : View(c) {
-    var minutes: Int = 60
+    var minutes: Int = 0
         set(v) {
-            field = v.coerceIn(MIN_MIN, MAX_MIN)
-            contentDescription =
-                "Focus time $field minutes, ${levelName(field)} dive. Drag around the ring to change, or tap the number to type exact minutes."
+            field = if (v <= 0) 0 else v.coerceIn(MIN_MIN, MAX_MIN)
+            contentDescription = if (field == 0)
+                "No focus duration chosen. Drag around the ring, drag up or down, or tap to type exact minutes."
+            else "Focus time $field minutes, ${levelName(field)} dive. Drag around the ring or up and down to change, or tap the number to type exact minutes."
             invalidate()
         }
     /** (minutes, finished) — finished=true on finger up. */
@@ -586,11 +580,13 @@ class PortholeView(c: Context) : View(c) {
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private var verticalDrag = false
+    private var dragStartMinutes = 25
 
     init {
         isClickable = true
         isFocusable = true
-        minutes = 60
+        minutes = 0
     }
 
     companion object {
@@ -605,7 +601,7 @@ class PortholeView(c: Context) : View(c) {
     }
 
     private fun frac(): Float =
-        ((minutes - MIN_MIN).toFloat() / (MAX_MIN - MIN_MIN)).coerceIn(0f, 1f)
+        if (minutes <= 0) 0f else ((minutes - MIN_MIN).toFloat() / (MAX_MIN - MIN_MIN)).coerceIn(0f, 1f)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val cx = width / 2f; val cy = height / 2f
@@ -616,6 +612,8 @@ class PortholeView(c: Context) : View(c) {
             MotionEvent.ACTION_DOWN -> {
                 downAt = System.currentTimeMillis(); downX = event.x; downY = event.y
                 dragging = dist > ringR * 0.55f
+                verticalDrag = !dragging
+                dragStartMinutes = if (minutes <= 0) 25 else minutes
                 if (dragging) {
                     parent?.requestDisallowInterceptTouchEvent(true)
                     updateFromAngle(dx, dy)
@@ -624,6 +622,18 @@ class PortholeView(c: Context) : View(c) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (dragging) { updateFromAngle(dx, dy); return true }
+                if (verticalDrag && kotlin.math.abs(event.y - downY) > Ui.dp(context, 18)) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val delta = ((downY - event.y) / Ui.dp(context, 6)).roundToInt() * 5
+                    val snapped = (dragStartMinutes + delta).coerceIn(MIN_MIN, MAX_MIN)
+                    if (snapped != minutes) {
+                        minutes = snapped
+                        if (Prefs.hapticsOn(context))
+                            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        onChange?.invoke(minutes, false)
+                    }
+                    return true
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -635,10 +645,12 @@ class PortholeView(c: Context) : View(c) {
                     if (Prefs.hapticsOn(context))
                         performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     onTapNumber?.invoke()
-                } else if (dragging) {
+                } else if (dragging || (verticalDrag && minutes > 0 &&
+                        kotlin.math.abs(event.y - downY) > Ui.dp(context, 18))) {
                     onChange?.invoke(minutes, true)
                 }
-                dragging = false
+                dragging = false; verticalDrag = false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 performClick()
                 return true
             }
@@ -669,7 +681,7 @@ class PortholeView(c: Context) : View(c) {
         val ringR = outerR - Ui.dp(context, 12)
         val innerR = ringR - Ui.dp(context, 14)
         val now = System.currentTimeMillis()
-        val phase = (now % 4000L) / 4000f * 2f * Math.PI.toFloat()
+        val phase = if (Prefs.calmEffective(context)) 0f else (now % 4000L) / 4000f * 2f * Math.PI.toFloat()
 
         // Soft glow behind the porthole.
         paint.style = Paint.Style.FILL
@@ -777,18 +789,22 @@ class PortholeView(c: Context) : View(c) {
         paint.typeface = Ui.font(context, bold = true)
         paint.color = Ui.GLOW_TEAL
         paint.textSize = Ui.dp(context, 15).toFloat()
-        canvas.drawText("${levelName(minutes)} dive", cx, cy - innerR * 0.42f, paint)
+        canvas.drawText(if (minutes <= 0) "Choose your duration" else "${levelName(minutes)} dive", cx, cy - innerR * 0.42f, paint)
         paint.color = Ui.FOAM
         paint.textSize = Ui.dp(context, 76).toFloat()
-        canvas.drawText("$minutes", cx, cy + Ui.dp(context, 26), paint)
+        canvas.drawText(if (minutes <= 0) "—" else "$minutes", cx, cy + Ui.dp(context, 26), paint)
         paint.typeface = Ui.font(context, bold = false)
         paint.textSize = Ui.dp(context, 13).toFloat()
         paint.color = Ui.FOAM
         canvas.drawText("M I N U T E S", cx, cy + Ui.dp(context, 52), paint)
         paint.color = Ui.MIST
         paint.textSize = Ui.dp(context, 13).toFloat()
-        val endsAt = Ui.fmtClockTime(System.currentTimeMillis() + minutes * 60_000L)
-        canvas.drawText("Ends at $endsAt", cx, cy + innerR * 0.62f, paint)
+        if (minutes > 0) {
+            val endsAt = Ui.fmtClockTime(System.currentTimeMillis() + minutes * 60_000L)
+            canvas.drawText("Ends at $endsAt", cx, cy + innerR * 0.62f, paint)
+        } else {
+            canvas.drawText("Drag ring or up / down", cx, cy + innerR * 0.62f, paint)
+        }
 
         // Draggable knob on the ring.
         val knobAng = Math.toRadians((frac() * 360f - 90f).toDouble())
@@ -802,7 +818,7 @@ class PortholeView(c: Context) : View(c) {
         canvas.drawCircle(kx, ky, Ui.dp(context, 9).toFloat(), paint)
 
         // Keep waves/bubbles moving only while visible on screen.
-        if (isShown) postInvalidateDelayed(50)
+        if (isShown && !Prefs.calmEffective(context)) postInvalidateDelayed(50)
     }
 }
 
@@ -865,5 +881,51 @@ class HighlightView(c: Context) : View(c) {
         canvas.drawText(label, cx, pill.centerY() + Ui.dp(context, 5), labelPaint)
         // Keep tracking the target (scrolling, layout changes) and pulsing.
         postInvalidateDelayed(50)
+    }
+}
+
+/** Misku, the cute panda mascot (separate from the official BlockOn logo).
+ *  Lightweight Canvas art: splash, onboarding, empty states, completion. */
+class MiskuView(c: Context) : View(c) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { contentDescription = "Misku, the BlockOn panda mascot" }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f
+        val r = minOf(width, height) * 0.34f
+        fun circle(x: Float, y: Float, rad: Float, color: Int) {
+            paint.style = Paint.Style.FILL; paint.color = color
+            canvas.drawCircle(x, y, rad, paint)
+        }
+        // Bubbles
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = Ui.dp(context, 1).toFloat()
+        paint.color = Color.argb(140, 62, 240, 208)
+        canvas.drawCircle(cx - r * 1.25f, cy - r * 0.7f, r * 0.16f, paint)
+        canvas.drawCircle(cx + r * 1.3f, cy - r * 0.35f, r * 0.12f, paint)
+        canvas.drawCircle(cx + r * 1.05f, cy - r * 1.05f, r * 0.09f, paint)
+        // Ears + face
+        circle(cx - r * 0.72f, cy - r * 0.72f, r * 0.42f, Color.parseColor("#10233B"))
+        circle(cx + r * 0.72f, cy - r * 0.72f, r * 0.42f, Color.parseColor("#10233B"))
+        circle(cx, cy, r, Color.parseColor("#F4FAFF"))
+        // Eye patches + eyes
+        circle(cx - r * 0.38f, cy - r * 0.12f, r * 0.30f, Color.parseColor("#10233B"))
+        circle(cx + r * 0.38f, cy - r * 0.12f, r * 0.30f, Color.parseColor("#10233B"))
+        circle(cx - r * 0.38f, cy - r * 0.16f, r * 0.11f, Color.WHITE)
+        circle(cx + r * 0.38f, cy - r * 0.16f, r * 0.11f, Color.WHITE)
+        circle(cx - r * 0.38f, cy - r * 0.14f, r * 0.055f, Color.parseColor("#10233B"))
+        circle(cx + r * 0.38f, cy - r * 0.14f, r * 0.055f, Color.parseColor("#10233B"))
+        // Nose + smile + cheeks
+        paint.style = Paint.Style.FILL; paint.color = Color.parseColor("#10233B")
+        canvas.drawOval(RectF(cx - r * 0.13f, cy + r * 0.16f, cx + r * 0.13f, cy + r * 0.34f), paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = Ui.dp(context, 2).toFloat()
+        paint.strokeCap = Paint.Cap.ROUND
+        canvas.drawArc(RectF(cx - r * 0.28f, cy + r * 0.18f, cx + r * 0.28f, cy + r * 0.62f),
+            25f, 130f, false, paint)
+        circle(cx - r * 0.68f, cy + r * 0.34f, r * 0.14f, Color.argb(110, 255, 93, 115))
+        circle(cx + r * 0.68f, cy + r * 0.34f, r * 0.14f, Color.argb(110, 255, 93, 115))
+        // Teal explorer scarf
+        paint.style = Paint.Style.FILL; paint.color = Ui.GLOW_TEAL
+        canvas.drawRoundRect(RectF(cx - r * 0.62f, cy + r * 0.86f, cx + r * 0.62f, cy + r * 1.12f),
+            r * 0.13f, r * 0.13f, paint)
     }
 }

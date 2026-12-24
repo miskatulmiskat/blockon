@@ -1,3 +1,21 @@
+# BlockOn 3.0.0 — THE DEEP (2026-12-24)
+
+Complete A-Z transformation of the existing native Kotlin app (programmatic Views, package com.miskatul.blockon preserved, English only, minSdk 26 / targetSdk 34).
+
+- Five sections exactly: DIVE, STUDY, SHIELD, STATS, OCEAN. Study independent of Dive.
+- Splash, 5-page onboarding, privacy intro, progressive permission setup + restricted-settings guidance.
+- No-default config: duration/Pomodoro/Bag/limits/routines/goal/exam unconfigured until chosen.
+- Dive depth dial (ring + vertical drag, presets, exact to 8h), full Pomodoro (short/long/interval/sound/vibration, pause/resume/skip/end), Bag Phone+4 search.
+- Study summary/goal/chart/calendar nav/day detail/manual date entry/exam remove; landscape HH:MM:SS flip clock, 3s auto-hide, tap to show.
+- Shield dashboard, limits/open-count, website edit, Reels/Shorts, routines, pause delay seconds.
+- Stats separate study/focus, achievements, history filter.
+- Ocean settings groups, Permission Center, Calm Mode, backup export/import validated (PIN excluded), PIN, About/Donate 01788576615 prominent.
+- Misku panda Canvas mascot; official logo preserved. Inbox fetched only on bell tap.
+- Removed: language gate/Bangla UI + Hind Siliguri/Sora fonts.
+- Implemented, not built locally (no Java/Android SDK on VM), not phone-tested. First compile = GitHub Actions.
+
+---
+
 # BlockOn v3.0.0-phase2 (versionCode 301) — redesign Step 1+2 only
 
 Implemented (not built locally — no Java/Android SDK on VM; first compile = GitHub Actions), not phone-tested.
@@ -20,7 +38,7 @@ custom vector dock/header icons, Sonar Dock, compact header, night-ocean
 Home (lighthouse + exam countdown, geometric diver/lamp), hour/minute
 wheels with no default, Timer/Pomodoro selector with no default until set,
 Bag Phone+4, Hold to Dive (TalkBack tap works), labeled streak, readiness
-light instead of Home permission grid, mandatory first-run English/বাংলা
+light instead of Home permission grid, mandatory first-run English/
 choice (Home/nav/header translated; other tabs still English — Phase 6),
 Donate number corrected to 01788576615 everywhere.
 versionCode 300. Not compiled locally (no Java/SDK); first compile = CI.

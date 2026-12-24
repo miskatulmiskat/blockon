@@ -91,6 +91,24 @@ class FocusService : Service() {
         }
 
         fun handleEvents(c: Context, events: Int) {
+            if (events and (Prefs.EV_BREAK_START or Prefs.EV_BLOCK_START) != 0) {
+                if (Prefs.pomoVibration(c)) {
+                    try {
+                        val vib = c.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                        if (Build.VERSION.SDK_INT >= 26) vib.vibrate(
+                            android.os.VibrationEffect.createOneShot(250,
+                                android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                        else @Suppress("DEPRECATION") vib.vibrate(250)
+                    } catch (_: Exception) { }
+                }
+                if (Prefs.pomoSound(c)) {
+                    try {
+                        val uri = android.media.RingtoneManager.getDefaultUri(
+                            android.media.RingtoneManager.TYPE_NOTIFICATION)
+                        android.media.RingtoneManager.getRingtone(c, uri)?.play()
+                    } catch (_: Exception) { }
+                }
+            }
             if (events and Prefs.EV_COMPLETED != 0) {
                 Notify.sessionDone(c, Prefs.pendingWellDoneMin(c))
             }
