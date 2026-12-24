@@ -64,7 +64,7 @@ fun Misku(mood: Mood, modifier: Modifier = Modifier, animate: Boolean = true) {
             if (sad) { drawLine(ink, p(28f, 35f), p(40f, 30f), 2.5f * u, StrokeCap.Round); drawLine(ink, p(60f, 30f), p(72f, 35f), 2.5f * u, StrokeCap.Round) }
             if (mood == Mood.SLEEPING) drawPath(Path().apply { moveTo(82*u,4*u); lineTo(94*u,4*u); lineTo(82*u,15*u); lineTo(94*u,15*u) }, Ocean.Aqua, style = line)
             if (mood == Mood.LOVE) drawPath(Path().apply { moveTo(50*u,99*u); cubicTo(32*u,88*u,40*u,76*u,50*u,84*u); cubicTo(60*u,76*u,68*u,88*u,50*u,99*u); close() }, Ocean.Danger)
-            if (mood == Mood.CHEER) { drawCircle(Ocean.Aqua, 3*u, p(14f,20f)); drawCircle(Ocean.Orange, 3*u, p(86f,14f)); drawCircle(Ocean.Aqua, 2.5*u, p(80f,86f)) }
+            if (mood == Mood.CHEER) { drawCircle(Ocean.Aqua, 3*u, p(14f,20f)); drawCircle(Ocean.Orange, 3*u, p(86f,14f)); drawCircle(Ocean.Aqua, 2.5f*u, p(80f,86f)) }
         }
     }
 }
