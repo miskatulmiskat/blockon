@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -102,7 +101,13 @@ class TableTimerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Prefs.setOwnForeground(this, true)
         hideSystemBars()
+    }
+
+    override fun onPause() {
+        Prefs.setOwnForeground(this, false)
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

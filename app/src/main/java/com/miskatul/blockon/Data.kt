@@ -470,15 +470,18 @@ object Prefs {
             (now - started).coerceAtLeast(0) else 0
     }
     fun startStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
-        if (studyTimerRunning(c)) return
-        p(c).edit().putBoolean("studyTimerRunning", true)
-            .putLong("studyTimerStartedAtMs", at).apply()
+        if (!studyTimerRunning(c)) {
+            p(c).edit().putBoolean("studyTimerRunning", true)
+                .putLong("studyTimerStartedAtMs", at).apply()
+        }
+        FloatingTimerService.sync(c)
     }
     fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
         if (!getBool(c, "studyTimerRunning")) return
         p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
             .putLong("studyTimerAccumulatedMs", studyTimerElapsedMs(c, at)).apply()
+        FloatingTimerService.sync(c)
     }
     /**
      * Save whole study minutes (no subject). Save pauses the timer and
@@ -499,13 +502,33 @@ object Prefs {
         if (stop) e.putLong("studyTimerAccumulatedMs", 0)
         else e.putLong("studyTimerAccumulatedMs", elapsed - minutes * 60000L)
         e.apply()
+        FloatingTimerService.sync(c)
         return minutes
     }
     fun clearStudyTimer(c: Context) {
         p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
             .putLong("studyTimerAccumulatedMs", 0).apply()
+        FloatingTimerService.sync(c)
     }
+    /** BlockOn itself is on screen: hide the floating timer there
+     *  (the Study/Table face already shows it), show it over other
+     *  apps such as a dictionary or PDF reader in the Bag. */
+    // Counter, not a plain boolean: returning from Table to Main
+    // resumes Main before Table pauses, so a boolean would end up
+    // false and the pill would show over BlockOn itself.
+    @Volatile private var ownCount = 0
+    fun setOwnForeground(c: Context, own: Boolean) {
+        ownCount = (ownCount + if (own) 1 else -1).coerceAtLeast(0)
+        p(c).edit().putBoolean("ownForeground", ownCount > 0).apply()
+        FloatingTimerService.sync(c)
+    }
+    /** Process restart: no BlockOn activity is resumed yet. */
+    fun resetOwnForeground(c: Context) {
+        ownCount = 0
+        p(c).edit().putBoolean("ownForeground", false).apply()
+    }
+    fun ownForeground(c: Context) = getBool(c, "ownForeground")
     fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
     fun splitByDay(start: Long, end: Long): Map<String, Long> {
         val days = linkedMapOf<String, Long>(); var from = start
@@ -883,6 +906,13 @@ object Notify {
             .setCategory(if (high) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
             .build()
         try { c.getSystemService(NotificationManager::class.java)?.notify(id, n) } catch (_: Exception) {}
+    }
+    fun floatingNotification(c: Context, text: String): Notification {
+        channel(c)
+        val pi = PendingIntent.getActivity(c, 8, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon).setColor(Ocean.Orange.toArgb())
+            .setContentTitle("Study timer").setContentText(text).setContentIntent(pi).setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW).build()
     }
     fun sessionNotification(c: Context, text: String): Notification {
         channel(c)

@@ -939,6 +939,13 @@ private fun examDaysLeft(examMs: Long): Int {
         toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
     }
     fun startStudy() {
+        // Floating timer needs "Display over other apps": ask once
+        // here instead of silently never showing over dictionary/PDF.
+        if (!Perms.overlay(ctx)) {
+            toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
+            openPermission(ctx, 2)
+            return
+        }
         // Study on = Focus mode: Bag apps only, no Home, until
         // Pause / Stop & Save. Table timer stays the study face.
         resumeStudyAndLocalPomodoro(ctx)
@@ -1429,6 +1436,9 @@ private fun recordLockedStudy(ctx: Context): Int {
                 val saved = pauseStudyAndLocalPomodoro(ctx)
                 studyTick++
                 toast(ctx, if (saved >= 1) "Paused · saved $saved min study" else "Paused")
+            } else if (!Perms.overlay(ctx)) {
+                toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
+                openPermission(ctx, 2)
             } else {
                 resumeStudyAndLocalPomodoro(ctx)
                 ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)

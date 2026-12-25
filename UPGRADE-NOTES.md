@@ -1,3 +1,9 @@
+# BlockOn 4.18.0 (versionCode 422)
+
+- Floating study timer: while study is running, a small pill with only the time (MM:SS, H:MM:SS after an hour) stays always on screen over other apps such as a dictionary or PDF reader in the Bag. Drag to move (spot remembered), tap opens BlockOn. Hidden inside BlockOn itself, where the Study/Table face already shows the time; stops on Pause / Stop & Save.
+- Permission: uses "Display over other apps" (SYSTEM_ALERT_WINDOW, already onboarding step 3). Starting Study without it now opens that permission screen with a toast instead of silently never showing the pill.
+- 5-pass bug audit: (1) compile/syntax — brace/paren balance, duplicate declarations, unused Brush imports removed; (2) theme — no hard-coded colours outside ui/Theme.kt, pill uses theme card/orange/text; (3) version/numbers — 4.18.0/422 in gradle, Settings, site, README, donation 01788576615 only, wrong number absent; (4) notifications — notifications.json valid, still only 1 welcome with WhatsApp card, floating timer has its own low-priority ongoing notification; (5) state/lifecycle — own-foreground counter fixes Table->Main resume/pause race (pill never over BlockOn), reset on accessibility connect/boot, pill stops on Pause/Stop & Save and when overlay permission is revoked.
+
 # BlockOn 4.17.0 (versionCode 421)
 
 - Synced the 6 GitHub main-only v4.16.0 compile fixes into local source (extra parentheses, StudyRing size/Rect, fmtClockMinOfDay, limit block branch) so a zip deploy no longer regresses them.

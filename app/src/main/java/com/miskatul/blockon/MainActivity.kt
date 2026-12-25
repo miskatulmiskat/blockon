@@ -42,7 +42,8 @@ class MainActivity : ComponentActivity() {
         if (Prefs.sessionRunning(this)) FocusService.start(this)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.DeepOrange, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
     }
-    override fun onResume() { super.onResume(); if (Prefs.sessionRunning(this)) FocusService.start(this) }
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true); if (Prefs.sessionRunning(this)) FocusService.start(this) }
+    override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 }
 
 @Composable fun App() {

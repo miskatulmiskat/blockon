@@ -6,16 +6,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.telecom.TelecomManager
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.ServiceCompat
+import com.miskatul.blockon.ui.Ocean
 
 object CallGuard {
     private val callApps = setOf(
@@ -81,6 +91,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // service / phone was off. Timestamps in prefs decide, not uptime.
         try {
             if (Prefs.reconcileSession(this)) FocusService.start(this)
+            Prefs.resetOwnForeground(this)
+            FloatingTimerService.sync(this)
             Prefs.scheduleRoutines(this)
         } catch (_: Exception) {}
         startWatchdog()
@@ -812,7 +824,162 @@ class BlockOnReceiver : BroadcastReceiver() {
                 if (Prefs.reconcileSession(c)) {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
                 } else FocusService.stop(c)
+                Prefs.resetOwnForeground(c)
+                FloatingTimerService.sync(c)
             }
+        }
+    }
+}
+
+/**
+ * Small floating study timer: only the time, in a tiny draggable
+ * pill, always on screen over other apps (dictionary, PDF reader…)
+ * while study is running. Needs "Display over other apps"
+ * (SYSTEM_ALERT_WINDOW, already an onboarding permission); without
+ * it the service simply does not start. Hidden while BlockOn itself
+ * is on screen, where the Study/Table face already shows the time.
+ * Tap opens BlockOn; drag moves it and the spot is remembered.
+ */
+class FloatingTimerService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var pill: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var lastText = ""
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!shouldShow(this@FloatingTimerService)) {
+                removePill(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return
+            }
+            val sec = Prefs.studyTimerElapsedMs(this@FloatingTimerService) / 1000
+            val text = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, (sec / 60) % 60, sec % 60)
+                else "%02d:%02d".format(sec / 60, sec % 60)
+            if (text != lastText) {
+                lastText = text
+                pill?.text = text
+                try {
+                    getSystemService(android.app.NotificationManager::class.java)
+                        ?.notify(8, Notify.floatingNotification(this@FloatingTimerService, text))
+                } catch (_: Exception) {}
+            }
+            // Wake on the next whole second of elapsed time.
+            val ms = Prefs.studyTimerElapsedMs(this@FloatingTimerService) % 1000
+            handler.postDelayed(this, (1000 - ms).coerceIn(50L, 1000L))
+        }
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!shouldShow(this)) { stopSelf(); return START_NOT_STICKY }
+        try {
+            val sec = Prefs.studyTimerElapsedMs(this) / 1000
+            val text = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, (sec / 60) % 60, sec % 60)
+                else "%02d:%02d".format(sec / 60, sec % 60)
+            if (Build.VERSION.SDK_INT >= 34) {
+                ServiceCompat.startForeground(this, 8,
+                    Notify.floatingNotification(this, text),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else startForeground(8, Notify.floatingNotification(this, text))
+        } catch (_: Exception) {}
+        if (pill == null) addPill()
+        handler.removeCallbacks(tick); handler.post(tick)
+        return START_STICKY
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun addPill() {
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        val view = TextView(this).apply {
+            text = "00:00"
+            setTextColor(Ocean.Text.toArgb())
+            textSize = 15f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(Ocean.Card.toArgb())
+                setStroke(dp(1), Ocean.Orange.toArgb())
+            }
+            elevation = dp(6).toFloat()
+        }
+        val dm = resources.displayMetrics
+        val savedX = Prefs.getInt(this, "floatingX", -1)
+        val savedY = Prefs.getInt(this, "floatingY", -1)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (savedX >= 0) savedX.coerceIn(0, dm.widthPixels - dp(80))
+                else dm.widthPixels - dp(104)
+            y = if (savedY >= 0) savedY.coerceIn(0, dm.heightPixels - dp(48))
+                else dp(120)
+        }
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+        view.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y; moved = false; true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(8)) moved = true
+                    if (moved) {
+                        val m = resources.displayMetrics
+                        lp.x = (startX + dx).coerceIn(0, (m.widthPixels - v.width).coerceAtLeast(0))
+                        lp.y = (startY + dy).coerceIn(0, (m.heightPixels - v.height).coerceAtLeast(0))
+                        try { wm.updateViewLayout(v, lp) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        Prefs.setInt(this, "floatingX", lp.x)
+                        Prefs.setInt(this, "floatingY", lp.y)
+                    } else {
+                        try {
+                            startActivity(Intent(this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                        } catch (_: Exception) {}
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        try { wm.addView(view, lp); pill = view; params = lp } catch (_: Exception) {}
+    }
+
+    private fun removePill() {
+        val v = pill ?: return
+        pill = null; params = null
+        try { getSystemService(WindowManager::class.java)?.removeView(v) } catch (_: Exception) {}
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        removePill()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun shouldShow(c: Context): Boolean =
+            Prefs.studyTimerRunning(c) && Settings.canDrawOverlays(c) &&
+                !Prefs.ownForeground(c)
+        /** Start/stop to match study state + permission + foreground. */
+        fun sync(c: Context) {
+            try {
+                if (shouldShow(c)) c.startForegroundService(Intent(c, FloatingTimerService::class.java))
+                else c.stopService(Intent(c, FloatingTimerService::class.java))
+            } catch (_: Exception) {}
         }
     }
 }

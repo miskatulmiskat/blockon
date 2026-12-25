@@ -119,6 +119,9 @@ class BlockActivity : ComponentActivity() {
         blockKey.value = intent.getStringExtra("key") ?: ""
     }
 
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true) }
+    override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         blockReason.value = intent.getStringExtra("reason") ?: "session"
