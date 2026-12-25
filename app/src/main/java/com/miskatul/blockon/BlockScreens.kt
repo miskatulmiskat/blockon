@@ -31,7 +31,7 @@ import kotlin.math.sin
 
 @Composable fun ShieldBadge() { LogoImage(104) }
 
-private fun fmtClockMin(minOfDay: Int): String {
+private fun fmtClockMinOfDay(minOfDay: Int): String {
     val m = ((minOfDay % 1440) + 1440) % 1440
     val h24 = m / 60; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
     return "%d:%02d %s".format(h12, m % 60, if (h24 < 12) "AM" else "PM")
@@ -184,7 +184,7 @@ class BlockActivity : ComponentActivity() {
                             currentEnd != trackedEnd -> trackedEnd = currentEnd
                         }
                     }
-                    // Routine end: the routine that was blocking is
+                    } ; if (true) { // Routine end: the routine that was blocking is
                     // no longer active -> Congratulations + Exit.
                     if (blockReason.value == "routine" && finished == null &&
                         finishedRoutine == null) {
@@ -266,7 +266,7 @@ class BlockActivity : ComponentActivity() {
                                             fontSize = 18.sp, fontWeight = FontWeight.Bold,
                                             fontFamily = SpaceGrotesk, textAlign = TextAlign.Center)
                                         Spacer(Modifier.height(4.dp))
-                                        T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)} · " +
+                                        T("${fmtClockMinOfDay(r.startMin)} – ${fmtClockMinOfDay(r.endMin)} · " +
                                             "${fmtMin(routineDuration(r))} blocked",
                                             15, Ocean.Muted)
                                     } else {
@@ -314,11 +314,11 @@ class BlockActivity : ComponentActivity() {
                                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
                                         textAlign = TextAlign.Center)
                                     Spacer(Modifier.height(8.dp))
-                                    T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)}",
+                                    T("${fmtClockMinOfDay(r.startMin)} – ${fmtClockMinOfDay(r.endMin)}",
                                         18, Ocean.Orange, true)
                                     Spacer(Modifier.height(4.dp))
                                     T("${fmtMin(routineDuration(r))} blocked · " +
-                                        "until ${fmtClockMin(r.endMin)}", 15, Ocean.Muted)
+                                        "until ${fmtClockMinOfDay(r.endMin)}", 15, Ocean.Muted)
                                     Spacer(Modifier.height(18.dp))
                                     Box(Modifier.fillMaxWidth().height(9.dp)
                                         .clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)
@@ -336,7 +336,7 @@ class BlockActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        blockReason.value == "reels" || blockReason.value == "website" -> {
+                        blockReason.value == "limit" -> { Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { BlockHeader("Daily limit"); Spacer(Modifier.weight(1f)); AnimatedBadge("⏳"); Spacer(Modifier.height(16.dp)); BlockPill(blockKey.value); Spacer(Modifier.height(16.dp)); Text("Daily limit reached", color = Ocean.Text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold); Spacer(Modifier.height(8.dp)); T("This app opens again tomorrow.", 15, Ocean.Muted); Spacer(Modifier.weight(1f)); BagCard(launch = true, slot = 50); Spacer(Modifier.height(20.dp)) } } blockReason.value == "reels" || blockReason.value == "website" -> {
                             val isReels = blockReason.value == "reels"
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
