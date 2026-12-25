@@ -579,7 +579,7 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                     if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                        .background(SolidColor(Ocean.DeepOrange))
+                        .background(SolidColor(Ocean.DeepOrange)))
                 }
                 Spacer(Modifier.height(8.dp))
                 val diff = weekStudy - lastWeek
