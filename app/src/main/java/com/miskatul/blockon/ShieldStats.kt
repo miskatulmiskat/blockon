@@ -584,8 +584,8 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                 Spacer(Modifier.height(8.dp))
                 val diff = weekStudy - lastWeek
                 Text(
-                    (if (goal > 0) "Goal ${fmtMin(periodGoalMin)} · ${(goalFrac * 100).toInt()}%" +
-                        if (goalFrac >= 1f) " · Goal reached ✓" else ""
+                    (if (goal > 0) ("Goal ${fmtMin(periodGoalMin)} · ${(goalFrac * 100).toInt()}%" +
+                        if (goalFrac >= 1f) " · Goal reached ✓" else "")
                      else "No daily goal set — set it in Settings") +
                     "\nToday ${fmtMs(todayStudy)} · Best ${fmtMs(bestDay)} · Week ${fmtMs(weekStudy)} " +
                     "(${if (diff >= 0) "+" else "-"}${fmtMs(kotlin.math.abs(diff))})",
