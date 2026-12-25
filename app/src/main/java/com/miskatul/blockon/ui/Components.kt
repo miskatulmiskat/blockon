@@ -154,7 +154,7 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
                     while (x <= center.x + inner + 8f) { lineTo(x, top + 6.dp.toPx() * sin(x / 36.dp.toPx() + phase)); x += 8f }
                     lineTo(center.x + inner, center.y + inner); close()
                 }
-                drawPath(water, SolidColor(Ocean.DeepOrange.copy(alpha = .28f))))
+                drawPath(water, SolidColor(Ocean.DeepOrange.copy(alpha = .28f)))
                 for (i in 0 until 8) {
                     val bx = center.x - inner + (i * 37 % 100) / 100f * 2 * inner
                     val by = center.y + inner - ((phase * 20 + i * 29) % (2 * inner * level).coerceAtLeast(1f))
