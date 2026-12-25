@@ -1,3 +1,11 @@
+# BlockOn 4.16.0 (versionCode 420)
+
+- One theme for the whole app (ui/Theme.kt, no hard-coded colours elsewhere): flat background #0C0A0A, card #171212 with 1dp #2C221E border, orange #FF8A2B (main button / selected tab & chip / active switch), deep orange #F4511E (progress rings, charts, water), text #FFF4EA, muted #A89B93, danger #FF4D5E for delete/reset only. Text on orange is dark #1A0E05; no brown/blue gradients, no orange borders on unselected cards. Splash, onboarding, sheets, dialogs, block screens, weekly report and download site follow it; landscape table timer is black #000000 with theme cards. Colours/styling only — features, layouts, tabs, data and logic unchanged except the Study/Table/block screens below.
+- Study screen as supplied: Stopwatch and Pomodoro both use the big ring timer (deep-orange arc + water) with Today/Goal bar, "+ Add time" + "Study Table" side by side and one Start Study button. Exam card sits before the timer on Stopwatch. Pomodoro shows Focus time, cycle dots, Focus/Break/Cycles tiles and preset chips (selected chip filled orange).
+- Table timer as supplied, in theme colours: black background, flat cards, header chips (date · Studying state · weekday), hours/minutes labels, deep-orange seconds and 60-tick line, split-flap seam. Pause / Reset / Clock / Dim nav auto-hides (tap to show); Pomodoro, Save and Exit stay at the edges. Clock shows the real time, Dim dims the face, Reset saves whole minutes then restarts the timer/phase.
+- Routine block upgraded: routine name, time range, duration and blocked-until with a matching animated badge (sleep/study/work/etc.) and progress — no more dead 00:00:00 session card. Reels/Website and app-limit blocks get the same beautiful animated card (Reels/Website still no timer).
+- Congratulations fix: when a routine or a focus session ends, Congratulations + Exit shows on the block screen — including a session that already finished before the screen opened (pending finish) and a routine that ended just before it opened.
+
 # BlockOn 4.15.0 (versionCode 419)
 
 - Study: Study Table tab deleted (Stopwatch / Pomodoro only). Study Table is now a button on the Stopwatch page between "+ Add time manually" and the big orange button; the rest of the page is unchanged. It opens the landscape flip timer, starting/resuming the count.

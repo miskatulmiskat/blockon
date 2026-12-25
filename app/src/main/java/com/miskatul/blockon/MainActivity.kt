@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                             Triple(Icons.Filled.EmojiEvents, "Earn achievements", "Every study hour builds your streak and unlocks new achievements."))
                         val s = slides[step - 1]
                         Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
-                            .border(1.dp, Ocean.Aqua.copy(alpha = .4f), CircleShape), contentAlignment = Alignment.Center) {
+                            .border(1.dp, Ocean.Border, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(s.first, null, tint = Ocean.Aqua, modifier = Modifier.size(50.dp))
                         }
                         Spacer(Modifier.height(18.dp))
@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
         guides[index].forEachIndexed { i, line ->
             Row(Modifier.padding(vertical = 4.dp)) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(Ocean.Orange), contentAlignment = Alignment.Center) {
-                    T("${i + 1}", 12, Color(0xFF1A0E00), true)
+                    T("${i + 1}", 12, Ocean.OnOrange, true)
                 }
                 Spacer(Modifier.width(10.dp)); T(line, 14, Ocean.Text, modifier = Modifier.weight(1f))
             }
@@ -356,17 +356,17 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Achievement" to Icons.Filled.EmojiEvents)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(5.dp),
+            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             tabs.forEach { (name, icon) ->
                 val sel = tab == name
                 Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
-                    .background(if (sel) Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
+                    .background(if (sel) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
                     .clickable { onTab(name) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
-                    Icon(icon, name, tint = if (sel) Color(0xFF1A0E00) else Ocean.Muted, modifier = Modifier.size(22.dp))
-                    T(name, if (name.length > 7) 10 else 11, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                    Icon(icon, name, tint = if (sel) Ocean.OnOrange else Ocean.Muted, modifier = Modifier.size(22.dp))
+                    T(name, if (name.length > 7) 10 else 11, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                 }
             }
         }
@@ -391,13 +391,13 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         if (heart) {
             val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
-            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Danger.copy(alpha = .16f))
-                .border(1.dp, Ocean.Danger.copy(alpha = .55f), RoundedCornerShape(999.dp))
+            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable { onPage("Support") }.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Danger,
+                Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
                     modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
-                Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Danger, true)
+                Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -407,7 +407,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             inboxItems = InboxStore.items(ctx); expandedId = null; showInbox = true
         }, contentAlignment = Alignment.Center) {
             BellIcon(Modifier.size(24.dp))
-            if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF3B30))
+            if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange)
                 .align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
         }
         Spacer(Modifier.width(4.dp))
@@ -421,7 +421,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             inboxItems.forEach { item ->
                 val expanded = expandedId == item.id
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(if (item.read) Color.Transparent else Ocean.Orange.copy(alpha = .07f))
+                    .background(if (item.read) Ocean.Black.copy(alpha = 0f) else Ocean.Orange.copy(alpha = .07f))
                     .clickable {
                         expandedId = if (expanded) null else item.id
                         if (!item.read) {
@@ -432,7 +432,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     }.padding(horizontal = 12.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape)
-                            .background(if (item.read) Ocean.Muted.copy(alpha = .35f) else Color(0xFFFF3B30)))
+                            .background(if (item.read) Ocean.Muted.copy(alpha = .35f) else Ocean.Orange))
                         Spacer(Modifier.width(10.dp))
                         T(item.title, 16, Ocean.Text, true, Modifier.weight(1f))
                         T(if (expanded) "\u2303" else "\u2304", 16, Ocean.Muted, true)
@@ -447,16 +447,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                         // Link card: tap opens the link (e.g. WhatsApp Channel).
                         val isWhatsApp = item.link.contains("whatsapp.com")
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(Ocean.Bg).border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(16.dp))
+                            .background(Ocean.Bg).border(1.dp, Ocean.Border, RoundedCornerShape(16.dp))
                             .clickable {
                                 try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link))) }
                                 catch (_: Exception) {}
                             }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(42.dp).clip(CircleShape)
-                                .background(if (isWhatsApp) Color(0xFF25D366) else Ocean.Orange),
+                                .background(if (isWhatsApp) Ocean.WhatsApp else Ocean.Orange),
                                 contentAlignment = Alignment.Center) {
                                 Icon(if (isWhatsApp) Icons.Filled.Chat else Icons.Filled.Link,
-                                    null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    null, tint = Ocean.Text, modifier = Modifier.size(22.dp))
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {

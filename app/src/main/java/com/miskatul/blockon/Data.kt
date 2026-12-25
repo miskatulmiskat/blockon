@@ -10,7 +10,9 @@ import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
+import com.miskatul.blockon.ui.Ocean
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -749,7 +751,7 @@ object Notify {
         channel(c)
         val pi = PendingIntent.getActivity(c, id, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(c, if (high) "blockon_alerts" else "blockon")
-            .setSmallIcon(R.drawable.ic_stat_blockon)
+            .setSmallIcon(R.drawable.ic_stat_blockon).setColor(Ocean.Orange.toArgb())
             .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true)
             .setPriority(if (high) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (high) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
@@ -759,7 +761,7 @@ object Notify {
     fun sessionNotification(c: Context, text: String): Notification {
         channel(c)
         val pi = PendingIntent.getActivity(c, 7, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon)
+        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon).setColor(Ocean.Orange.toArgb()).setColor(Ocean.Orange.toArgb())
             .setContentTitle("BlockOn dive").setContentText(text).setContentIntent(pi).setOngoing(true).build()
     }
 }

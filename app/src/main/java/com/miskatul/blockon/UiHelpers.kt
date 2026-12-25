@@ -52,13 +52,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable fun OceanBg(content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Bg))), content = content)
+    Box(Modifier.fillMaxSize().background(Ocean.Bg), content = content)
 }
 @Composable fun T(text: String, size: Int = 16, color: Color = Ocean.Text, bold: Boolean = false, modifier: Modifier = Modifier) {
     Text(text, modifier, color = color, fontSize = size.sp, fontFamily = SpaceGrotesk, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
 }
 @Composable fun OceanCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card).border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(18.dp), content = content)
 }
@@ -67,20 +67,20 @@ import kotlin.math.roundToInt
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) .96f else 1f, label = "press")
     Box(modifier.scale(scale).clip(RoundedCornerShape(999.dp))
-        .background(if (enabled) Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)) else Brush.horizontalGradient(listOf(Color.Gray, Color.Gray)))
+        .background(if (enabled) SolidColor(Ocean.Orange) else SolidColor(Ocean.Border))
         .pointerInput(enabled) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false; if (enabled) click() }) }
         .padding(horizontal = 22.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
-        T(text, 16, Color(0xFF1A0E00), true)
+        T(text, 16, Ocean.OnOrange, true)
     }
 }
 @Composable fun GhostBtn(text: String, modifier: Modifier = Modifier, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, color.copy(alpha = .6f), RoundedCornerShape(999.dp))
+    Box(modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 18.dp, vertical = 11.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
 }
 /** Small themed pill button (onboarding Skip / Back, header Support). */
 @Composable fun SmallBtn(text: String, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = .14f))
-        .border(1.dp, color.copy(alpha = .55f), RoundedCornerShape(999.dp))
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+        .border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
         T(text, 13, color, true)
     }
@@ -88,18 +88,18 @@ import kotlin.math.roundToInt
 @Composable fun Chip(text: String, selected: Boolean, color: Color = Ocean.Orange, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(999.dp))
         .background(if (selected) color else Ocean.Card)
-        .border(1.dp, if (selected) color else Ocean.Muted.copy(alpha = .3f), RoundedCornerShape(999.dp))
+        .border(1.dp, if (selected) color else Ocean.Border, RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-        T(text, 14, if (selected) Color(0xFF10131A) else Ocean.Text, selected)
+        T(text, 14, if (selected) Ocean.OnOrange else Ocean.Text, selected)
     }
 }
 @Composable fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card).padding(4.dp)) {
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                .background(if (o == selected) Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
+                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
                 .clickable { onSelect(o) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                T(o, 15, if (o == selected) Color(0xFF1A0E00) else Ocean.Muted, o == selected)
+                T(o, 15, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
     }
@@ -107,20 +107,20 @@ import kotlin.math.roundToInt
 /** Compact Timer/Pomodoro switch for the one-page Home. */
 @Composable fun SegSmall(options: List<String>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
     Row(modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-        .border(1.dp, Ocean.Muted.copy(alpha = .2f), RoundedCornerShape(999.dp)).padding(3.dp)) {
+        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(3.dp)) {
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                .background(if (o == selected) Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
+                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
                 .clickable { onSelect(o) }.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                T(o, 14, if (o == selected) Color(0xFF1A0E00) else Ocean.Muted, o == selected)
+                T(o, 14, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
     }
 }
 @Composable fun OceanSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(checked, onChange, colors = SwitchDefaults.colors(
-        checkedThumbColor = Color.White, checkedTrackColor = Ocean.Orange,
-        uncheckedThumbColor = Ocean.Muted, uncheckedTrackColor = Ocean.Card, uncheckedBorderColor = Ocean.Muted))
+        checkedThumbColor = Ocean.OnOrange, checkedTrackColor = Ocean.Orange,
+        uncheckedThumbColor = Ocean.Muted, uncheckedTrackColor = Ocean.Card, uncheckedBorderColor = Ocean.Border))
 }
 @Composable fun SettingRow(title: String, sub: String = "", trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -170,8 +170,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth().height(heightDp.dp).clip(RoundedCornerShape(999.dp))
-        .background(if (danger) Brush.horizontalGradient(listOf(Ocean.Danger.copy(alpha = .25f), Ocean.Danger.copy(alpha = .25f)))
-                    else Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
+        .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f)))
+                    else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
         .pointerInput(seconds) {
             detectTapGestures(onPress = {
@@ -189,8 +189,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                 else { progress = 0f; if (released) shortTap() }
             })
         }, contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(progress).align(Alignment.CenterStart).background(Color.White.copy(alpha = .35f)))
-        T(text, if (heightDp < 64) 15 else 18, if (danger) Ocean.Danger else Color(0xFF1A0E00), true)
+        Box(Modifier.fillMaxHeight().fillMaxWidth(progress).align(Alignment.CenterStart).background(Ocean.OnOrange.copy(alpha = .25f)))
+        T(text, if (heightDp < 64) 15 else 18, if (danger) Ocean.Danger else Ocean.OnOrange, true)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -211,7 +211,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun FullScreenSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ocean.BgTop, Ocean.Bg)))
+        Column(Modifier.fillMaxSize().background(Ocean.Bg)
             .statusBarsPadding().imePadding().navigationBarsPadding()
             .padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 20.dp)
             .verticalScroll(rememberScrollState()), content = content)
@@ -224,7 +224,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Border, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
 }
 @Composable fun TextFieldOcean(label: String, value: String, onChange: (String) -> Unit) {
@@ -234,7 +234,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Border, focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted),
         modifier = Modifier.fillMaxWidth())
 }
 
@@ -243,13 +243,13 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable private fun StepperColumn(value: Int, label: String, onStep: (Int) -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(12.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Orange.copy(alpha = .5f), RoundedCornerShape(12.dp))
+            .border(1.dp, Ocean.Border, RoundedCornerShape(12.dp))
             .clickable { onStep(1) }, contentAlignment = Alignment.Center) { T("+", 20, Ocean.Orange, true) }
         T(value.toString().padStart(2, '0'), 40, Ocean.Text, true)
         T(label, 12, Ocean.Muted)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(12.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Muted.copy(alpha = .45f), RoundedCornerShape(12.dp))
+            .border(1.dp, Ocean.Border, RoundedCornerShape(12.dp))
             .clickable { onStep(-1) }, contentAlignment = Alignment.Center) { T("−", 20, Ocean.Muted, true) }
     }
 }
@@ -286,10 +286,10 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             listOf(0, 5, 10, 15, 25, 30, 45).forEach { m ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
                     .background(if (total % 60 == m) Ocean.Orange else Ocean.Bg)
-                    .border(1.dp, if (total % 60 == m) Ocean.Orange else Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))
+                    .border(1.dp, if (total % 60 == m) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { total = ((total / 60) * 60 + m).coerceIn(minMinutes, maxMinutes) }
                     .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    T("$m", 13, if (total % 60 == m) Color(0xFF10131A) else Ocean.Text, total % 60 == m)
+                    T("$m", 13, if (total % 60 == m) Ocean.OnOrange else Ocean.Text, total % 60 == m)
                 }
             }
         }
@@ -394,8 +394,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             contentAlignment = Alignment.Center) {
             // highlighted pill exactly on the centre row
             Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
-                .background(Ocean.Orange.copy(alpha = .16f))
-                .border(1.dp, Ocean.Orange.copy(alpha = .65f), RoundedCornerShape(999.dp)))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)))
             // Continuous centre position for distance-based fade/scale.
             val centerPos by remember(state, itemPx) {
                 derivedStateOf {

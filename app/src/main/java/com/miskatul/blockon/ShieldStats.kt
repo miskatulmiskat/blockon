@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -41,8 +43,8 @@ import java.util.*
 
 @Composable private fun CompactCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
                                   content: @Composable ColumnScope.() -> Unit) {
-    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF211307))
-        .border(1.dp, Ocean.Orange.copy(alpha = .22f), RoundedCornerShape(24.dp))
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
 }
@@ -64,7 +66,7 @@ import java.util.*
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted.copy(alpha = .6f),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Border,
             focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted,
             focusedContainerColor = Ocean.Bg, unfocusedContainerColor = Ocean.Bg),
         modifier = modifier.fillMaxWidth())
@@ -89,7 +91,7 @@ import java.util.*
     val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
     fun emit(h: Int, m: Int, isPm: Boolean) = onChange(((h % 12) + if (isPm) 12 else 0) * 60 + m)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
-        .border(1.dp, Ocean.Orange.copy(alpha = .25f), RoundedCornerShape(18.dp))
+        .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,14 +100,14 @@ import java.util.*
                 T(fmtClockMin(mins), 18, Ocean.Text, true)
             }
             Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Muted.copy(alpha = .35f), RoundedCornerShape(999.dp))) {
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))) {
                 listOf("AM", "PM").forEach { ap ->
                     val sel = (ap == "PM") == pm
                     Box(Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(if (sel) Ocean.Orange else Color.Transparent)
+                        .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
                         .clickable { emit(h12, minute, ap == "PM") }
                         .padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                        T(ap, 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                        T(ap, 12, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                     }
                 }
             }
@@ -217,13 +219,13 @@ fun routineDurationMin(r: Routine): Int =
                             T("Used ${fmtMin(usedMin)} of ${fmtMin(limitMin)} · Opens ${Prefs.opensToday(ctx, pkg)}" +
                                 (openLimit?.let { "/$it" } ?: ""), 12, Ocean.Muted)
                         }
-                        T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.Danger else Ocean.Orange, true)
+                        T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.DeepOrange else Ocean.Orange, true)
                     }
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                         Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                            .background(if (frac >= 1f) Brush.horizontalGradient(listOf(Ocean.Danger, Ocean.Orange))
-                                        else Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                            .background(if (frac >= 1f) SolidColor(Ocean.DeepOrange)
+                                        else SolidColor(Ocean.Orange)))
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -431,7 +433,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         .border(1.dp, if (sel) Ocean.Orange else Ocean.Muted.copy(alpha = .35f), CircleShape)
                         .clickable { days = if (d in days) days - d else days + d },
                         contentAlignment = Alignment.Center) {
-                        T(dayName(d), 12, if (sel) Color(0xFF1A0E00) else Ocean.Muted, sel)
+                        T(dayName(d), 12, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                     }
                 }
             }
@@ -497,7 +499,7 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                     if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                        .background(SolidColor(Ocean.DeepOrange)))
                 }
                 Spacer(Modifier.height(8.dp))
                 val diff = weekStudy - lastWeek
@@ -592,9 +594,9 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                         Box(Modifier.fillMaxWidth().height(barH.dp)
                             .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                             .background(when {
-                                v <= 0 -> Brush.verticalGradient(listOf(Ocean.Muted.copy(alpha = .25f), Ocean.Muted.copy(alpha = .12f)))
-                                isLast -> Brush.verticalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))
-                                else -> Brush.verticalGradient(listOf(Color(0xFFFFA63D), Color(0xFFC75100)))
+                                v <= 0 -> SolidColor(Ocean.Border))
+                                isLast -> SolidColor(Ocean.Orange)
+                                else -> SolidColor(Ocean.DeepOrange)
                             }))
                         Spacer(Modifier.height(5.dp))
                         T(labels[i], if (period == "Month") 9 else 11, if (isLast) Ocean.Orange else Ocean.Muted, isLast)
@@ -660,14 +662,14 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                             .background(if (future) Ocean.Muted.copy(alpha = .05f)
                                         else Ocean.Orange.copy(alpha = alpha))
                             .border(when { isToday -> 2.dp; selected == key -> 2.dp; else -> 1.dp },
-                                when { isToday -> Color.White; selected == key -> Color(0xFFFFB36E)
+                                when { isToday -> Ocean.Text; selected == key -> Ocean.Orange
                                        else -> Ocean.Orange.copy(alpha = .14f) },
                                 RoundedCornerShape(10.dp))
                             .clickable(enabled = !future) { onSelect(key) },
                             contentAlignment = Alignment.Center) {
                             T("$day", 13, when {
                                 future -> Ocean.Muted
-                                alpha >= .75f -> Color(0xFF1A0E00)
+                                alpha >= .75f -> Ocean.OnOrange
                                 ms > 0 -> Ocean.Text
                                 else -> Ocean.Muted
                             }, isToday || selected == key || ms > 0)
@@ -718,14 +720,14 @@ fun buildWeeklyReportBitmap(ctx: android.content.Context): Bitmap {
     val bmp = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     fun paint(c:Int,size:Float=40f,bold:Boolean=false)=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=c;textSize=size;isFakeBoldText=bold;typeface=android.graphics.Typeface.create("sans-serif",if(bold)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)}
-    val white=android.graphics.Color.rgb(255,243,230); val accentC=android.graphics.Color.rgb(255,166,66)
-    val mutedC=android.graphics.Color.rgb(204,176,152); val orangeC=android.graphics.Color.rgb(255,138,43)
-    // theme gradient background + card
-    canvas.drawRect(0f,0f,1080f,1350f,Paint().apply{shader=android.graphics.LinearGradient(0f,0f,1080f,1350f,android.graphics.Color.rgb(43,24,8),android.graphics.Color.rgb(12,7,4),android.graphics.Shader.TileMode.CLAMP)})
-    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,42f,0f,1308f,android.graphics.Color.rgb(58,32,12),android.graphics.Color.rgb(24,13,6),android.graphics.Shader.TileMode.CLAMP)})
-    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=3f;color=android.graphics.Color.argb(110,255,138,43)})
+    val white=Ocean.Text.toArgb(); val accentC=Ocean.DeepOrange.toArgb()
+    val mutedC=Ocean.Muted.toArgb(); val orangeC=Ocean.Orange.toArgb()
+    // flat theme background + card
+    canvas.drawRect(0f,0f,1080f,1350f,Paint().apply{color=Ocean.Bg.toArgb()})
+    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ocean.Card.toArgb()})
+    canvas.drawRoundRect(42f,42f,1038f,1308f,56f,56f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=3f;color=Ocean.Border.toArgb()})
     // soft orange glow dots
-    val bub=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(30,255,138,43)}
+    val bub=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ocean.DeepOrange.copy(alpha=.12f).toArgb()}
     listOf(Triple(930f,150f,54f),Triple(980f,250f,28f),Triple(860f,300f,18f),Triple(130f,1210f,34f)).forEach{(x,y,r)->canvas.drawCircle(x,y,r,bub)}
     // rounded logo
     try {
@@ -743,8 +745,8 @@ fun buildWeeklyReportBitmap(ctx: android.content.Context): Bitmap {
     val stats=listOf(Triple("STUDY",fmtMs(weekMs),accentC),Triple("STREAK","${Prefs.streak(ctx)} days",orangeC),Triple("BEST DAY",fmtMs(vals.maxOrNull()?:0L),white))
     stats.forEachIndexed{i,(label,value,col)->
         val x=84f+i*312f
-        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(120,20,11,4)})
-        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=android.graphics.Color.argb(80,255,138,43)})
+        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ocean.Bg.toArgb()})
+        canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=2f;color=Ocean.Border.toArgb()})
         val lp=paint(mutedC,30f,true); canvas.drawText(label,x+144f-lp.measureText(label)/2,410f,lp)
         var vs=54f; val vp=paint(col,vs,true); while(vp.measureText(value)>252f&&vs>30f){vs-=4f;vp.textSize=vs}
         canvas.drawText(value,x+144f-vp.measureText(value)/2,492f,vp)
@@ -754,12 +756,12 @@ fun buildWeeklyReportBitmap(ctx: android.content.Context): Bitmap {
     val baseY=1088f; val chartTop=if(goal>0)690f else 650f; val chartH=baseY-chartTop
     val maxV=maxOf(vals.maxOrNull()?:0L,goal*60000L,3600000L)
     // gridlines
-    val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.argb(45,204,176,152);strokeWidth=2f}
+    val grid=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ocean.Border.toArgb();strokeWidth=2f}
     for(k in 0..3){val y=baseY-chartH*k/3f;canvas.drawLine(84f,y,996f,y,grid)}
     if(goal>0){val gy=baseY-chartH*(goal*60000L)/maxV;canvas.drawRoundRect(84f,gy-3f,996f,gy+3f,3f,3f,paint(orangeC));canvas.drawText("goal",84f,gy-18f,paint(orangeC,32f,true))}
     vals.forEachIndexed{i,v->
         val x=96f+i*128f; val h=(chartH*v/maxV).coerceAtLeast(if(v>0)26f else 10f)
-        val barPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,baseY-h,0f,baseY,if(i==6)android.graphics.Color.rgb(255,179,110) else accentC,if(i==6)orangeC else android.graphics.Color.rgb(199,81,0),android.graphics.Shader.TileMode.CLAMP)}
+        val barPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=if(i==6)orangeC else accentC}
         canvas.drawRoundRect(x,baseY-h,x+88f,baseY,26f,26f,barPaint)
         val label=if(v>0)fmtMs(v) else "0"
         var ls=32f;val lp=paint(if(i==6)orangeC else white,ls,true);while(lp.measureText(label)>118f&&ls>22f){ls-=2f;lp.textSize=ls}

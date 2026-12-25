@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -38,8 +39,8 @@ import java.util.*
 
 @Composable private fun CompactCardO(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
                                    content: @Composable ColumnScope.() -> Unit) {
-    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF211307))
-        .border(1.dp, Ocean.Orange.copy(alpha = .22f), RoundedCornerShape(20.dp))
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
 }
@@ -62,7 +63,7 @@ import java.util.*
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
-            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Muted.copy(alpha = .6f),
+            focusedBorderColor = Ocean.Orange, unfocusedBorderColor = Ocean.Border,
             focusedLabelColor = Ocean.Orange, unfocusedLabelColor = Ocean.Muted,
             focusedContainerColor = Ocean.Bg, unfocusedContainerColor = Ocean.Bg),
         modifier = Modifier.fillMaxWidth())
@@ -84,19 +85,18 @@ private fun badgeLabel(min: Int): String = when {
 }
 
 @Composable private fun AchievementBadge(label: String, needMin: Int, unlocked: Boolean, tier: Int) {
-    val ring = listOf(Color(0xFFB87333), Color(0xFFD9DEE6), Color(0xFFFFC94D), Color(0xFFFF8A2B))[tier]
+    val ring = listOf(Ocean.Muted, Ocean.Text, Ocean.Orange, Ocean.DeepOrange)[tier]
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(48.dp).clip(CircleShape)
-            .background(if (unlocked) Brush.radialGradient(listOf(Color(0xFFFFD9A8), ring, Color(0xFF8A3D00)))
-                else Brush.radialGradient(listOf(Color(0xFF3A2412), Color(0xFF1D1107))))
-            .border(2.dp, if (unlocked) ring else Ocean.Muted.copy(alpha = .28f), CircleShape),
+            .background(if (unlocked) Ocean.Orange else Ocean.Card)
+            .border(2.dp, if (unlocked) ring else Ocean.Border, CircleShape),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(37.dp).clip(CircleShape)
-                .border(1.dp, if (unlocked) Color.White.copy(alpha = .55f) else Ocean.Orange.copy(alpha = .16f), CircleShape),
+                .border(1.dp, Ocean.Border, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
                     if (unlocked) "$label badge unlocked" else "$label badge locked",
-                    tint = if (unlocked) Color(0xFF2A1400) else Ocean.Muted.copy(alpha = .75f),
+                    tint = if (unlocked) Ocean.OnOrange else Ocean.Muted.copy(alpha = .75f),
                     modifier = Modifier.size(if (unlocked) 21.dp else 17.dp))
             }
         }
@@ -137,14 +137,14 @@ private fun badgeLabel(min: Int): String = when {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Summary hero
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(Brush.horizontalGradient(listOf(Color(0xFF4A2405), Color(0xFF211307), Color(0xFF160C04))))
-                .border(1.dp, Ocean.Orange.copy(alpha = .4f), RoundedCornerShape(22.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(56.dp).clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFFFFD9A8), Ocean.Orange, Color(0xFF8A3D00)))),
+                    .background(SolidColor(Ocean.Orange)),
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = Color(0xFF2A1400),
+                    Icon(Icons.Filled.EmojiEvents, null, tint = Ocean.OnOrange,
                         modifier = Modifier.size(30.dp))
                 }
                 Spacer(Modifier.width(14.dp))
@@ -155,10 +155,10 @@ private fun badgeLabel(min: Int): String = when {
                         12, Ocean.Muted)
                     Spacer(Modifier.height(7.dp))
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = .12f))) {
+                        .background(Ocean.Text.copy(alpha = .12f))) {
                         Box(Modifier.fillMaxWidth(unlockedCount / 12f).fillMaxHeight()
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                            .background(Ocean.DeepOrange))
                     }
                 }
             }
@@ -168,8 +168,8 @@ private fun badgeLabel(min: Int): String = when {
                 val progress = if (nextNeed == null) 1f
                     else (totalMs.toFloat() / (nextNeed * 60000f)).coerceIn(0f, 1f)
                 Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF2A1808), Color(0xFF1B1006))))
-                    .border(1.dp, Ocean.Orange.copy(alpha = .2f), RoundedCornerShape(20.dp))
+                    .background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.width(84.dp)) {
@@ -183,9 +183,9 @@ private fun badgeLabel(min: Int): String = when {
                         T(fmtMs(totalMs), 12, Ocean.Orange, true)
                         Spacer(Modifier.height(6.dp))
                         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = .1f))) {
+                            .background(Ocean.Text.copy(alpha = .1f))) {
                             Box(Modifier.fillMaxWidth(progress).fillMaxHeight()
-                                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange))
+                                .clip(RoundedCornerShape(999.dp)).background(Ocean.DeepOrange))
                         }
                         Spacer(Modifier.height(4.dp))
                         T(if (nextNeed == null) "All unlocked 🎉" else "Next ${badgeLabel(nextNeed)}",
@@ -205,9 +205,8 @@ private fun badgeLabel(min: Int): String = when {
             // same page. Together with the three period cards
             // (weight-filled) the page is full, no scroll, no gap.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(Brush.horizontalGradient(
-                    listOf(Color(0xFF4A2405), Color(0xFF211307), Color(0xFF160C04))))
-                .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(22.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
                 .padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { onPage("About") }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -220,18 +219,18 @@ private fun badgeLabel(min: Int): String = when {
                         T("Student · Learner · Tech Enthusiast", 12, Ocean.Muted)
                     }
                     Box(Modifier.size(34.dp).clip(CircleShape)
-                        .background(Ocean.Orange.copy(alpha = .16f))
-                        .border(1.dp, Ocean.Orange.copy(alpha = .5f), CircleShape),
+                        .background(Ocean.Card)
+                        .border(1.dp, Ocean.Border, CircleShape),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
                             modifier = Modifier.size(22.dp))
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Card))
                 Row(Modifier.fillMaxWidth().clickable { onPage("Support") }.padding(vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(CircleShape)
-                        .background(Ocean.Orange.copy(alpha = .14f)),
+                        .background(Ocean.Card),
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(24.dp))
                     }
@@ -277,13 +276,13 @@ private fun badgeLabel(min: Int): String = when {
         SupportCard("Nagad", "*167#", "com.konasl.nagad")
         SupportCard("Rocket", "*322#", null)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Ocean.Danger.copy(alpha = .12f))
-            .border(1.dp, Ocean.Danger.copy(alpha = .4f), RoundedCornerShape(18.dp))
+            .background(Ocean.Card)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Shield, null, tint = Ocean.Danger, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.Shield, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(9.dp))
-            T("BlockOn never asks for your PIN or OTP.", 14, Ocean.Danger, true)
+            T("BlockOn never asks for your PIN or OTP.", 14, Ocean.Orange, true)
         }
     }
 }
@@ -337,8 +336,8 @@ private fun badgeLabel(min: Int): String = when {
                     textAlign = TextAlign.Center, lineHeight = 27.sp)
                 Spacer(Modifier.height(4.dp))
                 Box(Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(Ocean.Orange.copy(alpha = .14f))
-                    .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
+                    .background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                     .padding(horizontal = 12.dp, vertical = 5.dp)) {
                     T("Student · Learner · Tech Enthusiast", 12, Ocean.Orange, true)
                 }
@@ -383,7 +382,7 @@ private fun badgeLabel(min: Int): String = when {
                 }
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Card))
             Row(Modifier.fillMaxWidth()
                 .clickable { openUrl(ctx, "https://whatsapp.com/channel/0029Vb9hs0ZAInPjTiDNqH3X") }
                 .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -395,7 +394,7 @@ private fun badgeLabel(min: Int): String = when {
                 }
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Orange.copy(alpha = .14f)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Card))
             Row(Modifier.fillMaxWidth().clickable { onSupport() }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
@@ -407,7 +406,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.15.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.16.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -606,7 +605,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.15.0") {}
+                CompactRow("Version", "4.16.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -627,13 +626,13 @@ private fun badgeLabel(min: Int): String = when {
                 Spacer(Modifier.width(14.dp))
             }
         }
-        if (error.isNotEmpty()) T(error, 13, Ocean.Danger, true, Modifier.align(Alignment.CenterHorizontally))
+        if (error.isNotEmpty()) T(error, 13, Ocean.Orange, true, Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(14.dp))
         listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫")).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { d ->
                     Box(Modifier.size(64.dp).clip(CircleShape)
-                        .background(if (d.isEmpty()) Color.Transparent else Ocean.Bg)
+                        .background(if (d.isEmpty()) Ocean.Black.copy(alpha = 0f) else Ocean.Bg)
                         .clickable(enabled = d.isNotEmpty()) {
                             when (d) {
                                 "⌫" -> pin = pin.dropLast(1)

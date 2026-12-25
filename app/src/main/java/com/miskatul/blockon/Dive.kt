@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
@@ -278,7 +279,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
         if (Perms.count(ctx) < 6) {
             Spacer(Modifier.height(8.dp))
-            T("Permissions ${Perms.count(ctx)}/6 ready — tap to fix", 12, Ocean.Danger, true,
+            T("Permissions ${Perms.count(ctx)}/6 ready — tap to fix", 12, Ocean.Orange, true,
                 Modifier.align(Alignment.CenterHorizontally).clickable { onPage("Settings") })
         }
         if (mode == "Pomodoro") {
@@ -309,14 +310,12 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                 }
                                 lineTo(size.width, size.height); close()
                             }
-                            drawPath(water, Brush.verticalGradient(
-                                listOf(Ocean.Aqua.copy(alpha = .62f), Ocean.Aqua.copy(alpha = .24f)),
-                                startY = top, endY = size.height))
+                            drawPath(water, Ocean.DeepOrange.copy(alpha = .30f))
                             for (i in 0 until 7) {
                                 val bx = size.width * (0.16f + (i * 13 % 68) / 100f)
                                 val by = top + (size.height - top) * (0.3f + (i * 17 % 55) / 100f)
                                 if (by < size.height - 6f)
-                                    drawCircle(Color.White.copy(alpha = .45f), 2.5f + i % 3 * 1.6f,
+                                    drawCircle(Ocean.Text.copy(alpha = .45f), 2.5f + i % 3 * 1.6f,
                                         Offset(bx, by), style = Stroke(1.4f))
                             }
                         }
@@ -334,11 +333,11 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                         listOf(25 to "25 min", 45 to "45 min", 60 to "1 hour", 120 to "2 hours", 180 to "3 hours")
                             .forEach { (m, label) ->
                                 Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                                    .background(if (minutes == m) Ocean.Aqua.copy(alpha = .18f) else Ocean.Card)
-                                    .border(1.dp, if (minutes == m) Ocean.Aqua else Ocean.Muted.copy(alpha = .25f), RoundedCornerShape(14.dp))
+                                    .background(if (minutes == m) Ocean.Orange else Ocean.Card)
+                                    .border(1.dp, if (minutes == m) Ocean.Orange else Ocean.Border, RoundedCornerShape(14.dp))
                                     .clickable { minutes = m }.padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center) {
-                                    T(label, 12, if (minutes == m) Ocean.Aqua else Ocean.Text, minutes == m)
+                                    T(label, 12, if (minutes == m) Ocean.OnOrange else Ocean.Text, minutes == m)
                                 }
                             }
                     }
@@ -394,6 +393,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                              studyActive: Boolean = false,
                              studyActionLabel: String = "▶  Start Study",
                              onStudyPause: (() -> Unit)? = null,
+                             onStudyTable: (() -> Unit)? = null,
                              footer: @Composable () -> Unit = {}) {
     val ctx = LocalContext.current
     var focus by remember { mutableStateOf(Prefs.getInt(ctx, "pomoFocus", 25).coerceIn(5, 180)) }
@@ -403,7 +403,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     var sheet by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(30000); now = System.currentTimeMillis() } }
+    LaunchedEffect(study) { while (true) { delay(if (study) 1000 else 30000); now = System.currentTimeMillis() } }
     val longEvery = Prefs.getInt(ctx, "pomoLongEvery", 4).coerceAtLeast(1)
     val totalFocus = focus * cycles
     val totalElapsed = totalFocus + (1 until cycles).sumOf { i -> if (i % longEvery == 0) longMin else breakMin }
@@ -443,12 +443,111 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
     }
     Column(modifier.fillMaxWidth()) {
+        if (study) {
+            // Supplied Study Pomodoro: ring timer, cycle dots,
+            // Today/Goal bar, Focus/Break/Cycles tiles, presets,
+            // Add time + Study Table, one Start Study button.
+            val pomoRunning = Prefs.getBool(ctx, "tablePomoRunning")
+            val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
+            val pomoPhase = Prefs.getStr(ctx, "tablePomoPhase", "Focus")
+            val pomoCycle = Prefs.getInt(ctx, "tablePomoCycle", 1).coerceAtLeast(1)
+            val leftMs = when {
+                pomoRunning && pomoPaused -> Prefs.getLong(ctx, "tablePomoRemainingMs")
+                pomoRunning -> (Prefs.getLong(ctx, "tablePomoEndsAtMs") - now).coerceAtLeast(0)
+                else -> focus * 60000L
+            }
+            val phaseTotalMs = (if (pomoRunning && pomoPhase == "Break") breakMin else focus) * 60000L
+            val leftSec = (leftMs + 999) / 1000
+            val todayMsStudy = Prefs.dailyMs(ctx, Prefs.dayKey(now), true)
+            val goalMinStudy = Prefs.getInt(ctx, "dailyGoalMin", 0)
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                BoxWithConstraints(contentAlignment = Alignment.Center) {
+                    val ringSize = minOf(maxWidth, maxHeight, 272.dp).coerceAtLeast(180.dp)
+                    StudyRing(
+                        phase = if (pomoPaused) "Paused" else if (pomoRunning) pomoPhase else "Focus",
+                        time = "%02d:%02d".format(leftSec / 60, leftSec % 60),
+                        sub = "Cycle ${if (pomoRunning) pomoCycle else 1} of $cycles",
+                        arcFrac = if (pomoRunning) 1f - leftMs.toFloat() / phaseTotalMs.coerceAtLeast(1)
+                                  else 0f,
+                        waterFrac = if (goalMinStudy > 0)
+                            todayMsStudy.toFloat() / (goalMinStudy * 60000f) else 0f,
+                        size = ringSize)
+                }
+            }
+            Row(Modifier.align(Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                repeat(cycles.coerceAtMost(8)) { i ->
+                    if (i > 0) Box(Modifier.width(22.dp).height(2.dp).background(Ocean.Border))
+                    val done = pomoRunning && i + 1 < pomoCycle
+                    val cur = pomoRunning && i + 1 == pomoCycle
+                    Box(Modifier.size(12.dp).clip(CircleShape)
+                        .background(if (done || cur) Ocean.Orange else Ocean.Card)
+                        .border(1.5.dp, Ocean.Orange, CircleShape))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            StudyGoalBar(todayMsStudy, goalMinStudy)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple("FOCUS", fmtMin(focus), "focus"),
+                       Triple("BREAK", fmtMin(breakMin), "break"),
+                       Triple("CYCLES", "$cycles", "cycles")).forEach { (label, value, key) ->
+                    Column(Modifier.weight(1f).height(62.dp).clip(RoundedCornerShape(18.dp))
+                        .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
+                        .clickable { sheet = key }.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center) {
+                        T(label, 11, Ocean.Orange, true)
+                        T(value, 20, Ocean.Text, true)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple(25, 5, 4), Triple(45, 10, 3), Triple(60, 10, 2), Triple(90, 15, 2))
+                    .forEach { (f, b, c) ->
+                        val sel = focus == f && breakMin == b && cycles == c
+                        Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (sel) Ocean.Orange else Ocean.Card)
+                            .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
+                                RoundedCornerShape(14.dp))
+                            .clickable {
+                                focus = f; breakMin = b; cycles = c
+                                Prefs.setInt(ctx, "pomoFocus", f)
+                                Prefs.setInt(ctx, "pomoShort", b)
+                                Prefs.setInt(ctx, "pomoCycles", c)
+                            }, contentAlignment = Alignment.Center) {
+                            T("$f·$b·$c", 13, if (sel) Ocean.OnOrange else Ocean.Text, sel)
+                        }
+                    }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { onAddManual?.invoke() }, contentAlignment = Alignment.Center) {
+                    T("+ Add time", 15, Ocean.Orange, true)
+                }
+                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { onStudyTable?.invoke() }, contentAlignment = Alignment.Center) {
+                    T("Study Table", 15, Ocean.Orange, true)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(999.dp))
+                .background(Ocean.Orange)
+                .clickable { if (studyActive && onStudyPause != null) onStudyPause() else start() },
+                contentAlignment = Alignment.Center) {
+                T(studyActionLabel, 17, Ocean.OnOrange, true)
+            }
+            Spacer(Modifier.height(12.dp))
+        } else {
         Spacer(Modifier.height(10.dp))
         // Total box at the top: total + ends, before the cards.
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(Brush.horizontalGradient(
-                listOf(Ocean.Orange.copy(alpha = .26f), Ocean.Card)))
-            .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(24.dp))
+            .background(Ocean.Card)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
             .padding(horizontal = 18.dp, vertical = if (fillHeight) 20.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -488,8 +587,8 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                     .forEach { (f, b, c) ->
                         val sel = focus == f && breakMin == b && cycles == c
                         Box(Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp))
-                            .background(if (sel) Ocean.Orange.copy(alpha = .20f) else Ocean.Card)
-                            .border(1.dp, if (sel) Ocean.Orange else Ocean.Muted.copy(alpha = .25f),
+                            .background(if (sel) Ocean.Orange else Ocean.Card)
+                            .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
                                 RoundedCornerShape(14.dp))
                             .clickable {
                                 focus = f; breakMin = b; cycles = c
@@ -497,7 +596,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                 Prefs.setInt(ctx, "pomoShort", b)
                                 Prefs.setInt(ctx, "pomoCycles", c)
                             }, contentAlignment = Alignment.Center) {
-                            T("$f·$b·$c", 13, if (sel) Ocean.Orange else Ocean.Text, sel)
+                            T("$f·$b·$c", 13, if (sel) Ocean.OnOrange else Ocean.Text, sel)
                         }
                     }
             }
@@ -509,22 +608,23 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             if (onAddManual != null) {
                 Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(999.dp))
                     .background(Ocean.Card)
-                    .border(1.dp, Ocean.Aqua.copy(alpha = .55f), RoundedCornerShape(999.dp))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { onAddManual() }, contentAlignment = Alignment.Center) {
                     T("+ Add time manually", 15, Ocean.Aqua, true)
                 }
                 Spacer(Modifier.height(9.dp))
             }
             Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(999.dp))
-                .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
+                .background(SolidColor(Ocean.Orange))
                 .clickable { if (studyActive && onStudyPause != null) onStudyPause() else start() },
                 contentAlignment = Alignment.Center) {
-                T(studyActionLabel, 18, Color(0xFF1A0E00), true)
+                T(studyActionLabel, 18, Ocean.OnOrange, true)
             }
         } else {
             HoldButton("HOLD TO DIVE", 1) { confirm = true }
         }
         Spacer(Modifier.height(12.dp))
+        }
     }
     when (sheet) {
         "focus" -> WaveSelectSheet("Focus", focus, 5, 180, "min", Ocean.Aqua,
@@ -554,17 +654,16 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                accent: Color, big: Boolean,
                                modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(22.dp))
-        .background(Brush.verticalGradient(
-            listOf(accent.copy(alpha = .13f), Ocean.Card)))
-        .border(1.dp, accent.copy(alpha = .45f), RoundedCornerShape(22.dp))
+        .background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
         .clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             T(label, 11, accent, true)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(24.dp).clip(CircleShape)
-                .background(accent.copy(alpha = .16f))
-                .border(1.dp, accent.copy(alpha = .55f), CircleShape),
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, CircleShape),
                 contentAlignment = Alignment.Center) {
                 T("✎", 12, accent, true)
             }
@@ -572,7 +671,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         Spacer(Modifier.weight(0.55f))
         Box(Modifier.size(if (big) 50.dp else 42.dp).clip(CircleShape)
             .background(accent.copy(alpha = .13f))
-            .border(1.dp, accent.copy(alpha = .35f), CircleShape),
+            .border(1.dp, Ocean.Border, CircleShape),
             contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = accent,
                 modifier = Modifier.size(if (big) 27.dp else 23.dp))
@@ -615,7 +714,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                             RoundedCornerShape(18.dp))
                         .clickable { value = n }, contentAlignment = Alignment.Center) {
                         T(if (unit.isBlank()) "$n" else "$n $unit", 16,
-                            if (value == n) Color(0xFF2B1602) else Ocean.Text, true)
+                            if (value == n) Ocean.OnOrange else Ocean.Text, true)
                     }
                 }
             }
@@ -682,7 +781,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             val rise = ((phase / (2 * Math.PI).toFloat()) + i * 0.17f) % 1f
             val by = midY + amp * sin(bx / 52.dp.toPx() + phase).toFloat() -
                 rise * 22.dp.toPx()
-            drawCircle(Color.White.copy(alpha = .55f * (1f - rise)),
+            drawCircle(Ocean.Text.copy(alpha = .55f * (1f - rise)),
                 (2f + i % 3 * 1.4f).dp.toPx() / 2f, Offset(bx, by),
                 style = Stroke(1.3f))
         }
@@ -691,7 +790,63 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         val ty = midY + amp * sin(tx / 52.dp.toPx() + phase).toFloat()
         drawCircle(Ocean.Orange.copy(alpha = .35f), 24.dp.toPx(), Offset(tx, ty))
         drawCircle(Ocean.Orange, 16.dp.toPx(), Offset(tx, ty))
-        drawCircle(Color.White, 7.dp.toPx(), Offset(tx, ty))
+        drawCircle(Ocean.Text, 7.dp.toPx(), Offset(tx, ty))
+    }
+}
+
+
+/** Supplied Study ring: deep-orange progress arc + water, light time. */
+@Composable private fun StudyRing(phase: String, time: String, sub: String,
+                                arcFrac: Float, waterFrac: Float, size: androidx.compose.ui.unit.Dp) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "studyWave")
+    val wavePhase by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(4000,
+                easing = androidx.compose.animation.core.LinearEasing)), label = "studyWavePhase")
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val ring = 10.dp.toPx(); val r = size.minDimension / 2 - ring
+            val inner = r - ring * 0.7f
+            drawCircle(Ocean.Card, inner)
+            clipPath(Path().apply { addOval(Rect(center, inner)) }) {
+                val level = waterFrac.coerceIn(0f, 1f)
+                val top = center.y + inner - 2 * inner * level
+                val water = Path().apply {
+                    moveTo(center.x - inner, center.y + inner); var x = center.x - inner
+                    while (x <= center.x + inner + 8f) {
+                        lineTo(x, top + 5.dp.toPx() * sin(x / 34.dp.toPx() + wavePhase)); x += 8f
+                    }
+                    lineTo(center.x + inner, center.y + inner); close()
+                }
+                if (level > 0f) drawPath(water, Ocean.DeepOrange.copy(alpha = .28f))
+            }
+            drawCircle(Ocean.Border, r, style = Stroke(ring))
+            val sweep = arcFrac.coerceIn(0f, 1f) * 360f
+            if (sweep > 0f) drawArc(Ocean.DeepOrange, -90f, sweep, false,
+                topLeft = Offset(center.x - r, center.y - r),
+                size = Size(2 * r, 2 * r), style = Stroke(ring, cap = StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            T(phase, 15, Ocean.Orange, true)
+            T(time, if (time.length > 5) 40 else 50, Ocean.Text, true)
+            if (sub.isNotEmpty()) T(sub, 13, Ocean.Muted)
+        }
+    }
+}
+
+@Composable private fun StudyGoalBar(todayMs: Long, goalMin: Int) {
+    val frac = if (goalMin > 0) (todayMs.toFloat() / (goalMin * 60000f)).coerceIn(0f, 1f) else 0f
+    Row(Modifier.fillMaxWidth()) {
+        T("Today ", 13, Ocean.Muted); T(fmtMs(todayMs), 13, Ocean.Text, true)
+        Spacer(Modifier.weight(1f))
+        T(if (goalMin > 0) "Goal ${fmtMin(goalMin)}" else "Set a daily goal in Settings",
+            13, Ocean.Muted)
+    }
+    Spacer(Modifier.height(5.dp))
+    Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp))
+        .background(Ocean.Bg).border(1.dp, Ocean.Border, RoundedCornerShape(99.dp))) {
+        if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight()
+            .clip(RoundedCornerShape(99.dp)).background(Ocean.DeepOrange))
     }
 }
 
@@ -795,7 +950,7 @@ private fun examDaysLeft(examMs: Long): Int {
             LogoImage(32); Spacer(Modifier.width(9.dp))
             T("Study", 24, Ocean.Text, true, Modifier.weight(1f))
             Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable { onTab("Stats") }.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 T("🔥", 15); Spacer(Modifier.width(5.dp))
@@ -810,105 +965,83 @@ private fun examDaysLeft(examMs: Long): Int {
             SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) { mode = it }
             Spacer(Modifier.height(10.dp))
             if (mode == "Pomodoro") {
-                // Same demo layout/sizes as Home Pomodoro. No
-                // Today's sessions under Study Pomodoro (Stopwatch
-                // keeps its sessions list).
+                // Supplied Study Pomodoro ring layout.
                 PomodoroSection(study = true, onSession = onSession,
                     modifier = Modifier.weight(1f), fillHeight = true,
                     onAddManual = { showManual = true },
                     studyActive = studyActive, studyActionLabel = pomoLabel,
-                    onStudyPause = { pauseStudy() })
+                    onStudyPause = { pauseStudy() },
+                    onStudyTable = { startStudy() })
             } else {
-                // Compact one page: today, exam, add, Study Table,
-                // Stop & Save / Start Study, then Sessions under it.
-                Column(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(24.dp))
+                // Supplied Study Stopwatch, with Exam before the
+                // timer: Exam card, ring timer, Today/Goal bar,
+                // Add time + Study Table, Start / Stop & Save.
+                Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(24.dp))
                     .background(Ocean.Card)
-                    .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    T("Studied today", 13, Ocean.Muted)
-                    T(fmtMs(todayMs), 36, Ocean.Text, true)
-                    Spacer(Modifier.height(7.dp))
-                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp))
-                        .background(Ocean.Bg)
-                        .border(1.dp, Ocean.Orange.copy(alpha = .35f), RoundedCornerShape(99.dp))) {
-                        if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight()
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
-                    }
-                    Spacer(Modifier.height(7.dp))
-                    T(when {
-                        goalMin <= 0 -> "Set a daily goal in Settings"
-                        goalFrac >= 1f -> "Goal reached ✓ · ${fmtMin(goalMin)} goal"
-                        else -> "${fmtMin((goalMin - (todayMs / 60000).toInt()).coerceAtLeast(0))} left to reach your ${fmtMin(goalMin)} goal"
-                    }, 13, Ocean.Text)
-                }
-                Spacer(Modifier.height(9.dp))
-                Row(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(24.dp))
-                    .background(Ocean.Card)
-                    .border(1.dp, Ocean.Muted.copy(alpha = .18f), RoundedCornerShape(24.dp))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
                     .clickable { showExam = true }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))),
-                        contentAlignment = Alignment.Center) { T("📅", 22) }
+                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Ocean.Orange),
+                        contentAlignment = Alignment.Center) {
+                        T("📅", 20, Ocean.OnOrange, true)
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        T(examName, 18, Ocean.Text, true)
+                        T(examName, 17, Ocean.Text, true)
                         T(if (examMs <= 0) "Tap to set exam date"
-                          else SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Date(examMs)) +
-                              " · tap to change", 12, Ocean.Muted)
+                          else SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Date(examMs)),
+                            12, Ocean.Muted)
                     }
                     if (examMs > 0) {
                         val days = examDaysLeft(examMs)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            T("${days.coerceAtLeast(0)}", 28, Ocean.Orange, true)
-                            T(when { days < 0 -> "passed"; days == 0 -> "today"; days == 1 -> "day left"; else -> "days left" },
+                            T("${days.coerceAtLeast(0)}", 27, Ocean.Orange, true)
+                            T(when { days < 0 -> "passed"; days == 0 -> "today"
+                                     days == 1 -> "day left"; else -> "days left" },
                                 11, Ocean.Muted)
                         }
                     }
                 }
-                if (studyElapsedMs > 0 || pomoRunning) {
-                    Spacer(Modifier.height(9.dp))
-                    Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Card)
-                        .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange))
-                        Spacer(Modifier.width(10.dp))
-                        T(if (studyActive) "Timer running" else "Timer paused", 15, Ocean.Text, true,
-                            Modifier.weight(1f))
-                        T(fmtHms(studyElapsedMs / 1000), 15, Ocean.Orange, true)
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        val ringSize = minOf(maxWidth, maxHeight, 272.dp).coerceAtLeast(180.dp)
+                        val elapsedSec = studyElapsedMs / 1000
+                        StudyRing(
+                            phase = when {
+                                studyActive -> "Studying"
+                                studyElapsedMs > 0 || pomoRunning -> "Paused"
+                                else -> "Stopwatch"
+                            },
+                            time = fmtHms(elapsedSec),
+                            sub = if (studyElapsedMs > 0)
+                                "Started · tap Stop & Save to finish" else "",
+                            arcFrac = 1f - (elapsedSec % 60) / 60f,
+                            waterFrac = goalFrac,
+                            size = ringSize)
                     }
                 }
-                Spacer(Modifier.height(9.dp))
-                Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(999.dp))
-                    .background(Ocean.Card)
-                    .border(1.dp, Ocean.Aqua.copy(alpha = .55f), RoundedCornerShape(999.dp))
-                    .clickable { showManual = true }, contentAlignment = Alignment.Center) {
-                    T("+ Add time manually", 15, Ocean.Aqua, true)
-                }
-                Spacer(Modifier.height(9.dp))
-                // Study Table sits between Add time manually and
-                // Stop & Save / Start Study; the rest of the page
-                // (today, exam, sessions) is unchanged. It opens
-                // the landscape flip timer, starting/resuming count.
-                Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(999.dp))
-                    .background(Ocean.Card)
-                    .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp))
-                    .clickable { startStudy() }, contentAlignment = Alignment.Center) {
-                    T("🕐  Study Table", 16, Ocean.Orange, true)
-                }
-                Spacer(Modifier.height(9.dp))
-                Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(999.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange)))
-                    .clickable { if (studyActive) stopStudy() else startStudy() },
-                    contentAlignment = Alignment.Center) {
-                    T(stopwatchLabel, 18, Color(0xFF1A0E00), true)
+                StudyGoalBar(todayMs, goalMin)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { showManual = true }, contentAlignment = Alignment.Center) {
+                        T("+ Add time", 15, Ocean.Orange, true)
+                    }
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { startStudy() }, contentAlignment = Alignment.Center) {
+                        T("Study Table", 15, Ocean.Orange, true)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
-                RecentStudySessions(refresh + manualTick + resumeTick, Modifier.weight(1f))
+                Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Orange)
+                    .clickable { if (studyActive) stopStudy() else startStudy() },
+                    contentAlignment = Alignment.Center) {
+                    T(stopwatchLabel, 17, Ocean.OnOrange, true)
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -984,11 +1117,11 @@ private fun fmtHms(totalSec: Long): String =
                 items(sessions, key = { it.end.toString() + "_" + it.start }) { s ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(Ocean.Card)
-                        .border(1.dp, Ocean.Muted.copy(alpha = .14f), RoundedCornerShape(16.dp))
+                        .border(1.dp, Ocean.Border, RoundedCornerShape(16.dp))
                         .padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(28.dp).clip(CircleShape)
-                            .background(Ocean.Orange.copy(alpha = .16f)),
+                            .background(Ocean.Card),
                             contentAlignment = Alignment.Center) { T("📚", 14) }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -997,7 +1130,7 @@ private fun fmtHms(totalSec: Long): String =
                             T("${clock(s.start)} – ${clock(s.end)}", 12, Ocean.Muted)
                         }
                         Box(Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(Ocean.Orange.copy(alpha = .16f))
+                            .background(Ocean.Card)
                             .padding(horizontal = 10.dp, vertical = 5.dp)) {
                             T(fmtMin(s.minutes), 13, Ocean.Orange, true)
                         }
@@ -1149,9 +1282,8 @@ private fun recordLockedStudy(ctx: Context): Int {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                .background(Brush.verticalGradient(
-                    listOf(Ocean.Orange.copy(alpha = .18f), Ocean.Card)))
-                .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(32.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                 .padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 LogoImage(84)
@@ -1228,7 +1360,7 @@ private fun recordLockedStudy(ctx: Context): Int {
             Spacer(Modifier.weight(1f))
             if (pomodoro) Box(Modifier.clip(RoundedCornerShape(999.dp))
                 .background(Ocean.Card)
-                .border(1.dp, Ocean.Orange.copy(alpha = .5f), RoundedCornerShape(999.dp))
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp)) {
                 T("Cycle ${Prefs.getInt(ctx, "pomoCycle", 1)} of ${Prefs.getInt(ctx, "pomoCycles", 4)}",
                     13, Ocean.Orange, true)
@@ -1238,16 +1370,15 @@ private fun recordLockedStudy(ctx: Context): Int {
         // Beautiful session card: logo, status, big countdown,
         // locked-until, progress and the live study line in one place.
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-            .background(Brush.verticalGradient(
-                listOf(Ocean.Orange.copy(alpha = .16f), Ocean.Card, Ocean.Bg)))
-            .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(32.dp))
+            .background(Ocean.Card)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
             .padding(horizontal = 22.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             LogoImage(68)
             Spacer(Modifier.height(10.dp))
             Box(Modifier.clip(RoundedCornerShape(999.dp))
-                .background(Ocean.Orange.copy(alpha = .16f))
-                .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .padding(horizontal = 14.dp, vertical = 5.dp)) {
                 T(if (onBreak) "Break · apps open" else "Focus mode on", 14, Ocean.Orange, true)
             }
@@ -1284,7 +1415,7 @@ private fun recordLockedStudy(ctx: Context): Int {
             Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                 Box(Modifier.fillMaxWidth(elapsedFrac).fillMaxHeight()
                     .clip(RoundedCornerShape(99.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                    .background(SolidColor(Ocean.DeepOrange)))
             }
         }
         Spacer(Modifier.weight(1f))

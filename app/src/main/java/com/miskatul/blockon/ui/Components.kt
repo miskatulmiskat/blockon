@@ -28,16 +28,6 @@ import androidx.compose.ui.unit.sp
 import com.miskatul.blockon.R
 import kotlin.math.*
 
-/**
- * Logo-orange theme (object/property names kept for call-site
- * compatibility): dark warm navy fading to black-orange, warm card,
- * and [Aqua] is now a warm amber accent — no green/aqua anywhere.
- */
-object Ocean {
-    val Bg = Color(0xFF070503); val BgTop = Color(0xFF141826); val Card = Color(0xFF1B140E)
-    val Orange = Color(0xFFFF8A2B); val Aqua = Color(0xFFFFB36E); val Text = Color(0xFFFFF3E6)
-    val Muted = Color(0xFFC7B299); val Danger = Color(0xFFFF5A4E)
-}
 val SpaceGrotesk = FontFamily(Font(R.font.space_grotesk))
 
 /** Official BlockOn logo (supplied artwork, undistorted) — used wherever
@@ -55,7 +45,7 @@ fun ShieldMark(modifier: Modifier = Modifier, color: Color = Ocean.Orange) {
 fun DialerIcon(modifier: Modifier = Modifier) {
     Canvas(modifier.size(44.dp)) {
         val u = size.minDimension / 100f
-        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFFB36E), Color(0xFFFF7A1A))),
+        drawRoundRect(SolidColor(Ocean.Orange),
             cornerRadius = CornerRadius(26f * u))
         val handset = Path().apply {
             // classic handset silhouette, drawn in a 100x100 box
@@ -73,7 +63,7 @@ fun DialerIcon(modifier: Modifier = Modifier) {
             cubicTo(34f * u, 19f * u, 32f * u, 18f * u, 30f * u, 18f * u)
             close()
         }
-        drawPath(handset, Color.White)
+        drawPath(handset, Ocean.OnOrange)
     }
 }
 
@@ -164,7 +154,7 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
                     while (x <= center.x + inner + 8f) { lineTo(x, top + 6.dp.toPx() * sin(x / 36.dp.toPx() + phase)); x += 8f }
                     lineTo(center.x + inner, center.y + inner); close()
                 }
-                drawPath(water, Brush.verticalGradient(listOf(Ocean.Aqua.copy(alpha = .35f), Ocean.Aqua.copy(alpha = .08f))))
+                drawPath(water, SolidColor(Ocean.DeepOrange.copy(alpha = .28f))))
                 for (i in 0 until 8) {
                     val bx = center.x - inner + (i * 37 % 100) / 100f * 2 * inner
                     val by = center.y + inner - ((phase * 20 + i * 29) % (2 * inner * level).coerceAtLeast(1f))
@@ -173,11 +163,11 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
             }
             drawCircle(Ocean.Card, r, style = Stroke(ring))
             val sweep = if (minutes % 60 == 0 && minutes > 0) 360f else (minutes % 60) * 6f
-            drawArc(Brush.sweepGradient(listOf(Ocean.Aqua, Ocean.Orange, Ocean.Aqua)), -90f, sweep, false,
+            drawArc(SolidColor(Ocean.DeepOrange), -90f, sweep, false,
                 topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r), style = Stroke(ring, cap = StrokeCap.Round))
             val a = (sweep - 90f) * PI.toFloat() / 180f
             drawCircle(Ocean.Orange, ring * .85f, Offset(center.x + r * cos(a), center.y + r * sin(a)))
-            drawCircle(Color.White, ring * .55f, Offset(center.x + r * cos(a), center.y + r * sin(a)))
+            drawCircle(Ocean.OnOrange, ring * .55f, Offset(center.x + r * cos(a), center.y + r * sin(a)))
         }
         Row(verticalAlignment = Alignment.Top) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

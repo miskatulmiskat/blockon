@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,23 +17,98 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
+import java.util.Calendar
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable fun ShieldBadge() { LogoImage(104) }
 
+private fun fmtClockMin(minOfDay: Int): String {
+    val m = ((minOfDay % 1440) + 1440) % 1440
+    val h24 = m / 60; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+    return "%d:%02d %s".format(h12, m % 60, if (h24 < 12) "AM" else "PM")
+}
+private fun routineDuration(r: Routine): Int {
+    val d = r.endMin - r.startMin
+    return if (d > 0) d else d + 1440
+}
+private fun routineEmoji(name: String): String {
+    val n = name.lowercase()
+    return when {
+        listOf("sleep", "night", "ঘুম", "রাত").any { it in n } -> "🌙"
+        listOf("study", "read", "book", "পড়া", "exam").any { it in n } -> "📚"
+        listOf("work", "office", "কাজ").any { it in n } -> "💼"
+        listOf("gym", "exercise", "run", "walk", "sport").any { it in n } -> "🏃"
+        listOf("pray", "namaz", "নামাজ", "fajr").any { it in n } -> "🤲"
+        listOf("family", "পরিবার").any { it in n } -> "❤️"
+        else -> "🛡️"
+    }
+}
+
+/** Floating animated badge (routine / content block). */
+@Composable private fun AnimatedBadge(emoji: String) {
+    val transition = rememberInfiniteTransition(label = "badge")
+    val t by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
+        infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "badgeT")
+    val floatY = (sin(t) * 8f).roundToInt()
+    val pulse = 1f + 0.05f * sin(t * 2f)
+    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            for (i in 0 until 14) {
+                val a = i * 2.399f + t * 0.25f
+                val rad = size.minDimension * (0.38f + (i % 3) * 0.05f)
+                drawCircle(Ocean.DeepOrange.copy(alpha = .35f + (i % 4) * .12f),
+                    radius = 2.5f + (i % 3) * 1.6f,
+                    center = Offset(center.x + rad * kotlin.math.cos(a),
+                        center.y + rad * sin(a)))
+            }
+        }
+        Box(Modifier.size(104.dp).offset { IntOffset(0, floatY) }.scale(pulse)
+            .clip(CircleShape).background(Ocean.Card)
+            .border(1.dp, Ocean.Border, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text(emoji, fontSize = 48.sp)
+        }
+    }
+}
+
+@Composable private fun BlockHeader(sub: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LogoImage(42)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            T("BlockOn", 18, Ocean.Text, true)
+            T(sub, 14, Ocean.Orange, true)
+        }
+    }
+}
+
+@Composable private fun BlockPill(text: String) {
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+        .padding(horizontal = 14.dp, vertical = 5.dp)) {
+        T(text, 14, Ocean.Orange, true)
+    }
+}
+
 /**
- * Block surface. Session/routine/limit blocks use the default Session
- * design with its countdown. Reels and website blocks use the same
- * beautiful card and Bag, but deliberately show no timer at all — only
- * what was blocked, so a content block never looks like a dead session.
+ * Block surface.
+ * - Session: countdown card; at 00:00 (or if the session already
+ *   finished before this screen opened) Congratulations + Exit.
+ * - Routine: routine name, time range, duration and a matching
+ *   animation; when the routine ends, Congratulations + Exit.
+ * - Reels/website: beautiful card, deliberately no timer.
+ * - Limit: session-style countdown card.
  */
 class BlockActivity : ComponentActivity() {
-    // singleTop: a Reels/website hit can arrive while this screen is
-    // already open, so reason/key are state and update in onNewIntent.
     private val blockReason = mutableStateOf("session")
     private val blockKey = mutableStateOf("")
 
@@ -47,10 +123,6 @@ class BlockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         blockReason.value = intent.getStringExtra("reason") ?: "session"
         blockKey.value = intent.getStringExtra("key") ?: ""
-        // Capture the session before reconciling: if it already ended,
-        // this screen must still show Congratulations + Exit reliably
-        // instead of a dead 00:00:00. A block with no session at all
-        // (routine/limit/reels/website) never shows Congratulations.
         val initialEnd = Prefs.sessionEnd(this)
         val initialPlanned = Prefs.getInt(this, "sessionMinutes", 25)
         val initialPomodoro = Prefs.getBool(this, "sessionPomodoro")
@@ -60,57 +132,105 @@ class BlockActivity : ComponentActivity() {
                 Prefs.getInt(this, "pomoCycles", 4).coerceIn(1, 12)
         else initialPlanned
         val savedStudyBefore = sessionStudySavedTotal(this)
+        // Routine that is blocking right now (captured before any
+        // reconcile, so its end can be celebrated on this screen).
+        val initialRoutine = Prefs.routineActiveNow(this)
         Prefs.reconcileSession(this)
+        // Session already finished elsewhere but its Congratulations
+        // was never shown: show it here instead of a dead 00:00:00.
+        val pendingMinutes = if (initialEnd <= 0 && Prefs.sessionFinishedPending(this))
+            Prefs.lastSessionFinishedMinutes(this).coerceAtLeast(1) else null
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
                 var now by remember { mutableStateOf(System.currentTimeMillis()) }
                 var trackedEnd by remember { mutableStateOf(
                     if (Prefs.sessionEnd(this@BlockActivity) > 0)
                         Prefs.sessionEnd(this@BlockActivity) else initialEnd) }
-                var finished by remember { mutableStateOf<Int?>(null) }
+                var finished by remember { mutableStateOf<Int?>(pendingMinutes) }
                 var finishedStudy by remember { mutableStateOf(0) }
-                var finishHandled by remember { mutableStateOf(false) }
+                var finishHandled by remember { mutableStateOf(pendingMinutes != null) }
+                var finishedRoutine by remember { mutableStateOf<Routine?>(null) }
+                var routineSeen by remember { mutableStateOf(initialRoutine) }
                 fun exitToMain() {
+                    Prefs.clearSessionFinishedPending(this@BlockActivity)
                     startActivity(Intent(this@BlockActivity, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     finish()
+                }
+                fun showSessionCongrats() {
+                    finishHandled = true
+                    val finalStudy = if (initialStudyMode) {
+                        Prefs.clearStudyTimer(this@BlockActivity); 0
+                    } else if (Prefs.getBool(this@BlockActivity, "tablePomoRunning"))
+                        autoSaveStudyKeepingRunning(this@BlockActivity, now)
+                    else saveStudyFinal(this@BlockActivity, now)
+                    finishedStudy = savedStudyBefore + finalStudy
+                    Prefs.setBool(this@BlockActivity, "suppressNextSessionCongrats", true)
+                    finished = plannedTotal
                 }
                 LaunchedEffect(Unit) {
                     while (true) { delay(500); now = System.currentTimeMillis() }
                 }
                 LaunchedEffect(now) {
-                    if (finished != null || finishHandled || initialEnd <= 0) return@LaunchedEffect
-                    val currentEnd = Prefs.sessionEnd(this@BlockActivity)
-                    when {
-                        currentEnd == 0L -> {
-                            finishHandled = true
-                            val finalStudy = if (initialStudyMode) {
-                                Prefs.clearStudyTimer(this@BlockActivity); 0
-                            } else if (Prefs.getBool(this@BlockActivity, "tablePomoRunning"))
-                                autoSaveStudyKeepingRunning(this@BlockActivity, now)
-                            else saveStudyFinal(this@BlockActivity, now)
-                            finishedStudy = savedStudyBefore + finalStudy
-                            Prefs.setBool(this@BlockActivity,
-                                "suppressNextSessionCongrats", true)
-                            finished = plannedTotal
+                    if (finished == null && !finishHandled && initialEnd > 0) {
+                        val currentEnd = Prefs.sessionEnd(this@BlockActivity)
+                        when {
+                            currentEnd == 0L -> showSessionCongrats()
+                            now >= trackedEnd -> {
+                                if (Prefs.reconcileSession(this@BlockActivity))
+                                    trackedEnd = Prefs.sessionEnd(this@BlockActivity)
+                                else showSessionCongrats()
+                            }
+                            currentEnd != trackedEnd -> trackedEnd = currentEnd
                         }
-                        now >= trackedEnd -> {
-                            if (Prefs.reconcileSession(this@BlockActivity)) {
-                                trackedEnd = Prefs.sessionEnd(this@BlockActivity)
-                            } else {
-                                finishHandled = true
-                                val finalStudy = if (initialStudyMode) {
-                                    Prefs.clearStudyTimer(this@BlockActivity); 0
-                                } else if (Prefs.getBool(this@BlockActivity, "tablePomoRunning"))
-                                    autoSaveStudyKeepingRunning(this@BlockActivity, now)
-                                else saveStudyFinal(this@BlockActivity, now)
-                                finishedStudy = savedStudyBefore + finalStudy
-                                Prefs.setBool(this@BlockActivity,
-                                    "suppressNextSessionCongrats", true)
-                                finished = plannedTotal
+                    }
+                    // Routine end: the routine that was blocking is
+                    // no longer active -> Congratulations + Exit.
+                    if (blockReason.value == "routine" && finished == null &&
+                        finishedRoutine == null) {
+                        val active = Prefs.routineActiveNow(this@BlockActivity)
+                        when {
+                            active != null -> routineSeen = active
+                            routineSeen != null -> finishedRoutine = routineSeen
+                            blockReason.value == "limit" -> {
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                BlockHeader("Daily limit reached")
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AnimatedBadge("⏳")
+                                    Spacer(Modifier.height(12.dp))
+                                    BlockPill("App limit")
+                                    Spacer(Modifier.height(14.dp))
+                                    Text("Daily limit reached", color = Ocean.Text,
+                                        fontSize = 29.sp, fontWeight = FontWeight.Bold,
+                                        fontFamily = SpaceGrotesk,
+                                        textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(10.dp))
+                                    T(Apps.label(this@BlockActivity, blockKey.value) +
+                                        " opens again tomorrow", 15, Ocean.Muted)
+                                    Spacer(Modifier.height(10.dp))
+                                    T("Stay focused", 16, Ocean.Orange, true)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    BagCard(launch = true, slot = 50)
+                                }
                             }
                         }
-                        currentEnd != trackedEnd -> trackedEnd = currentEnd
+                        else -> {
+                                // Opened just after the routine ended:
+                                // celebrate the matching routine.
+                                val key = blockKey.value
+                                finishedRoutine = Prefs.routines(this@BlockActivity)
+                                    .firstOrNull { it.on && (it.apps.isEmpty() || key in it.apps) }
+                            }
+                        }
                     }
                 }
                 val end = Prefs.sessionEnd(this@BlockActivity)
@@ -120,144 +240,183 @@ class BlockActivity : ComponentActivity() {
                 val frac = if (planned > 0 && start > 0 && end > start)
                     ((now - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f) else 0f
                 val onBreak = Prefs.isPomodoroBreak(this@BlockActivity)
+                val activeRoutine = if (blockReason.value == "routine")
+                    Prefs.routineActiveNow(this@BlockActivity) else null
                 OceanBg {
-                    if (finished != null) {
-                        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.weight(1f))
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                                .background(Brush.verticalGradient(
-                                    listOf(Ocean.Orange.copy(alpha = .18f), Ocean.Card)))
-                                .border(1.dp, Ocean.Orange.copy(alpha = .55f),
-                                    RoundedCornerShape(32.dp))
-                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                    when {
+                        finished != null || finishedRoutine != null -> {
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                LogoImage(84)
-                                Spacer(Modifier.height(16.dp))
-                                T("Congratulations! 🎉", 30, Ocean.Text, true)
-                                Spacer(Modifier.height(8.dp))
-                                T("${finished} min added.", 17, Ocean.Aqua, true)
-                                if (finishedStudy > 0) {
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AnimatedBadge("🎉")
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("Congratulations!", color = Ocean.Text, fontSize = 30.sp,
+                                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+                                        textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(8.dp))
+                                    val r = finishedRoutine
+                                    if (r != null && finished == null) {
+                                        Text("${r.name} complete", color = Ocean.Orange,
+                                            fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                            fontFamily = SpaceGrotesk, textAlign = TextAlign.Center)
+                                        Spacer(Modifier.height(4.dp))
+                                        T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)} · " +
+                                            "${fmtMin(routineDuration(r))} blocked",
+                                            15, Ocean.Muted)
+                                    } else {
+                                        T("${finished} min added.", 17, Ocean.Orange, true)
+                                        if (finishedStudy > 0) {
+                                            Spacer(Modifier.height(4.dp))
+                                            T("Study: $finishedStudy min saved", 15, Ocean.Muted)
+                                        }
+                                    }
                                     Spacer(Modifier.height(4.dp))
-                                    T("Study: $finishedStudy min saved", 15, Ocean.Aqua)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                T("Streak: ${Prefs.streak(this@BlockActivity)} " +
-                                    (if (Prefs.streak(this@BlockActivity) == 1) "day" else "days"),
-                                    15, Ocean.Muted)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            PrimaryBtn("Exit", Modifier.fillMaxWidth()) { exitToMain() }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    } else if (blockReason.value == "reels" || blockReason.value == "website") {
-                        // Content block: no timer, no locked-until, no
-                        // progress — just what was blocked, beautifully.
-                        val isReels = blockReason.value == "reels"
-                        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                LogoImage(42)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    T("BlockOn", 18, Ocean.Text, true)
-                                    T("Focus mode on", 14, Ocean.Orange, true)
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                                .background(Brush.verticalGradient(
-                                    listOf(Ocean.Orange.copy(alpha = .18f), Ocean.Card, Ocean.Bg)))
-                                .border(1.dp, Ocean.Orange.copy(alpha = .5f),
-                                    RoundedCornerShape(32.dp))
-                                .padding(horizontal = 24.dp, vertical = 30.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(104.dp).clip(CircleShape)
-                                    .background(Ocean.Orange.copy(alpha = .14f))
-                                    .border(1.dp, Ocean.Orange.copy(alpha = .45f), CircleShape),
-                                    contentAlignment = Alignment.Center) {
-                                    LogoImage(72)
-                                }
-                                Spacer(Modifier.height(18.dp))
-                                Box(Modifier.clip(RoundedCornerShape(999.dp))
-                                    .background(Ocean.Orange.copy(alpha = .16f))
-                                    .border(1.dp, Ocean.Orange.copy(alpha = .55f),
-                                        RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)) {
-                                    T(if (isReels) "Reels / Shorts" else "Website",
-                                        14, Ocean.Orange, true)
-                                }
-                                Spacer(Modifier.height(14.dp))
-                                T(if (isReels) "Reels blocked for focus" else "Website blocked",
-                                    29, Ocean.Text, true)
-                                Spacer(Modifier.height(8.dp))
-                                T(if (isReels) "Stay focused" else blockKey.value,
-                                    16, Ocean.Orange, true)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                BagCard(launch = true, slot = 50)
-                            }
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                LogoImage(42)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    T("BlockOn", 18, Ocean.Text, true)
-                                    T(if (onBreak) "Break time" else "Focus mode on",
-                                        14, Ocean.Orange, true)
+                                    T("Streak: ${Prefs.streak(this@BlockActivity)} " +
+                                        (if (Prefs.streak(this@BlockActivity) == 1) "day" else "days"),
+                                        15, Ocean.Muted)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (initialPomodoro && end > 0) Box(
-                                    Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                                        .border(1.dp, Ocean.Orange.copy(alpha = .5f),
-                                            RoundedCornerShape(999.dp))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                    T("Cycle ${Prefs.getInt(this@BlockActivity, "pomoCycle", 1)} of " +
-                                        "${Prefs.getInt(this@BlockActivity, "pomoCycles", 4)}",
-                                        13, Ocean.Orange, true)
-                                }
+                                PrimaryBtn("Exit", Modifier.fillMaxWidth()) { exitToMain() }
+                                Spacer(Modifier.height(8.dp))
                             }
-                            Spacer(Modifier.weight(1f))
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                                .background(Brush.verticalGradient(
-                                    listOf(Ocean.Orange.copy(alpha = .16f), Ocean.Card, Ocean.Bg)))
-                                .border(1.dp, Ocean.Orange.copy(alpha = .45f),
-                                    RoundedCornerShape(32.dp))
-                                .padding(horizontal = 22.dp, vertical = 24.dp),
+                        }
+                        blockReason.value == "routine" && activeRoutine != null -> {
+                            val r = activeRoutine
+                            val cal = Calendar.getInstance().apply { timeInMillis = now }
+                            val minsNow = cal.get(Calendar.HOUR_OF_DAY) * 60 +
+                                cal.get(Calendar.MINUTE)
+                            val elapsed = if (r.startMin <= r.endMin) minsNow - r.startMin
+                                else if (minsNow >= r.startMin) minsNow - r.startMin
+                                else minsNow + 1440 - r.startMin
+                            val rFrac = (elapsed.toFloat() /
+                                routineDuration(r).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                LogoImage(68)
-                                Spacer(Modifier.height(10.dp))
-                                Box(Modifier.clip(RoundedCornerShape(999.dp))
-                                    .background(Ocean.Orange.copy(alpha = .16f))
-                                    .border(1.dp, Ocean.Orange.copy(alpha = .55f),
-                                        RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)) {
-                                    T(if (onBreak) "Break · apps open" else "Focus mode on",
-                                        14, Ocean.Orange, true)
+                                BlockHeader("Routine on")
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 24.dp, vertical = 26.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AnimatedBadge(routineEmoji(r.name))
+                                    Spacer(Modifier.height(12.dp))
+                                    BlockPill("Routine")
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(r.name, color = Ocean.Text, fontSize = 30.sp,
+                                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+                                        textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(8.dp))
+                                    T("${fmtClockMin(r.startMin)} – ${fmtClockMin(r.endMin)}",
+                                        18, Ocean.Orange, true)
+                                    Spacer(Modifier.height(4.dp))
+                                    T("${fmtMin(routineDuration(r))} blocked · " +
+                                        "until ${fmtClockMin(r.endMin)}", 15, Ocean.Muted)
+                                    Spacer(Modifier.height(18.dp))
+                                    Box(Modifier.fillMaxWidth().height(9.dp)
+                                        .clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)
+                                        .border(1.dp, Ocean.Border, RoundedCornerShape(99.dp))) {
+                                        Box(Modifier.fillMaxWidth(rFrac).fillMaxHeight()
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Ocean.DeepOrange))
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    T("Stay focused", 15, Ocean.Muted)
                                 }
-                                Spacer(Modifier.height(14.dp))
-                                val sec = leftMs / 1000
-                                T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
-                                    sec / 3600, sec / 60 % 60, sec % 60), 64, Ocean.Text, true)
-                                Spacer(Modifier.height(6.dp))
-                                T(if (end > now) "Locked until ${clock(end)}" else "Stay focused",
-                                    16, Ocean.Orange, true)
-                                Spacer(Modifier.height(18.dp))
-                                Box(Modifier.fillMaxWidth().height(9.dp)
-                                    .clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
-                                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight()
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(Brush.horizontalGradient(
-                                            listOf(Color(0xFFFFB36E), Ocean.Orange))))
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    BagCard(launch = true, slot = 50)
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                BagCard(launch = true, slot = 50)
+                        }
+                        blockReason.value == "reels" || blockReason.value == "website" -> {
+                            val isReels = blockReason.value == "reels"
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                BlockHeader("Focus mode on")
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AnimatedBadge(if (isReels) "🎬" else "🌐")
+                                    Spacer(Modifier.height(12.dp))
+                                    BlockPill(if (isReels) "Reels / Shorts" else "Website")
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(if (isReels) "Reels blocked\nfor focus"
+                                         else "Website blocked",
+                                        color = Ocean.Text, fontSize = 29.sp,
+                                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+                                        textAlign = TextAlign.Center, lineHeight = 34.sp)
+                                    Spacer(Modifier.height(10.dp))
+                                    if (!isReels && blockKey.value.isNotBlank()) {
+                                        BlockPill(blockKey.value)
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    T("Stay focused", 16, Ocean.Orange, true)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    BagCard(launch = true, slot = 50)
+                                }
+                            }
+                        }
+                        else -> {
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    LogoImage(42)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        T("BlockOn", 18, Ocean.Text, true)
+                                        T(if (onBreak) "Break time" else "Focus mode on",
+                                            14, Ocean.Orange, true)
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    if (initialPomodoro && end > 0) BlockPill(
+                                        "Cycle ${Prefs.getInt(this@BlockActivity, "pomoCycle", 1)} of " +
+                                            "${Prefs.getInt(this@BlockActivity, "pomoCycles", 4)}")
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    LogoImage(68)
+                                    Spacer(Modifier.height(10.dp))
+                                    BlockPill(if (onBreak) "Break · apps open" else "Focus mode on")
+                                    Spacer(Modifier.height(14.dp))
+                                    val sec = leftMs / 1000
+                                    T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                                        sec / 3600, sec / 60 % 60, sec % 60), 64, Ocean.Text, true)
+                                    Spacer(Modifier.height(6.dp))
+                                    T(if (end > now) "Locked until ${clock(end)}" else "Stay focused",
+                                        16, Ocean.Orange, true)
+                                    Spacer(Modifier.height(18.dp))
+                                    Box(Modifier.fillMaxWidth().height(9.dp)
+                                        .clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)
+                                        .border(1.dp, Ocean.Border, RoundedCornerShape(99.dp))) {
+                                        Box(Modifier.fillMaxWidth(frac).fillMaxHeight()
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Ocean.DeepOrange))
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    BagCard(launch = true, slot = 50)
+                                }
                             }
                         }
                     }
@@ -284,30 +443,38 @@ class PauseActivity : ComponentActivity() {
                 val scale by rememberInfiniteTransition(label = "breath").animateFloat(0.85f, 1.15f,
                     infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "b")
                 OceanBg {
-                    Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    Column(Modifier.fillMaxSize().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
                         ShieldBadge()
                         Spacer(Modifier.height(20.dp))
                         T("Take a breath", 28, Ocean.Text, true)
                         Spacer(Modifier.height(6.dp))
-                        T("Opening ${Apps.label(this@PauseActivity, pkg)} in $secondsLeft…", 16, Ocean.Muted)
+                        T("Opening ${Apps.label(this@PauseActivity, pkg)} in $secondsLeft…",
+                            16, Ocean.Muted)
                         Spacer(Modifier.height(24.dp))
                         Box(Modifier.size(130.dp).scale(scale).clip(CircleShape)
-                            .background(Ocean.Orange.copy(alpha = .22f))
+                            .background(Ocean.Card)
                             .border(2.dp, Ocean.Orange, CircleShape),
-                            contentAlignment = Alignment.Center) { T("$secondsLeft", 40, Ocean.Orange, true) }
+                            contentAlignment = Alignment.Center) {
+                            T("$secondsLeft", 40, Ocean.Orange, true)
+                        }
                         Spacer(Modifier.height(28.dp))
                         if (secondsLeft <= 0) {
                             PrimaryBtn("Close", Modifier.fillMaxWidth()) {
-                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg", System.currentTimeMillis() + 60000)
+                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
+                                    System.currentTimeMillis() + 60000)
                                 startActivity(Intent(this@PauseActivity, MainActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP))
                                 finish()
                             }
                             Spacer(Modifier.height(12.dp))
                             GhostBtn("Open anyway", color = Ocean.Orange) {
-                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg", System.currentTimeMillis() + 5 * 60000)
-                                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
+                                    System.currentTimeMillis() + 5 * 60000)
+                                packageManager.getLaunchIntentForPackage(pkg)
+                                    ?.let { startActivity(it) }
                                 finish()
                             }
                         }

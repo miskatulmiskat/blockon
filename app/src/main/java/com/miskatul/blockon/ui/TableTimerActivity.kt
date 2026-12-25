@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
@@ -132,12 +133,10 @@ class TableTimerActivity : ComponentActivity() {
     }
 }
 
-// Brand-new landscape face: warm black, ember glow, white digits,
-// orange accent only — calm and focus-first, no green/aqua.
-private val CardTop = Color(0xFF4A2A12)
-private val CardBottom = Color(0xFF201106)
-private val FaceGray = Color(0xFFE8C9A8)
-private val ControlBg = Color(0xFF241407)
+// Supplied table-timer face in the one theme: black background,
+// flat theme cards, light digits, deep-orange seconds/ticks.
+private val FaceGray = Ocean.Muted
+private val ControlBg = Ocean.Card
 
 /**
  * Same-to-same demo digits (measured on the demo image): each
@@ -169,7 +168,7 @@ private fun DigitRow(value: String, fontSize: Int) {
                 Box(Modifier.graphicsLayer { scaleX = 1.05f; scaleY = 1.33f },
                     contentAlignment = Alignment.Center) {
                     // Stroke layer under the fill: demo-heavy weight.
-                    Text("$digit", color = Color.White, fontSize = fontSize.sp,
+                    Text("$digit", color = Ocean.Text, fontSize = fontSize.sp,
                         lineHeight = fontSize.sp,
                         fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif,
                         maxLines = 1, softWrap = false,
@@ -177,7 +176,7 @@ private fun DigitRow(value: String, fontSize: Int) {
                             drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
                                 width = strokePx),
                             platformStyle = PlatformTextStyle(includeFontPadding = false)))
-                    Text("$digit", color = Color.White, fontSize = fontSize.sp,
+                    Text("$digit", color = Ocean.Text, fontSize = fontSize.sp,
                         lineHeight = fontSize.sp,
                         fontWeight = FontWeight.Black, fontFamily = FontFamily.SansSerif,
                         maxLines = 1, softWrap = false,
@@ -213,13 +212,12 @@ private fun DigitHalf(value: String, fontSize: Int, top: Boolean,
 }
 
 /**
- * One ember flip card; [topLabel] pill inside its top, [seconds] pill
- * bottom-right. On a value change it split-flaps around the middle
- * seam line: the old top half folds down to the seam, then the new
- * bottom half unfolds from the seam.
+ * One flat theme flip card; [bottomLabel] (hours/minutes) bottom-left,
+ * [seconds] bottom-right. On a value change it split-flaps around
+ * the middle seam: old top folds down, new bottom unfolds.
  */
 @Composable
-private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boolean,
+private fun FlipCard(value: String, fontSize: Int, bottomLabel: String,
                      seconds: String?, modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf(value) }
     val flip = remember { Animatable(1f) }
@@ -233,16 +231,8 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
     val progress = flip.value
     val flipping = progress < 1f && value != shown
     Box(modifier.clip(RoundedCornerShape(30.dp))
-        .background(Brush.verticalGradient(listOf(CardTop, CardBottom)))
-        .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(30.dp))) {
-        // soft ember glow behind the digits
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Brush.radialGradient(
-                listOf(Ocean.Orange.copy(alpha = .26f), Color.Transparent)),
-                radius = size.minDimension * .62f, center = center)
-            drawCircle(Ocean.Orange.copy(alpha = .10f), radius = size.minDimension * .46f,
-                center = center, style = Stroke(1.5f))
-        }
+        .background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(30.dp))) {
         // Static halves underneath: new top is revealed as the old top
         // folds away; old bottom stays until the new bottom unfolds.
         DigitHalf(value, fontSize, top = true)
@@ -261,25 +251,21 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
             val shade = if (progress < 0.5f) progress * 2f else 1f - (progress - 0.5f) * 2f
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.5f)
                 .align(if (progress < 0.5f) Alignment.TopCenter else Alignment.BottomCenter)
-                .background(Color.Black.copy(alpha = 0.28f * shade)))
+                .background(Ocean.Black.copy(alpha = 0.28f * shade)))
         }
-        // thin flip seam across the middle, ember line with faint highlight
-        Box(Modifier.fillMaxWidth().height(1.5.dp)
-            .background(Ocean.Orange.copy(alpha = .60f))
+        // thin flip seam across the middle
+        Box(Modifier.fillMaxWidth().height(2.dp)
+            .background(Ocean.Black)
             .align(Alignment.Center))
-        Box(Modifier.align(if (topEnd) Alignment.TopEnd else Alignment.TopStart)
-            .padding(horizontal = 12.dp, vertical = 9.dp)
-            .clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = .38f))
-            .border(1.dp, Ocean.Orange.copy(alpha = .30f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 9.dp, vertical = 3.dp)) {
-            Text(topLabel, color = FaceGray, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                fontFamily = SpaceGrotesk, maxLines = 1)
-        }
+        Text(bottomLabel, color = FaceGray, fontSize = 14.sp,
+            fontFamily = SpaceGrotesk, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart)
+                .padding(start = 16.dp, bottom = 12.dp))
         if (seconds != null) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 9.dp)
-                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
-                .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                Text(seconds, color = Color(0xFF1A0E00), fontSize = 14.sp, fontWeight = FontWeight.Black,
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(12.dp)).background(Ocean.Black)
+                .padding(horizontal = 10.dp, vertical = 2.dp)) {
+                Text(seconds, color = Ocean.DeepOrange, fontSize = 30.sp, fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.SansSerif, maxLines = 1,
                     style = TextStyle(fontFeatureSettings = "tnum"))
             }
@@ -290,19 +276,15 @@ private fun FlipCard(value: String, fontSize: Int, topLabel: String, topEnd: Boo
 @Composable
 private fun ControlPill(text: String, highlighted: Boolean = false, filled: Boolean = false,
                         onClick: () -> Unit) {
-    Box(Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))
+    Box(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
         .background(if (filled) Ocean.Orange else ControlBg)
-        .border(1.dp, when {
-            filled -> Ocean.Orange
-            highlighted -> Ocean.Orange.copy(alpha = .85f)
-            else -> Color.White.copy(alpha = .16f)
-        }, RoundedCornerShape(999.dp))
+        .border(1.dp, if (filled) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center) {
         Text(text, color = when {
-            filled -> Color(0xFF1A0E00)
+            filled -> Ocean.OnOrange
             highlighted -> Ocean.Orange
-            else -> Color.White
+            else -> Ocean.Text
         }, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
     }
 }
@@ -310,21 +292,31 @@ private fun ControlPill(text: String, highlighted: Boolean = false, filled: Bool
 @Composable
 private fun PomoStepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Color.White, fontSize = 15.sp, fontFamily = SpaceGrotesk,
+        Text(label, color = Ocean.Text, fontSize = 15.sp, fontFamily = SpaceGrotesk,
             modifier = Modifier.weight(1f))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Color.Black)
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Black)
             .clickable { onMinus() }, contentAlignment = Alignment.Center) {
-            Text("−", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text("−", color = Ocean.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 fontFamily = SpaceGrotesk)
         }
         Text(value, color = Ocean.Orange, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             fontFamily = SpaceGrotesk, maxLines = 1,
             modifier = Modifier.width(86.dp).wrapContentWidth(Alignment.CenterHorizontally))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Color.Black)
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Black)
             .clickable { onPlus() }, contentAlignment = Alignment.Center) {
-            Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            Text("+", color = Ocean.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 fontFamily = SpaceGrotesk)
         }
+    }
+}
+
+@Composable
+private fun TableChip(text: String) {
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+        .padding(horizontal = 14.dp, vertical = 6.dp)) {
+        Text(text, color = Ocean.Muted, fontSize = 14.sp,
+            fontFamily = SpaceGrotesk, maxLines = 1)
     }
 }
 
@@ -336,6 +328,8 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     var controls by remember { mutableStateOf(true) }
     var taps by remember { mutableStateOf(0) }
     var panel by remember { mutableStateOf(false) } // Pomodoro panel open
+    var clockMode by remember { mutableStateOf(false) }
+    var dim by remember { mutableStateOf(false) }
 
     // ---- local Pomodoro, timestamp-persisted so it survives leaving ----
     var pomoRunning by remember { mutableStateOf(Prefs.getBool(ctx, "tablePomoRunning")) }
@@ -459,6 +453,23 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         }
         poke()
     }
+    /** Reset the shown timer: whole study minutes are saved first,
+     *  then the study stopwatch (or current Pomodoro phase) restarts. */
+    fun resetTimer() {
+        val t = System.currentTimeMillis()
+        if (pomoRunning) {
+            saveStudyFinal(ctx, t)
+            val phaseMin = if (pomoPhase == "Break") breakInput else focusInput
+            pomoEndsAt = t + phaseMin * 60000L; pomoRemainingMs = phaseMin * 60000L
+            if (pomoPhase == "Focus" && mode == "study") Prefs.startStudyTimer(ctx, t)
+            persistPomo()
+        } else if (mode == "study") {
+            saveStudyFinal(ctx, t)
+            Prefs.startStudyTimer(ctx, t)
+        }
+        Toast.makeText(ctx, "Timer reset", Toast.LENGTH_SHORT).show()
+        poke()
+    }
     fun startPomodoro() {
         Prefs.setInt(ctx, "pomoFocus", focusInput)
         Prefs.setInt(ctx, "pomoShort", breakInput)
@@ -482,7 +493,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
 
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(200) } }
     LaunchedEffect(taps, panel, congratulations) {
-        if (!panel && congratulations == null) { delay(3000); controls = false }
+        if (!panel && congratulations == null) { delay(3500); controls = false }
     }
     // Phase changes and session finish, anchored to scheduled ends so
     // time away lands in the correct phase. Reaching 00:00 on the last
@@ -558,105 +569,94 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         else -> { val c = Calendar.getInstance(); (c.get(Calendar.HOUR_OF_DAY) * 3600 +
             c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)).toLong() }
     }
-    val hh = (totalSeconds / 3600).toString().padStart(2, '0')
-    val mm = ((totalSeconds / 60) % 60).toString().padStart(2, '0')
-    val ss = (totalSeconds % 60).toString().padStart(2, '0')
+    val calNow = Calendar.getInstance().apply { timeInMillis = now }
+    val clockH = calNow.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+    val hh = (if (clockMode) clockH else totalSeconds / 3600).toString().padStart(2, '0')
+    val mm = (if (clockMode) calNow.get(Calendar.MINUTE) else (totalSeconds / 60) % 60)
+        .toString().padStart(2, '0')
+    val ss = (if (clockMode) calNow.get(Calendar.SECOND) else totalSeconds % 60)
+        .toString().padStart(2, '0')
+    val secValue = ss.toIntOrNull() ?: 0
+    val stateLabel = when {
+        clockMode -> if (calNow.get(Calendar.AM_PM) == Calendar.AM) "Clock, AM" else "Clock, PM"
+        pomoRunning && pomoPaused -> "Paused"
+        pomoRunning -> pomoPhase
+        sessionOnBreak -> "Break"
+        sessionActive -> "Focus"
+        studyRunning -> "Studying"
+        elapsedMs > 0 -> "Paused"
+        else -> "Studying"
+    }
     val onBreak = congratulations == null && ((pomoRunning && pomoPhase == "Break") || sessionOnBreak)
     val running = if (pomoRunning) !pomoPaused else studyRunning
     val showStartPause = congratulations == null && (mode == "study" || pomoRunning)
     // Pomodoro can be set here unless a strict session is already running
     val canSetPomodoro = congratulations == null && !sessionActive
 
-    // Progress for the slim ember line under the cards (focus stays
-    // on the digits; the line is quiet). Study stopwatch fills toward
-    // the daily goal when one is set, otherwise it stays full-dim.
-    val progressFrac = when {
-        congratulations != null -> 1f
-        pomoRunning -> {
-            val phaseMin = if (pomoPhase == "Break") breakInput else focusInput
-            1f - (pomoLeftMs.toFloat() / (phaseMin * 60000f).coerceAtLeast(1f))
-        }
-        sessionActive -> 1f - ((sessionEnd - now).toFloat() /
-            (sessionPlannedTotal * 60000f).coerceAtLeast(1f))
-        mode == "study" -> {
-            val goal = Prefs.getInt(ctx, "dailyGoalMin", 0)
-            if (goal > 0) (Prefs.dailyMs(ctx, Prefs.dayKey(now), true).toFloat() /
-                (goal * 60000f)) else 0f
-        }
-        else -> 0f
-    }.coerceIn(0f, 1f)
     val pulse = rememberInfiniteTransition(label = "pulse")
     val pulseAlpha by pulse.animateFloat(.35f, 1f,
         infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulseAlpha")
 
     BoxWithConstraints(Modifier.fillMaxSize()
-        .background(Brush.radialGradient(
-            listOf(Color(0xFF2B1708), Color(0xFF0D0703), Color.Black)))
+        .background(Ocean.Black)
+        .graphicsLayer { alpha = if (dim) .45f else 1f }
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
-        // faint ember dust, static and calm
-        Canvas(Modifier.fillMaxSize()) {
-            for (i in 0 until 26) {
-                val x = size.width * ((i * 37 % 97) / 97f)
-                val y = size.height * ((i * 53 % 89) / 89f)
-                drawCircle(Ocean.Orange.copy(alpha = .10f + (i % 4) * .035f),
-                    radius = 1.6f + (i % 3) * 1.1f, center = Offset(x, y))
-            }
-        }
-        // Same-to-same demo geometry: 12dp margins all round and
-        // a 24dp gap between the cards, so the cards fill the
-        // screen exactly like the demo. Controls overlay the
-        // empty corners/centre gap (never the date, weekday or
-        // seconds pills) and auto-hide; nothing shifts.
-        val gap = 24.dp
+        // Supplied table timer: header chips, two flat flip cards,
+        // colon dots, 60-tick seconds line. Controls overlay and
+        // auto-hide; nothing shifts.
+        val gap = 18.dp
         val cardW = (maxWidth - gap - 24.dp) / 2
-        val cardH = (maxHeight - 24.dp).coerceAtLeast(160.dp)
-        // Demo digit ink: ~71% of card height, ~38% of card
-        // width each. With the stroke layer + tall stretch in
-        // DigitRow, font 0.80 x cardH (0.735 x cardW at the demo
-        // card aspect) lands on those proportions, fitting BOTH
-        // flip halves with the date/weekday and seconds clear.
+        val cardH = (maxHeight - 96.dp).coerceAtLeast(150.dp)
         val fontSize = minOf(cardW.value * 0.735f, cardH.value * 0.80f)
             .toInt().coerceIn(64, 420)
-
-        // two ember flip cards: date inside the hour card,
-        // weekday and small seconds inside the minute card
-        Row(Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.CenterVertically) {
-            FlipCard(hh, fontSize,
-                SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
-                topEnd = false, seconds = null, modifier = Modifier.size(cardW, cardH))
-            FlipCard(mm, fontSize,
-                SimpleDateFormat("EEEE", Locale.US).format(Date(now)),
-                topEnd = true, seconds = ss, modifier = Modifier.size(cardW, cardH))
-        }
-
-        // pulsing colon dots between the cards
-        Column(Modifier.align(Alignment.Center),
-            verticalArrangement = Arrangement.spacedBy(48.dp)) {
-            repeat(2) {
-                Box(Modifier.size(12.dp).clip(CircleShape)
-                    .background(Ocean.Orange.copy(alpha = pulseAlpha)))
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TableChip(SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)))
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape)
+                        .background(if (running || clockMode) Ocean.DeepOrange.copy(alpha = pulseAlpha)
+                                    else Ocean.Orange))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stateLabel, color = Ocean.Muted, fontSize = 14.sp,
+                        fontFamily = SpaceGrotesk, maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                TableChip(SimpleDateFormat("EEEE", Locale.US).format(Date(now)))
             }
-        }
-        // slim progress line in the reserved bottom bar, clear of buttons
-        Box(Modifier.align(Alignment.BottomCenter)
-            .padding(bottom = 4.dp)
-            .fillMaxWidth(0.28f).height(5.dp).clip(RoundedCornerShape(99.dp))
-            .background(Color.White.copy(alpha = .10f))) {
-            if (progressFrac > 0f) Box(Modifier.fillMaxWidth(progressFrac).fillMaxHeight()
-                .clip(RoundedCornerShape(99.dp))
-                .background(Brush.horizontalGradient(
-                    listOf(Color(0xFFFFB36E), Ocean.Orange))))
-        }
-
-        // Break indicator stays visible even while controls are hidden
-        if (onBreak) {
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
-                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
-                .padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("Break", color = Color(0xFF1A0E00), fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    FlipCard(hh, fontSize, "hours", seconds = null,
+                        modifier = Modifier.size(cardW, cardH))
+                    FlipCard(mm, fontSize, "minutes", seconds = ss,
+                        modifier = Modifier.size(cardW, cardH))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(44.dp)) {
+                    repeat(2) {
+                        Box(Modifier.size(12.dp).clip(CircleShape)
+                            .background(Ocean.DeepOrange.copy(alpha = pulseAlpha)))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // 60-tick seconds line
+            Row(Modifier.fillMaxWidth().height(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                repeat(60) { i ->
+                    Box(Modifier.weight(1f).height(if (i == secValue) 12.dp else 7.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(when {
+                            i == secValue -> Ocean.DeepOrange
+                            i < secValue -> Ocean.DeepOrange.copy(alpha = .55f)
+                            else -> Ocean.Card
+                        }))
+                }
             }
         }
 
@@ -666,10 +666,10 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             exit = fadeOut() + slideOutVertically { it / 3 }) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(0.72f)
                 .clip(RoundedCornerShape(22.dp)).background(ControlBg)
-                .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(22.dp))
+                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
                 .clickable(remember { MutableInteractionSource() }, null) { poke() }
                 .padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text("Pomodoro", color = Color.White, fontSize = 17.sp,
+                Text("Pomodoro", color = Ocean.Text, fontSize = 17.sp,
                     fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                 if (pomoRunning) {
                     Spacer(Modifier.height(8.dp))
@@ -677,9 +677,9 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                         color = Ocean.Orange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     Spacer(Modifier.height(14.dp))
                     Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black).clickable { stopPomodoro() },
+                        .background(Ocean.Black).clickable { stopPomodoro() },
                         contentAlignment = Alignment.Center) {
-                        Text("Stop Pomodoro", color = Color.White, fontSize = 15.sp,
+                        Text("Stop Pomodoro", color = Ocean.Text, fontSize = 15.sp,
                             fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                     }
                 } else {
@@ -696,49 +696,56 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
                         .background(Ocean.Orange).clickable { startPomodoro() },
                         contentAlignment = Alignment.Center) {
-                        Text("Start Pomodoro", color = Color(0xFF1A0E00), fontSize = 15.sp,
+                        Text("Start Pomodoro", color = Ocean.OnOrange, fontSize = 15.sp,
                             fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                     }
                 }
             }
         }
 
-        // controls: tap to show, hide after 3 s
+        // Controls: tap to show, auto-hide after 3.5 s.
+        // Pause / Reset / Clock / Dim in the centre nav (supplied),
+        // Pomodoro + Save + Exit kept at the edges.
         AnimatedVisibility(controls || panel, Modifier.fillMaxSize(),
             enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
-                // Exit top-left: stops and saves study time
-                Row(Modifier.align(Alignment.TopCenter).padding(top = 2.dp).height(36.dp)
-                    .clip(RoundedCornerShape(999.dp)).background(ControlBg)
-                    .border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(999.dp))
-                    .clickable { stopAndExit() }.padding(horizontal = 16.dp),
+                Row(Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 12.dp)
+                    .height(40.dp).clip(RoundedCornerShape(999.dp)).background(ControlBg)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { stopAndExit() }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Close, "Exit", tint = Color.White,
-                        modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Exit", color = Color.White, fontSize = 15.sp,
+                    Icon(Icons.Filled.Close, "Exit", tint = Ocean.Text,
+                        modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Exit", color = Ocean.Text, fontSize = 14.sp,
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                 }
-                // Pomodoro bottom-left
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (canSetPomodoro) ControlPill(
-                        if (pomoRunning) "$pomoPhase · Cycle $pomoCycle of $cycleInput"
-                        else if (sessionPomodoro) if (sessionOnBreak) "Break" else "Focus"
-                        else "Pomodoro", highlighted = pomoRunning) {
+                if (canSetPomodoro) Box(Modifier.align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 34.dp)) {
+                    ControlPill(if (pomoRunning) "$pomoPhase · $pomoCycle/$cycleInput"
+                                else "Pomodoro", highlighted = pomoRunning) {
                         panel = !panel; poke()
                     }
-                    if (pomoRunning) ControlPill("Stop Pomodoro") { stopPomodoro() }
                 }
-                // Save + Start/Pause bottom-right
-                Row(Modifier.align(Alignment.BottomEnd).padding(end = 84.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                if (mode == "study" || studyRunning || elapsedMs > 0)
+                    Box(Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 34.dp)) {
+                        ControlPill("Save") { saveStudy() }
+                    }
+                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+                    .clip(RoundedCornerShape(999.dp)).background(Ocean.Black.copy(alpha = .82f))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (mode == "study" || studyRunning || elapsedMs > 0) ControlPill("Save") { saveStudy() }
-                    if (showStartPause) ControlPill(
+                    if (!clockMode && showStartPause) ControlPill(
                         if (running) "Pause" else "Start", filled = true
                     ) { toggleStartPause() }
+                    if (!clockMode && (mode == "study" || pomoRunning))
+                        ControlPill("Reset") { resetTimer() }
+                    ControlPill(if (clockMode) "Study" else "Clock",
+                        highlighted = clockMode) { clockMode = !clockMode; poke() }
+                    ControlPill("Dim", highlighted = dim) { dim = !dim; poke() }
                 }
             }
         }
@@ -746,19 +753,18 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         // Congratulations + Exit at 00:00, over the flip face.
         AnimatedVisibility(congratulations != null, Modifier.fillMaxSize(),
             enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .78f))
+            Box(Modifier.fillMaxSize().background(Ocean.Black.copy(alpha = .78f))
                 .clickable(remember { MutableInteractionSource() }, null) { },
                 contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(0.78f)
                     .clip(RoundedCornerShape(32.dp))
-                    .background(Brush.verticalGradient(
-                        listOf(Ocean.Orange.copy(alpha = .20f), ControlBg)))
-                    .border(1.dp, Ocean.Orange.copy(alpha = .6f), RoundedCornerShape(32.dp))
+                    .background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                     .padding(horizontal = 28.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     LogoImage(64)
                     Spacer(Modifier.height(12.dp))
-                    Text("Congratulations! 🎉", color = Color.White, fontSize = 30.sp,
+                    Text("Congratulations! 🎉", color = Ocean.Text, fontSize = 30.sp,
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -777,10 +783,9 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                         color = FaceGray, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     Spacer(Modifier.height(20.dp))
                     Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Brush.horizontalGradient(
-                            listOf(Color(0xFFFFB36E), Ocean.Orange)))
+                        .background(SolidColor(Ocean.Orange))
                         .clickable { stopAndExit() }, contentAlignment = Alignment.Center) {
-                        Text("Exit", color = Color(0xFF1A0E00), fontSize = 18.sp,
+                        Text("Exit", color = Ocean.OnOrange, fontSize = 18.sp,
                             fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                     }
                 }
