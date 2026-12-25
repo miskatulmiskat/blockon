@@ -594,7 +594,7 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                         Box(Modifier.fillMaxWidth().height(barH.dp)
                             .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                             .background(when {
-                                v <= 0 -> SolidColor(Ocean.Border))
+                                v <= 0 -> SolidColor(Ocean.Border)
                                 isLast -> SolidColor(Ocean.Orange)
                                 else -> SolidColor(Ocean.DeepOrange)
                             }))
