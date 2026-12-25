@@ -361,7 +361,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             tabs.forEach { (name, icon) ->
                 val sel = tab == name
                 Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
-                    .background(if (sel) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
+                    .background(if (sel) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
                     .clickable { onTab(name) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
