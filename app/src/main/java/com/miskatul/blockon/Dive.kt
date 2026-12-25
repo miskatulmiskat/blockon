@@ -805,10 +805,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 easing = androidx.compose.animation.core.LinearEasing)), label = "studyWavePhase")
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val ring = 10.dp.toPx(); val r = size.minDimension / 2 - ring
+            val ring = 10.dp.toPx(); val r = size.toPx() / 2 - ring
             val inner = r - ring * 0.7f
             drawCircle(Ocean.Card, inner)
-            clipPath(Path().apply { addOval(Rect(center, inner)) }) {
+            clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, inner)) }) {
                 val level = waterFrac.coerceIn(0f, 1f)
                 val top = center.y + inner - 2 * inner * level
                 val water = Path().apply {
