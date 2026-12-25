@@ -1,3 +1,14 @@
+# BlockOn 4.17.0 (versionCode 421)
+
+- Synced the 6 GitHub main-only v4.16.0 compile fixes into local source (extra parentheses, StudyRing size/Rect, fmtClockMinOfDay, limit block branch) so a zip deploy no longer regresses them.
+- Sleep/Sleeping routine: no Bag, no Home — only calls, shade and the routine screen. Emergency keys: 2 per week, one key unlocks 15 minutes (shown on the sleep block screen and in Shield).
+- Focus/Study: Home/Recents return at once, only Bag apps work. Study on = Focus mode (Bag only, no Home) until Pause/Stop & Save; Table timer stays the study face, Pomodoro break opens apps.
+- Split-screen fix: BlockOn activities are non-resizeable (no split/PiP pane over the focus page) and the window guard now counts any visible split pane (>=12% of screen) even unfocused.
+- Shield locked while a routine/focus/study session runs: routine/limit/website/Reels/cycle edit, delete and switches cannot be changed until it ends.
+- Cycle limit (Shield, custom): limited apps + Reels usable X min (default 5), then blocked Y min (default 15), repeat; total cap per day (default 60 min) = full block till tomorrow. Cycle block screen shows opens-again time.
+- Congratulations + Exit: session/routine finishing in Bag/Home shows once on next BlockOn/Table open (pending cleared, never stale); Pomodoro pending minutes = focus x cycles.
+- Consistency: one filled orange button per Shield screen, danger only for delete/reset, Ocean.Aqua renamed DeepOrange, Table controls in reserved areas (never over cards/seconds), Study Today/Goal includes running elapsed, site Download links to releases/latest.
+
 # BlockOn 4.16.0 (versionCode 420)
 
 - One theme for the whole app (ui/Theme.kt, no hard-coded colours elsewhere): flat background #0C0A0A, card #171212 with 1dp #2C221E border, orange #FF8A2B (main button / selected tab & chip / active switch), deep orange #F4511E (progress rings, charts, water), text #FFF4EA, muted #A89B93, danger #FF4D5E for delete/reset only. Text on orange is dark #1A0E05; no brown/blue gradients, no orange borders on unselected cards. Splash, onboarding, sheets, dialogs, block screens, weekly report and download site follow it; landscape table timer is black #000000 with theme cards. Colours/styling only — features, layouts, tabs, data and logic unchanged except the Study/Table/block screens below.

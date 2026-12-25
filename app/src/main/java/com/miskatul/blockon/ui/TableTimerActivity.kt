@@ -388,6 +388,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     }
     /** Exit stops and saves the study time, and stops the local Pomodoro. */
     fun stopAndExit() {
+        Prefs.clearSessionFinishedPending(ctx)
         if (congratulations == null) {
             // Only stop study that this landscape was counting; a
             // paused leftover from elsewhere is left untouched.
@@ -550,6 +551,15 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             }
         }
     }
+    LaunchedEffect(Unit) {
+        if (congratulations == null && Prefs.sessionEnd(ctx) <= 0 &&
+            Prefs.sessionFinishedPending(ctx)) {
+            congratulations = Prefs.lastSessionFinishedMinutes(ctx).coerceAtLeast(1)
+            congratulationsIsSession = true
+            Prefs.clearSessionFinishedPending(ctx)
+            controls = true; panel = false
+        }
+    }
     BackHandler { if (panel) panel = false else backToApp() }
 
     // ---- what the face shows ----
@@ -571,7 +581,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     }
     val calNow = Calendar.getInstance().apply { timeInMillis = now }
     val clockH = calNow.get(Calendar.HOUR).let { if (it == 0) 12 else it }
-    val hh = (if (clockMode) clockH else totalSeconds / 3600).toString().padStart(2, '0')
+    val hh = (if (clockMode) clockH else (totalSeconds / 3600).coerceAtMost(99)).toString().padStart(2, '0')
     val mm = (if (clockMode) calNow.get(Calendar.MINUTE) else (totalSeconds / 60) % 60)
         .toString().padStart(2, '0')
     val ss = (if (clockMode) calNow.get(Calendar.SECOND) else totalSeconds % 60)
@@ -606,10 +616,10 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         // auto-hide; nothing shifts.
         val gap = 18.dp
         val cardW = (maxWidth - gap - 24.dp) / 2
-        val cardH = (maxHeight - 96.dp).coerceAtLeast(150.dp)
+        val cardH = (maxHeight - 196.dp).coerceAtLeast(150.dp)
         val fontSize = minOf(cardW.value * 0.735f, cardH.value * 0.80f)
             .toInt().coerceIn(64, 420)
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 80.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TableChip(SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)))
                 Spacer(Modifier.weight(1f))
@@ -709,7 +719,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         AnimatedVisibility(controls || panel, Modifier.fillMaxSize(),
             enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
-                Row(Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 12.dp)
+                Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)
                     .height(40.dp).clip(RoundedCornerShape(999.dp)).background(ControlBg)
                     .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { stopAndExit() }.padding(horizontal = 14.dp),
@@ -721,7 +731,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                 }
                 if (canSetPomodoro) Box(Modifier.align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 34.dp)) {
+                    .padding(start = 12.dp, bottom = 16.dp)) {
                     ControlPill(if (pomoRunning) "$pomoPhase · $pomoCycle/$cycleInput"
                                 else "Pomodoro", highlighted = pomoRunning) {
                         panel = !panel; poke()
@@ -729,10 +739,10 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                 }
                 if (mode == "study" || studyRunning || elapsedMs > 0)
                     Box(Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 34.dp)) {
+                        .padding(end = 12.dp, bottom = 16.dp)) {
                         ControlPill("Save") { saveStudy() }
                     }
-                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
                     .clip(RoundedCornerShape(999.dp)).background(Ocean.Black.copy(alpha = .82f))
                     .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                     .padding(6.dp),
@@ -770,12 +780,12 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     Text(
                         if (congratulationsIsSession) "${congratulations} min added."
                         else "${congratulations} min Pomodoro complete.",
-                        color = Ocean.Aqua, fontSize = 17.sp,
+                        color = Ocean.DeepOrange, fontSize = 17.sp,
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                     if (congratulationsStudy > 0) {
                         Spacer(Modifier.height(4.dp))
                         Text("Study: $congratulationsStudy min saved",
-                            color = Ocean.Aqua, fontSize = 15.sp, fontFamily = SpaceGrotesk)
+                            color = Ocean.DeepOrange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text("Streak: ${Prefs.streak(ctx)} " +

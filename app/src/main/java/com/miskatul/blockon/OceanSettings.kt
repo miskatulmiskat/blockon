@@ -406,7 +406,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.16.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.17.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -452,7 +452,7 @@ private fun badgeLabel(min: Int): String = when {
             val waitUntil = Prefs.getLong(ctx, "pinResetAt")
             Spacer(Modifier.height(14.dp))
             if (waitUntil > System.currentTimeMillis())
-                T("PIN reset available in ${((waitUntil - System.currentTimeMillis()) / 3600000) + 1} hours", 13, Ocean.Danger)
+                T("PIN reset available in ${((waitUntil - System.currentTimeMillis()) / 3600000) + 1} hours", 13, Ocean.Orange)
             else if (waitUntil > 0) PrimaryBtn("Reset PIN now", Modifier.fillMaxWidth()) {
                 Prefs.setPin(ctx, ""); Prefs.setLong(ctx, "pinResetAt", 0); pinUnlocked = true; toast(ctx, "PIN removed")
             } else GhostBtn("Forgot PIN", color = Ocean.Orange) {
@@ -592,7 +592,7 @@ private fun badgeLabel(min: Int): String = when {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                if (Prefs.sessionActive(ctx)) T("Reset is not available during a Strict dive.", 13, Ocean.Danger, true)
+                if (Prefs.sessionActive(ctx)) T("Reset is not available during a Strict dive.", 13, Ocean.Orange, true)
                 else {
                     HoldButton("Hold to reset all data", 3, danger = true, heightDp = 46) {
                         Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack()
@@ -605,7 +605,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.16.0") {}
+                CompactRow("Version", "4.17.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }

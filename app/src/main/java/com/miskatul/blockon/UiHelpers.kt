@@ -170,7 +170,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth().height(heightDp.dp).clip(RoundedCornerShape(999.dp))
-        .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f))
+        .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f)))
                     else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
         .pointerInput(seconds) {

@@ -124,6 +124,120 @@ object Prefs {
             }
         }
     }
+
+    fun isSleepRoutine(r: Routine): Boolean {
+        val n = r.name.lowercase()
+        return listOf("sleep", "night", "ঘুম", "রাত").any { it in n }
+    }
+    fun routinesActiveNow(c: Context): List<Routine> {
+        val cal = Calendar.getInstance(); val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return routines(c).filter { r ->
+            if (!r.on) false else {
+                val prevDow = if (dow == 1) 7 else dow - 1
+                if (r.startMin <= r.endMin) dow in r.days && mins in r.startMin until r.endMin
+                else (dow in r.days && mins >= r.startMin) || (prevDow in r.days && mins < r.endMin)
+            }
+        }
+    }
+    fun sleepRoutineActiveNow(c: Context): Routine? =
+        routinesActiveNow(c).firstOrNull { isSleepRoutine(it) }
+    // Emergency keys: 2 per week (Mon-Sun). One key unlocks a sleep
+    // routine for 15 minutes; Bag/Home stay locked otherwise.
+    private fun emergencyWeekKey(): String {
+        val cal = Calendar.getInstance()
+        val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun .. 7 Sat
+        val back = if (dow == 1) 6 else dow - 2 // days since Monday
+        cal.add(Calendar.DATE, -back)
+        return dayKey(cal.timeInMillis)
+    }
+    fun emergencyKeysLeft(c: Context): Int {
+        if (getStr(c, "emergencyWeek") != emergencyWeekKey()) return 2
+        return (2 - getInt(c, "emergencyUsed")).coerceIn(0, 2)
+    }
+    fun emergencyUntil(c: Context) = getLong(c, "emergencyUntilMs")
+    fun emergencyUnlocked(c: Context) = emergencyUntil(c) > System.currentTimeMillis()
+    fun useEmergencyKey(c: Context, minutes: Int = 15): Boolean {
+        if (emergencyUnlocked(c)) return true
+        val left = emergencyKeysLeft(c)
+        if (left <= 0) return false
+        p(c).edit().putString("emergencyWeek", emergencyWeekKey())
+            .putInt("emergencyUsed", 2 - left + 1)
+            .putLong("emergencyUntilMs", System.currentTimeMillis() + minutes * 60000L)
+            .commit()
+        return true
+    }
+    // Routine-end Congratulations pending (shown on next BlockOn open
+    // even if the user left via Bag/Back before the routine ended).
+    fun routineFinishedPending(c: Context) = getBool(c, "routineFinishedPending")
+    fun routineFinishedName(c: Context) = getStr(c, "routineFinishedName")
+    fun markRoutineFinished(c: Context, name: String) {
+        p(c).edit().putBoolean("routineFinishedPending", true)
+            .putString("routineFinishedName", name).apply()
+    }
+    fun clearRoutineFinishedPending(c: Context) =
+        p(c).edit().putBoolean("routineFinishedPending", false).apply()
+
+    // ---- Cycle limit (app limits + Reels): use X min, blocked Y min,
+    // repeat; once total use today reaches the cap, blocked all day.
+    // Custom X/Y/cap in Shield. Defaults 5 / 15 / 60.
+    fun cycleOn(c: Context) = getBool(c, "cycleOn", true)
+    fun cycleAllowMin(c: Context) = getInt(c, "cycleAllowMin", 5).coerceIn(1, 120)
+    fun cycleBlockMin(c: Context) = getInt(c, "cycleBlockMin", 15).coerceIn(1, 240)
+    fun cycleCapMin(c: Context) = getInt(c, "cycleCapMin", 60).coerceIn(5, 720)
+    private fun cyclePrefKey(key: String) = "cycle_" + key.replace(Regex("[^A-Za-z0-9]"), "_")
+    /**
+     * Tick cycle usage for [key] while it is on screen. Returns 0 when
+     * allowed, the blocked-until timestamp during a block phase, or -1
+     * when today's total cap is reached (full block till tomorrow).
+     */
+    @Synchronized fun cycleTick(c: Context, key: String): Long {
+        val now = System.currentTimeMillis()
+        val pk = cyclePrefKey(key)
+        val today = dayKey(now)
+        var total = 0L; var segLeft = cycleAllowMin(c) * 60000L
+        var blockedUntil = 0L; var lastTick = now
+        try {
+            val o = JSONObject(getStr(c, pk, "{}"))
+            if (o.optString("day") == today) {
+                total = o.optLong("total"); segLeft = o.optLong("segLeft", segLeft)
+                blockedUntil = o.optLong("blockedUntil"); lastTick = o.optLong("lastTick", now)
+            }
+        } catch (_: Exception) {}
+        fun save() {
+            val o = JSONObject(); o.put("day", today); o.put("total", total)
+            o.put("segLeft", segLeft); o.put("blockedUntil", blockedUntil)
+            o.put("lastTick", now); setStr(c, pk, o.toString())
+        }
+        if (total >= cycleCapMin(c) * 60000L) { save(); return -1L }
+        if (blockedUntil > now) { save(); return blockedUntil }
+        if (blockedUntil in 1..now) { // block phase over: fresh segment
+            blockedUntil = 0; segLeft = cycleAllowMin(c) * 60000L; lastTick = now
+        }
+        val elapsed = (now - lastTick).coerceIn(0L, 10000L)
+        total += elapsed; segLeft -= elapsed
+        if (total >= cycleCapMin(c) * 60000L) { save(); return -1L }
+        if (segLeft <= 0) {
+            blockedUntil = now + cycleBlockMin(c) * 60000L
+            segLeft = cycleAllowMin(c) * 60000L
+            save(); return blockedUntil
+        }
+        save(); return 0L
+    }
+    fun cycleBlockedUntil(c: Context, key: String): Long {
+        return try {
+            val o = JSONObject(getStr(c, cyclePrefKey(key), "{}"))
+            if (o.optString("day") == dayKey(System.currentTimeMillis()))
+                o.optLong("blockedUntil") else 0L
+        } catch (_: Exception) { 0L }
+    }
+    fun cycleTotalMinToday(c: Context, key: String): Int {
+        return try {
+            val o = JSONObject(getStr(c, cyclePrefKey(key), "{}"))
+            if (o.optString("day") == dayKey(System.currentTimeMillis()))
+                (o.optLong("total") / 60000L).toInt() else 0
+        } catch (_: Exception) { 0 }
+    }
     fun scheduleRoutines(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java) ?: return
         routines(c).forEachIndexed { idx, r ->
@@ -198,13 +312,21 @@ object Prefs {
      * runs once the stored end has actually been reached, which is what
      * finishes the session at 00 even if the service/alarm was killed.
      */
+    fun studyFocusBlocking(c: Context): Boolean {
+        if (!studyTimerRunning(c)) return false
+        val onBreak = getBool(c, "tablePomoRunning") &&
+            !getBool(c, "tablePomoPaused") &&
+            getStr(c, "tablePomoPhase", "Focus") == "Break"
+        return !onBreak
+    }
     fun sessionBlockingNow(c: Context): Boolean {
         val end = sessionEnd(c)
-        if (end <= 0) return false
+        if (end <= 0) return studyFocusBlocking(c)
         if (end <= System.currentTimeMillis()) {
             if (!reconcileSession(c)) return false
         }
-        return !(isPomodoroBreak(c) && getBool(c, "pomoAppsOpenBreak", true))
+        if (!(isPomodoroBreak(c) && getBool(c, "pomoAppsOpenBreak", true))) return true
+        return studyFocusBlocking(c)
     }
     /** Minutes of the just-finished session, for the Congratulations UI. */
     fun lastSessionFinishedMinutes(c: Context) = getInt(c, "lastSessionFinishedMinutes")
@@ -320,7 +442,11 @@ object Prefs {
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
             .putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false)
             .putBoolean("sessionFinishedPending", completed && !onBreak)
-            .putInt("lastSessionFinishedMinutes", if (completed && !onBreak) actualMin else 0)
+            .putInt("lastSessionFinishedMinutes", if (completed && !onBreak)
+                if (getBool(c, "sessionPomodoro"))
+                    getInt(c, "pomoFocus", actualMin).coerceIn(1, 240) *
+                        getInt(c, "pomoCycles", 1).coerceIn(1, 12)
+                else actualMin else 0)
             .putLong("lastSessionFinishedEndMs", if (completed) scheduledEnd else 0)
             .putLong("lastSessionFinishedAtMs", now).commit()
         cancelSessionAlarm(c)

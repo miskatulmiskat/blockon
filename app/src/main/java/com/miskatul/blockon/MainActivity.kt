@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Prefs.scheduleRoutines(this)
         if (Prefs.sessionRunning(this)) FocusService.start(this)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.Aqua, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.DeepOrange, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
     }
     override fun onResume() { super.onResume(); if (Prefs.sessionRunning(this)) FocusService.start(this) }
 }
@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     OceanBg {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             LogoImage(110); Spacer(Modifier.height(18.dp))
-            T("BlockOn", 38, Ocean.Text, true); T("Break your addiction", 16, Ocean.Aqua)
+            T("BlockOn", 38, Ocean.Text, true); T("Break your addiction", 16, Ocean.DeepOrange)
             Spacer(Modifier.height(24.dp)); T("by Miskatul Miskat", 13, Ocean.Muted)
         }
     }
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                         val s = slides[step - 1]
                         Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
                             .border(1.dp, Ocean.Border, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(s.first, null, tint = Ocean.Aqua, modifier = Modifier.size(50.dp))
+                            Icon(s.first, null, tint = Ocean.DeepOrange, modifier = Modifier.size(50.dp))
                         }
                         Spacer(Modifier.height(18.dp))
                         T(s.second, 27, Ocean.Text, true); Spacer(Modifier.height(8.dp)); T(s.third, 15, Ocean.Muted)
@@ -170,13 +170,13 @@ class MainActivity : ComponentActivity() {
         delay(600); checkAndAdvance() // already allowed before onboarding: skip ahead
         while (true) { delay(700); checkAndAdvance() }
     }
-    ShieldMark(Modifier.size(84.dp), if (granted) Ocean.Aqua else Ocean.Orange)
+    ShieldMark(Modifier.size(84.dp), if (granted) Ocean.DeepOrange else Ocean.Orange)
     Spacer(Modifier.height(14.dp))
     T(names[index], 26, Ocean.Text, true)
     Spacer(Modifier.height(6.dp)); T(reasons[index], 15, Ocean.Muted)
     Spacer(Modifier.height(16.dp))
     OceanCard {
-        T("How to allow", 14, Ocean.Aqua, true)
+        T("How to allow", 14, Ocean.DeepOrange, true)
         Spacer(Modifier.height(8.dp))
         guides[index].forEachIndexed { i, line ->
             Row(Modifier.padding(vertical = 4.dp)) {
@@ -188,17 +188,17 @@ class MainActivity : ComponentActivity() {
         }
         if (index == 0) {
             Spacer(Modifier.height(8.dp))
-            T("Greyed out (Android 13+ APK install)? Tap the switch once, then App info → ⋮ → Allow restricted settings, then come back.", 13, Ocean.Aqua)
+            T("Greyed out (Android 13+ APK install)? Tap the switch once, then App info → ⋮ → Allow restricted settings, then come back.", 13, Ocean.DeepOrange)
         }
         val brand = android.os.Build.MANUFACTURER.lowercase()
         if (index == 5 && brand in listOf("xiaomi", "oppo", "vivo", "huawei", "samsung", "redmi", "realme")) {
             Spacer(Modifier.height(8.dp))
-            T("On ${android.os.Build.MANUFACTURER}: also allow Autostart / background running for BlockOn in battery settings.", 13, Ocean.Aqua)
+            T("On ${android.os.Build.MANUFACTURER}: also allow Autostart / background running for BlockOn in battery settings.", 13, Ocean.DeepOrange)
         }
     }
     Spacer(Modifier.height(18.dp))
     if (granted) {
-        T("✓ Allowed", 18, Ocean.Aqua, true); Spacer(Modifier.height(12.dp))
+        T("✓ Allowed", 18, Ocean.DeepOrange, true); Spacer(Modifier.height(12.dp))
         // Manual Continue always works on the last step: auto-advance may
         // already have set `advanced`, and finish() is idempotent, so a tap
         // here must never be a dead button.
@@ -288,7 +288,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
     Spacer(Modifier.height(10.dp))
     T(if (bag.size >= 4) "Bag full — remove one to add another" else "Add up to ${4 - bag.size} more apps",
-        14, Ocean.Aqua, true)
+        14, Ocean.DeepOrange, true)
     bag.forEach { pkg ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
@@ -307,7 +307,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
             else saveBag((bag + app.pkg).toMutableSet())
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp)); T(app.label, 16, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.Aqua, true)
+            AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp)); T(app.label, 16, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.DeepOrange, true)
         }
         Spacer(Modifier.height(6.dp))
     }
@@ -320,6 +320,49 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var page by remember { mutableStateOf<String?>(null) } // Support, About, Settings, Guide
     val sessionRunning = Prefs.sessionRunning(ctx)
     var showSession by remember { mutableStateOf(sessionRunning) }
+    // Congratulations that finished while user was in Bag/Home:
+    // show once on next BlockOn open, then clear (never stale).
+    var pendingCongrats by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        pendingCongrats = when {
+            Prefs.sessionFinishedPending(ctx) -> {
+                val m = Prefs.lastSessionFinishedMinutes(ctx)
+                Prefs.clearSessionFinishedPending(ctx)
+                "$m min complete. Well done!"
+            }
+            Prefs.routineFinishedPending(ctx) -> {
+                val n = Prefs.routineFinishedName(ctx)
+                Prefs.clearRoutineFinishedPending(ctx)
+                "$n routine complete. Well done!"
+            }
+            else -> null
+        }
+    }
+    // Sleep routine: no homepage. Block screen (emergency key) instead.
+    var sleepTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(5000); sleepTick++ } }
+    val sleepRoutine = remember(sleepTick) { Prefs.sleepRoutineActiveNow(ctx) }
+    if (sleepRoutine != null && !Prefs.emergencyUnlocked(ctx)) {
+        LaunchedEffect(sleepRoutine.id) {
+            try {
+                ctx.startActivity(Intent(ctx, BlockActivity::class.java)
+                    .putExtra("reason", "routine").putExtra("key", ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            } catch (_: Exception) {}
+        }
+        OceanBg {
+            Column(Modifier.fillMaxSize().padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                LogoImage(84); Spacer(Modifier.height(16.dp))
+                T("🌙 ${sleepRoutine.name}", 26, Ocean.Text, true)
+                Spacer(Modifier.height(8.dp))
+                T("Sleep mode · Bag and Home are locked", 15, Ocean.Muted)
+                T("Emergency keys: ${Prefs.emergencyKeysLeft(ctx)}/2 this week", 14, Ocean.Orange, true)
+            }
+        }
+        return
+    }
     LaunchedEffect(sessionRunning) { if (sessionRunning) showSession = true }
     BackHandler {
         when { page != null -> page = null; showSession && !sessionRunning -> showSession = false; tab != "Dive" -> tab = "Dive" }
@@ -345,6 +388,12 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (page == null && !showSession && !imeVisible) BottomBar(tab) { tab = it }
         }
+    }
+    if (pendingCongrats != null) {
+        AlertDialog(onDismissRequest = { pendingCongrats = null }, containerColor = Ocean.Card,
+            title = { T("Congratulations! 🎉", 22, Ocean.Text, true) },
+            text = { T(pendingCongrats!!, 15, Ocean.Muted) },
+            confirmButton = { PrimaryBtn("Exit") { pendingCongrats = null; bump() } })
     }
 }
 

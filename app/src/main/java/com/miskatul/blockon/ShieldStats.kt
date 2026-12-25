@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
@@ -160,9 +159,20 @@ fun routineDurationMin(r: Routine): Int =
     var pauseExpanded by remember { mutableStateOf(false) } // app list collapsed by default
     var pauseApps by remember(refresh) { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
     val activeRoutineId = remember(routines, refresh) { Prefs.routineActiveNow(ctx)?.id }
+    // While a routine / focus / study session is running, Shield
+    // cannot be edited or deleted out from under it.
+    val shieldLocked = activeRoutineId != null || Prefs.sessionBlockingNow(ctx)
+    var cycleOn by remember(refresh) { mutableStateOf(Prefs.cycleOn(ctx)) }
+    var cycleAllow by remember(refresh) { mutableStateOf(Prefs.cycleAllowMin(ctx)) }
+    var cycleBlock by remember(refresh) { mutableStateOf(Prefs.cycleBlockMin(ctx)) }
+    var cycleCap by remember(refresh) { mutableStateOf(Prefs.cycleCapMin(ctx)) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Shield", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (shieldLocked) CompactCard {
+                T("🔒 Locked while routine / focus is running", 14, Ocean.Orange, true)
+                T("Edit and delete unlock when it ends. Sleep routine: no Bag, no Home · emergency keys ${Prefs.emergencyKeysLeft(ctx)}/2 this week.", 12, Ocean.Muted)
+            }
             // 1) Routines first
             SectionTitle("Routines")
             if (routines.isEmpty()) EmptyState("No routines yet.")
@@ -188,21 +198,32 @@ fun routineDurationMin(r: Routine): Int =
                                 12, if (activeNow) Ocean.Orange else Ocean.Muted)
                         }
                         OceanSwitch(r.on) { v ->
-                            routines = routines.map { if (it.id == r.id) it.copy(on = v) else it }.toMutableList()
-                            Prefs.setRoutines(ctx, routines)
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else {
+                                routines = routines.map { if (it.id == r.id) it.copy(on = v) else it }.toMutableList()
+                                Prefs.setRoutines(ctx, routines)
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Spacer(Modifier.weight(1f))
-                        SmallBtn("Edit", Ocean.Orange) { showRoutine = r }
+                        SmallBtn("Edit", Ocean.Orange) {
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else showRoutine = r
+                        }
                         SmallBtn("Delete", Ocean.Danger) {
-                            routines = routines.filter { it.id != r.id }.toMutableList(); Prefs.setRoutines(ctx, routines)
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else {
+                                routines = routines.filter { it.id != r.id }.toMutableList(); Prefs.setRoutines(ctx, routines)
+                            }
                         }
                     }
                 }
             }
-            PrimaryBtn("+ Add routine", Modifier.fillMaxWidth()) { newRoutine = true }
+            PrimaryBtn("+ Add routine", Modifier.fillMaxWidth(), enabled = !shieldLocked) {
+                if (!shieldLocked) newRoutine = true
+            }
 
             // 2) App limits
             SectionTitle("App limits")
@@ -230,8 +251,12 @@ fun routineDurationMin(r: Routine): Int =
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Spacer(Modifier.weight(1f))
-                        SmallBtn("Edit", Ocean.Orange) { editLimit = pkg }
+                        SmallBtn("Edit", Ocean.Orange) {
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else editLimit = pkg
+                        }
                         SmallBtn("Delete", Ocean.Danger) {
+                            if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
                             deletedLimit = Triple(pkg, limitMin, openLimit)
                             limits = limits.toMutableMap().apply { remove(pkg) }; Prefs.setLimits(ctx, limits)
                             val om = Prefs.openLimits(ctx); om.remove(pkg); Prefs.setOpenLimits(ctx, om)
@@ -253,14 +278,66 @@ fun routineDurationMin(r: Routine): Int =
                     }
                 }
             }
-            PrimaryBtn("+ Add app limit", Modifier.fillMaxWidth()) { showAddLimit = true }
+            GhostBtn("+ Add app limit", Modifier.fillMaxWidth()) {
+                if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                else showAddLimit = true
+            }
+            // Cycle limit: custom use/block, total cap = full block
+            SectionTitle("Cycle limit")
+            CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("Cycle limit · apps + Reels", 17, Ocean.Text, true)
+                        T("Use, then blocked, repeat. Total cap = blocked all day.", 12, Ocean.Muted)
+                    }
+                    OceanSwitch(cycleOn) { v ->
+                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                        else { cycleOn = v; Prefs.setBool(ctx, "cycleOn", v) }
+                    }
+                }
+                if (cycleOn) {
+                    Spacer(Modifier.height(8.dp))
+                    listOf(
+                        Triple("Use", cycleAllow, "cycleAllowMin"),
+                        Triple("Blocked", cycleBlock, "cycleBlockMin"),
+                        Triple("Total cap / day", cycleCap, "cycleCapMin")
+                    ).forEach { (label, value, key) ->
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 4.dp)) {
+                            T(label, 14, Ocean.Text, modifier = Modifier.weight(1f))
+                            SmallBtn("−", Ocean.Orange) {
+                                if (!shieldLocked) {
+                                    val nv = (value - if (key == "cycleCapMin") 15 else 1).coerceAtLeast(1)
+                                    Prefs.setInt(ctx, key, nv)
+                                    when (key) { "cycleAllowMin" -> cycleAllow = nv
+                                        "cycleBlockMin" -> cycleBlock = nv; else -> cycleCap = nv }
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            T(fmtMin(value), 15, Ocean.Orange, true)
+                            Spacer(Modifier.width(8.dp))
+                            SmallBtn("+", Ocean.Orange) {
+                                if (!shieldLocked) {
+                                    val nv = value + if (key == "cycleCapMin") 15 else 1
+                                    Prefs.setInt(ctx, key, nv)
+                                    when (key) { "cycleAllowMin" -> cycleAllow = nv
+                                        "cycleBlockMin" -> cycleBlock = nv; else -> cycleCap = nv }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // 3) Websites
             SectionTitle("Websites")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Block websites", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(websiteBlock) { websiteBlock = it; Prefs.setBool(ctx, "websiteBlock", it) }
+                    OceanSwitch(websiteBlock) {
+                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                        else { websiteBlock = it; Prefs.setBool(ctx, "websiteBlock", it) }
+                    }
                 }
                 if (websites.isEmpty()) T("No websites blocked yet.", 12, Ocean.Muted)
                 websites.forEach { site ->
@@ -289,7 +366,10 @@ fun routineDurationMin(r: Routine): Int =
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Block Reels / Shorts", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(reelsBlock) { reelsBlock = it; Prefs.setBool(ctx, "reelsBlock", it) }
+                    OceanSwitch(reelsBlock) {
+                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                        else { reelsBlock = it; Prefs.setBool(ctx, "reelsBlock", it) }
+                    }
                 }
             }
 
@@ -499,7 +579,7 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {
                     if (goalFrac > 0f) Box(Modifier.fillMaxWidth(goalFrac).fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                        .background(SolidColor(Ocean.DeepOrange)))
+                        .background(SolidColor(Ocean.DeepOrange))
                 }
                 Spacer(Modifier.height(8.dp))
                 val diff = weekStudy - lastWeek

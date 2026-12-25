@@ -123,6 +123,20 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         if (Prefs.sessionBlockingNow(this@BlockOnAccessibilityService)) checkWindows()
                     }
                     else -> {
+                        // Routine just ended while user was elsewhere:
+                        // remember it so Congratulations + Exit shows on
+                        // the next BlockOn open instead of being lost.
+                        val lastRoutine = Prefs.getStr(this@BlockOnAccessibilityService, "lastRoutineName")
+                        if (lastRoutine.isNotEmpty() &&
+                            Prefs.routineActiveNow(this@BlockOnAccessibilityService) == null) {
+                            Prefs.markRoutineFinished(this@BlockOnAccessibilityService, lastRoutine)
+                            Prefs.setStr(this@BlockOnAccessibilityService, "lastRoutineName", "")
+                        }
+                        // Sleep routine locks Bag and Home too.
+                        if (sleepLocked() && foreground != packageName &&
+                            !CallGuard.isCallScreen(this@BlockOnAccessibilityService, foreground)) {
+                            showBlock("routine", foreground, force = true)
+                        }
                         // No session: a routine/limit may still begin while
                         // the user stays inside one app with no events.
                         val fg = foreground
@@ -132,7 +146,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             now - lastRecheckAt >= 4000
                         ) {
                             lastRecheckAt = now
-                            enforce(fg, countOpen = false, fromOpen = false)
+                            if (!enforce(fg, countOpen = false, fromOpen = false) &&
+                                fg in reelsApps) scanContent(fg)
                         }
                     }
                 }
@@ -147,6 +162,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
         handler.postDelayed(watchdog, 1000)
     }
 
+    /** Sleep/Sleeping routine active and no emergency unlock running:
+     *  no Bag, no Home — only calls, shade and the routine screen. */
+    private fun sleepLocked(): Boolean =
+        Prefs.sleepRoutineActiveNow(this) != null && !Prefs.emergencyUnlocked(this)
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
@@ -154,6 +174,22 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val cls = event.className?.toString() ?: ""
         val type = event.eventType
         val bag = Prefs.bag(this)
+
+        // Sleep routine first: Bag and Home are locked too. Only the
+        // call screen, shade/keyboard and BlockOn itself are exempt.
+        if (sleepLocked() && pkg != packageName &&
+            !CallGuard.isCallScreen(this, pkg) &&
+            !Apps.isKeyboard(this, pkg) && !isKeyboardClass(cls) &&
+            !isShade(pkg, cls)) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                isVisibleAppWindow(pkg)) {
+                foreground = pkg
+                showBlock("routine", pkg, force = true)
+                scheduleWindowCheck(400)
+            }
+            return
+        }
 
         // Bag first: a bag app's own internal gallery/settings/keyboard
         // surfaces keep the bag package and stay fully usable.
@@ -307,7 +343,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      * and tiny bubbles/toasts do not kick the user out of the bag.
      */
     private fun checkWindows() {
-        if (!sessionBlocking()) return
+        if (!sessionBlocking() && !sleepLocked()) return
         val now = System.currentTimeMillis()
         if (now - lastWindowCheckAt < 150) {
             scheduleWindowCheck(160 - (now - lastWindowCheckAt))
@@ -330,7 +366,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 val root = try { w.root } catch (_: Exception) { null } ?: continue
                 val wpkg = root.packageName?.toString() ?: continue
                 try { w.getBoundsInScreen(bounds) } catch (_: Exception) { continue }
-                if (wpkg == packageName || wpkg in bag || CallGuard.isCallScreen(this, wpkg)) {
+                if (wpkg == packageName || (wpkg in bag && !sleepLocked()) ||
+                    CallGuard.isCallScreen(this, wpkg)) {
                     if (safeCover == null && (w.isFocused || w.isActive)) safeCover = Rect(bounds)
                     continue
                 }
@@ -338,16 +375,28 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (wpkg.startsWith("com.android.systemui")) continue // shade over session/bag
                 val area = bounds.width().toLong() * bounds.height().toLong()
                 val frac = if (screenArea > 0) area.toDouble() / screenArea else 1.0
-                if (!w.isFocused && !w.isActive && safeCover != null && area > 0) {
+                if (!w.isFocused && !w.isActive && safeCover != null && area > 0 && frac < 0.12) {
                     val inter = Rect(bounds)
                     if (inter.intersect(safeCover) &&
-                        inter.width().toLong() * inter.height().toLong() * 20 >= area * 17
-                    ) continue // >=85% covered by bag/session/call above it
+                        inter.width().toLong() * inter.height().toLong() * 50 >= area * 49
+                    ) continue // >=98% covered: truly hidden background window.
+                    // A split-screen pane (>=12% of screen) over the focus
+                    // page is visible and usable, so it always counts.
                 }
                 if (Apps.isLauncher(this, wpkg)) {
                     // Home/recents visible with no bag/session above it.
-                    if (frac > 0.25) { relaunchSession(); return }
+                    if (frac > 0.12) {
+                        if (sleepLocked()) showBlock("routine", wpkg, force = true)
+                        else relaunchSession()
+                        return
+                    }
                     continue
+                }
+                if (sleepLocked() && wpkg in bag) {
+                    foreground = wpkg
+                    showBlock("routine", wpkg, force = true)
+                    scheduleWindowCheck(500)
+                    return
                 }
                 // Focused/active windows always count; an unfocused one
                 // (OEM floating window) must be large enough to use.
@@ -444,8 +493,16 @@ class BlockOnAccessibilityService : AccessibilityService() {
             sessionBlocking() && pkg !in bag -> { showBlock("session", pkg); return true }
             else -> {
                 val routine = Prefs.routineActiveNow(this)
+                if (routine != null) Prefs.setStr(this, "lastRoutineName", routine.name)
+                if (sleepLocked()) { showBlock("routine", pkg); return true }
                 if (routine != null && (routine.apps.isEmpty() || pkg in routine.apps) && pkg !in bag) {
                     showBlock("routine", pkg); return true
+                }
+                // Cycle limit for limited apps: use X, blocked Y, repeat;
+                // total cap today = full block. Runs before daily limit.
+                if (Prefs.cycleOn(this) && Prefs.limits(this).containsKey(pkg)) {
+                    val cycle = Prefs.cycleTick(this, "app:$pkg")
+                    if (cycle != 0L) { showBlock("cycle", pkg); return true }
                 }
                 val limit = Prefs.limits(this)[pkg]
                 val openLimit = Prefs.openLimits(this)[pkg]
@@ -582,7 +639,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
             }
         }
         when {
-            reelsHit -> showBlock("reels", pkg)
+            reelsHit -> {
+                // Cycle limit: Reels allowed X min, then blocked Y min;
+                // total cap today = full block.
+                if (Prefs.cycleOn(this)) {
+                    val cycle = Prefs.cycleTick(this, "reels")
+                    if (cycle != 0L) showBlock("cycle", "reels")
+                } else showBlock("reels", pkg)
+            }
             siteHit != null -> showBlock("website", siteHit)
         }
     }
@@ -723,6 +787,11 @@ class BlockOnReceiver : BroadcastReceiver() {
                 } else FocusService.stop(c)
             }
             "routine" -> {
+                val lastRoutine = Prefs.getStr(c, "lastRoutineName")
+                if (lastRoutine.isNotEmpty() && Prefs.routineActiveNow(c) == null) {
+                    Prefs.markRoutineFinished(c, lastRoutine)
+                    Prefs.setStr(c, "lastRoutineName", "")
+                }
                 if (Prefs.getBool(c, "remindRoutine", true)) {
                     val r = Prefs.routineActiveNow(c)
                     Notify.show(

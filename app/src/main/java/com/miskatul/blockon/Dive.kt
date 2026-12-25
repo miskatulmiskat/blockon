@@ -80,7 +80,7 @@ import kotlin.math.sin
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
                 }
                 .clickable { onEdit?.invoke() }, contentAlignment = Alignment.Center) {
-                T("+", 22, Ocean.Aqua, true)
+                T("+", 22, Ocean.DeepOrange, true)
             }
         }
     }
@@ -104,7 +104,7 @@ import kotlin.math.sin
             T("Phone + ${bag.size}/4", 12, Ocean.Muted)
             if (onEdit != null) {
                 Spacer(Modifier.weight(1f))
-                T("Edit", 13, Ocean.Aqua, true, Modifier.clickable { onEdit() }.padding(start = 8.dp))
+                T("Edit", 13, Ocean.DeepOrange, true, Modifier.clickable { onEdit() }.padding(start = 8.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -574,9 +574,9 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         // Home and Study (never stretched full-page).
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val cardMod = Modifier.weight(1f).height(if (fillHeight) 158.dp else 122.dp)
-            PomoCard("FOCUS", fmtMin(focus), Icons.Filled.CenterFocusStrong, Ocean.Aqua, fillHeight, cardMod) { sheet = "focus" }
+            PomoCard("FOCUS", fmtMin(focus), Icons.Filled.CenterFocusStrong, Ocean.DeepOrange, fillHeight, cardMod) { sheet = "focus" }
             PomoCard("BREAK", fmtMin(breakMin), Icons.Filled.Coffee, Ocean.Orange, fillHeight, cardMod) { sheet = "break" }
-            PomoCard("CYCLES", "$cycles", Icons.Filled.Repeat, Ocean.Aqua, fillHeight, cardMod) { sheet = "cycles" }
+            PomoCard("CYCLES", "$cycles", Icons.Filled.Repeat, Ocean.DeepOrange, fillHeight, cardMod) { sheet = "cycles" }
         }
         if (fillHeight) {
             // One ready preset line fills the middle; Bag sits at the
@@ -610,7 +610,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                     .background(Ocean.Card)
                     .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { onAddManual() }, contentAlignment = Alignment.Center) {
-                    T("+ Add time manually", 15, Ocean.Aqua, true)
+                    T("+ Add time manually", 15, Ocean.DeepOrange, true)
                 }
                 Spacer(Modifier.height(9.dp))
             }
@@ -627,7 +627,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
     }
     when (sheet) {
-        "focus" -> WaveSelectSheet("Focus", focus, 5, 180, "min", Ocean.Aqua,
+        "focus" -> WaveSelectSheet("Focus", focus, 5, 180, "min", Ocean.DeepOrange,
             listOf(15, 25, 30, 45, 60, 90), { sheet = null }) {
             focus = it; Prefs.setInt(ctx, "pomoFocus", it); sheet = null
         }
@@ -635,7 +635,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             listOf(3, 5, 10, 15, 20, 30), { sheet = null }) {
             breakMin = it; Prefs.setInt(ctx, "pomoShort", it); sheet = null
         }
-        "cycles" -> WaveSelectSheet("Cycles", cycles, 1, 12, "", Ocean.Aqua,
+        "cycles" -> WaveSelectSheet("Cycles", cycles, 1, 12, "", Ocean.DeepOrange,
             listOf(2, 4, 6, 8, 10, 12), { sheet = null }) {
             cycles = it; Prefs.setInt(ctx, "pomoCycles", it); sheet = null
         }
@@ -898,8 +898,9 @@ private fun examDaysLeft(examMs: Long): Int {
         }
     }
     val streak = remember(refresh, manualTick, resumeTick) { Prefs.streak(ctx) }
-    val todayMs = remember(refresh, manualTick, resumeTick) {
-        Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true)
+    val todayMs = remember(refresh, manualTick, resumeTick, now) {
+        Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true) +
+            if (Prefs.studyTimerRunning(ctx)) Prefs.studyTimerElapsedMs(ctx, now) else 0L
     }
     val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
     val goalFrac = if (goalMin > 0) (todayMs.toFloat() / (goalMin * 60000f)).coerceIn(0f, 1f) else 0f
@@ -938,7 +939,8 @@ private fun examDaysLeft(examMs: Long): Int {
         toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
     }
     fun startStudy() {
-        // Tap only, no hold, no blocking: count study in landscape.
+        // Study on = Focus mode: Bag apps only, no Home, until
+        // Pause / Stop & Save. Table timer stays the study face.
         resumeStudyAndLocalPomodoro(ctx)
         ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
             .putExtra("mode", "study"))
@@ -1290,10 +1292,10 @@ private fun recordLockedStudy(ctx: Context): Int {
                 Spacer(Modifier.height(16.dp))
                 T("Congratulations! 🎉", 30, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
-                T("${finished} min added.", 17, Ocean.Aqua, true)
+                T("${finished} min added.", 17, Ocean.DeepOrange, true)
                 if (finishedStudy > 0) {
                     Spacer(Modifier.height(4.dp))
-                    T("Study: $finishedStudy min saved", 15, Ocean.Aqua)
+                    T("Study: $finishedStudy min saved", 15, Ocean.DeepOrange)
                 }
                 Spacer(Modifier.height(4.dp))
                 T("Streak: ${Prefs.streak(ctx)} ${if (Prefs.streak(ctx) == 1) "day" else "days"}",
@@ -1302,7 +1304,7 @@ private fun recordLockedStudy(ctx: Context): Int {
                 val unlock = listOf(1, 5, 10, 25, 50, 100).lastOrNull { hours >= it }
                 if (unlock != null) {
                     Spacer(Modifier.height(4.dp))
-                    T("Achievement unlocked at $unlock study hours 🏆", 15, Ocean.Aqua)
+                    T("Achievement unlocked at $unlock study hours 🏆", 15, Ocean.DeepOrange)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -1356,7 +1358,7 @@ private fun recordLockedStudy(ctx: Context): Int {
                 onBreak -> "Break time"
                 studyMode -> "Study dive"
                 else -> "Focus dive"
-            }, 15, Ocean.Aqua, true)
+            }, 15, Ocean.DeepOrange, true)
             Spacer(Modifier.weight(1f))
             if (pomodoro) Box(Modifier.clip(RoundedCornerShape(999.dp))
                 .background(Ocean.Card)
@@ -1398,10 +1400,10 @@ private fun recordLockedStudy(ctx: Context): Int {
                     val es = studyElapsedMs / 1000
                     T("Studying · " + String.format(Locale.US, "%02d:%02d:%02d",
                         es / 3600, es / 60 % 60, es % 60),
-                        13, Ocean.Aqua, true, Modifier.padding(top = 6.dp))
+                        13, Ocean.DeepOrange, true, Modifier.padding(top = 6.dp))
                 }
                 pomoRunning && !pomoPaused ->
-                    T("Study Pomodoro · break", 13, Ocean.Aqua, true, Modifier.padding(top = 6.dp))
+                    T("Study Pomodoro · break", 13, Ocean.DeepOrange, true, Modifier.padding(top = 6.dp))
                 studyElapsedMs > 0 -> {
                     val es = studyElapsedMs / 1000
                     T("Study paused · " + String.format(Locale.US, "%02d:%02d:%02d",
@@ -1409,7 +1411,7 @@ private fun recordLockedStudy(ctx: Context): Int {
                         13, Ocean.Muted, true, Modifier.padding(top = 6.dp))
                 }
                 studyMode ->
-                    T("Studying", 13, Ocean.Aqua, true, Modifier.padding(top = 6.dp))
+                    T("Studying", 13, Ocean.DeepOrange, true, Modifier.padding(top = 6.dp))
             }
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)) {

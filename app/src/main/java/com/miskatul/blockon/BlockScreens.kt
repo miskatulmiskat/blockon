@@ -140,6 +140,7 @@ class BlockActivity : ComponentActivity() {
         // was never shown: show it here instead of a dead 00:00:00.
         val pendingMinutes = if (initialEnd <= 0 && Prefs.sessionFinishedPending(this))
             Prefs.lastSessionFinishedMinutes(this).coerceAtLeast(1) else null
+        if (pendingMinutes != null) Prefs.clearSessionFinishedPending(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
                 var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -184,7 +185,7 @@ class BlockActivity : ComponentActivity() {
                             currentEnd != trackedEnd -> trackedEnd = currentEnd
                         }
                     }
-                    } ; if (true) { // Routine end: the routine that was blocking is
+                    // Routine end: the routine that was blocking is
                     // no longer active -> Congratulations + Exit.
                     if (blockReason.value == "routine" && finished == null &&
                         finishedRoutine == null) {
@@ -192,37 +193,6 @@ class BlockActivity : ComponentActivity() {
                         when {
                             active != null -> routineSeen = active
                             routineSeen != null -> finishedRoutine = routineSeen
-                            blockReason.value == "limit" -> {
-                            Column(Modifier.fillMaxSize()
-                                .padding(horizontal = 22.dp, vertical = 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                BlockHeader("Daily limit reached")
-                                Spacer(Modifier.weight(1f))
-                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
-                                    .background(Ocean.Card)
-                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
-                                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge("⏳")
-                                    Spacer(Modifier.height(12.dp))
-                                    BlockPill("App limit")
-                                    Spacer(Modifier.height(14.dp))
-                                    Text("Daily limit reached", color = Ocean.Text,
-                                        fontSize = 29.sp, fontWeight = FontWeight.Bold,
-                                        fontFamily = SpaceGrotesk,
-                                        textAlign = TextAlign.Center)
-                                    Spacer(Modifier.height(10.dp))
-                                    T(Apps.label(this@BlockActivity, blockKey.value) +
-                                        " opens again tomorrow", 15, Ocean.Muted)
-                                    Spacer(Modifier.height(10.dp))
-                                    T("Stay focused", 16, Ocean.Orange, true)
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    BagCard(launch = true, slot = 50)
-                                }
-                            }
-                        }
                         else -> {
                                 // Opened just after the routine ended:
                                 // celebrate the matching routine.
@@ -331,12 +301,83 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 15, Ocean.Muted)
                                 }
                                 Spacer(Modifier.weight(1f))
+                                if (Prefs.isSleepRoutine(r) &&
+                                    !Prefs.emergencyUnlocked(this@BlockActivity)) {
+                                    val keys = Prefs.emergencyKeysLeft(this@BlockActivity)
+                                    T("Sleep mode · Bag and Home are locked", 14, Ocean.Muted)
+                                    Spacer(Modifier.height(10.dp))
+                                    PrimaryBtn(
+                                        if (keys > 0) "🔑 Emergency key · $keys left this week"
+                                        else "No emergency keys left this week",
+                                        Modifier.fillMaxWidth(), enabled = keys > 0) {
+                                        if (Prefs.useEmergencyKey(this@BlockActivity)) {
+                                            val home = Intent(Intent.ACTION_MAIN)
+                                                .addCategory(Intent.CATEGORY_HOME)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            try { startActivity(home) } catch (_: Exception) {}
+                                            finish()
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    T("One key unlocks 15 minutes", 12, Ocean.Muted)
+                                } else {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        BagCard(launch = true, slot = 50)
+                                    }
+                                }
+                            }
+                        }
+                        blockReason.value == "limit" || blockReason.value == "cycle" -> {
+                            val isCycle = blockReason.value == "cycle"
+                            val cycleKey = if (blockKey.value == "reels") "reels"
+                                else "app:" + blockKey.value
+                            val until = if (isCycle)
+                                Prefs.cycleBlockedUntil(this@BlockActivity, cycleKey) else 0L
+                            val full = isCycle && (until <= now ||
+                                Prefs.cycleTotalMinToday(this@BlockActivity, cycleKey) >=
+                                    Prefs.cycleCapMin(this@BlockActivity))
+                            Column(Modifier.fillMaxSize()
+                                .padding(horizontal = 22.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                BlockHeader(if (isCycle) "Cycle limit" else "Daily limit reached")
+                                Spacer(Modifier.weight(1f))
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                                    .background(Ocean.Card)
+                                    .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AnimatedBadge("⏳")
+                                    Spacer(Modifier.height(12.dp))
+                                    BlockPill(if (blockKey.value == "reels") "Reels / Shorts"
+                                              else "App limit")
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(when {
+                                            full -> "Done for today"
+                                            isCycle -> "Take a break"
+                                            else -> "Daily limit reached"
+                                        }, color = Ocean.Text, fontSize = 29.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = SpaceGrotesk,
+                                        textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(10.dp))
+                                    T(when {
+                                            full -> "${Prefs.cycleCapMin(this@BlockActivity)} min total reached · opens tomorrow"
+                                            isCycle -> "Opens again at ${clock(until)} · " +
+                                                "${Prefs.cycleAllowMin(this@BlockActivity)} min use / " +
+                                                "${Prefs.cycleBlockMin(this@BlockActivity)} min block"
+                                            else -> Apps.label(this@BlockActivity, blockKey.value) +
+                                                " opens again tomorrow"
+                                        }, 15, Ocean.Muted)
+                                    Spacer(Modifier.height(10.dp))
+                                    T("Stay focused", 16, Ocean.Orange, true)
+                                }
+                                Spacer(Modifier.weight(1f))
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     BagCard(launch = true, slot = 50)
                                 }
                             }
                         }
-                        blockReason.value == "limit" -> { Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { BlockHeader("Daily limit"); Spacer(Modifier.weight(1f)); AnimatedBadge("⏳"); Spacer(Modifier.height(16.dp)); BlockPill(blockKey.value); Spacer(Modifier.height(16.dp)); Text("Daily limit reached", color = Ocean.Text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold); Spacer(Modifier.height(8.dp)); T("This app opens again tomorrow.", 15, Ocean.Muted); Spacer(Modifier.weight(1f)); BagCard(launch = true, slot = 50); Spacer(Modifier.height(20.dp)) } } blockReason.value == "reels" || blockReason.value == "website" -> {
+                        blockReason.value == "reels" || blockReason.value == "website" -> {
                             val isReels = blockReason.value == "reels"
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
@@ -398,12 +439,19 @@ class BlockActivity : ComponentActivity() {
                                     Spacer(Modifier.height(10.dp))
                                     BlockPill(if (onBreak) "Break · apps open" else "Focus mode on")
                                     Spacer(Modifier.height(14.dp))
-                                    val sec = leftMs / 1000
+                                    val studyFocus = end <= 0 &&
+                                        Prefs.studyTimerRunning(this@BlockActivity)
+                                    val sec = if (studyFocus)
+                                        Prefs.studyTimerElapsedMs(this@BlockActivity, now) / 1000
+                                        else leftMs / 1000
                                     T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
                                         sec / 3600, sec / 60 % 60, sec % 60), 64, Ocean.Text, true)
                                     Spacer(Modifier.height(6.dp))
-                                    T(if (end > now) "Locked until ${clock(end)}" else "Stay focused",
-                                        16, Ocean.Orange, true)
+                                    T(when {
+                                            studyFocus -> "Study focus · Bag apps only"
+                                            end > now -> "Locked until ${clock(end)}"
+                                            else -> "Stay focused"
+                                        }, 16, Ocean.Orange, true)
                                     Spacer(Modifier.height(18.dp))
                                     Box(Modifier.fillMaxWidth().height(9.dp)
                                         .clip(RoundedCornerShape(99.dp)).background(Ocean.Bg)
@@ -426,6 +474,10 @@ class BlockActivity : ComponentActivity() {
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        val sleepLocked = Prefs.sleepRoutineActiveNow(this) != null &&
+            !Prefs.emergencyUnlocked(this)
+        if (sleepLocked) return // no Home, no Bag during sleep routine
+        // Focus/Study: Back goes to the session screen, never Home.
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
@@ -455,7 +507,7 @@ class PauseActivity : ComponentActivity() {
                         Spacer(Modifier.height(24.dp))
                         Box(Modifier.size(130.dp).scale(scale).clip(CircleShape)
                             .background(Ocean.Card)
-                            .border(2.dp, Ocean.Orange, CircleShape),
+                            .border(2.dp, Ocean.Border, CircleShape),
                             contentAlignment = Alignment.Center) {
                             T("$secondsLeft", 40, Ocean.Orange, true)
                         }

@@ -69,7 +69,7 @@ fun DialerIcon(modifier: Modifier = Modifier) {
 
 /** Custom settings icon: three sliders with knobs (not the stock gear). */
 @Composable
-fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.Aqua) {
+fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.DeepOrange) {
     Canvas(modifier.size(24.dp)) {
         val u = size.minDimension / 100f
         val rows = listOf(26f to 66f, 50f to 34f, 74f to 58f)
@@ -143,7 +143,7 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
             val ring = 16.dp.toPx(); val r = size.minDimension / 2 - ring; val inner = r - ring
             for (i in 0 until 60 step 5) {
                 val a = (i * 6 - 90) * PI.toFloat() / 180f
-                drawLine(if (i <= minutes % 60) Ocean.Aqua else Ocean.Muted.copy(alpha = .4f),
+                drawLine(if (i <= minutes % 60) Ocean.DeepOrange else Ocean.Muted.copy(alpha = .4f),
                     Offset(center.x + (r + ring * .8f) * cos(a), center.y + (r + ring * .8f) * sin(a)),
                     Offset(center.x + (r + ring * 1.25f) * cos(a), center.y + (r + ring * 1.25f) * sin(a)), 3f, StrokeCap.Round)
             }

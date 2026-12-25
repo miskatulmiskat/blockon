@@ -4,7 +4,7 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.16.0
+## Version 4.17.0
 - **Dive** — Focus only (never counted as study): Timer/Pomodoro, Depth Dial up to 4h, presets, Bag Phone + 4, Hold to Dive
 - **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Study Table button (landscape flip timer), Stop & Save. Only Study sessions count as study time
 - **Always strict** — every session is strict: it cannot be paused or ended early, and only Bag apps (plus Phone/calls) open during it. Pressing Home or Back to the launcher returns to the session screen
