@@ -97,7 +97,7 @@ import kotlin.math.roundToInt
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card).padding(4.dp)) {
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
+                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
                 .clickable { onSelect(o) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                 T(o, 15, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
@@ -110,7 +110,7 @@ import kotlin.math.roundToInt
         .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(3.dp)) {
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f))))
+                .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
                 .clickable { onSelect(o) }.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
                 T(o, 14, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
@@ -170,7 +170,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     var progress by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxWidth().height(heightDp.dp).clip(RoundedCornerShape(999.dp))
-        .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f)))
+        .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f))
                     else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
         .pointerInput(seconds) {
