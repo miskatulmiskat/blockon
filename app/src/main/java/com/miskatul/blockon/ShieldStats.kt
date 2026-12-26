@@ -241,8 +241,8 @@ fun routineDurationMin(r: Routine): Int =
                     listOf(
                         "${routines.count { it.on }}" to "Routines on",
                         "${limits.size}" to "App limits",
-                        if (websiteBlock) "On" else "Off" to "Websites",
-                        if (reelsBlock) "On" else "Off" to "Reels").forEach { (v, l) ->
+                        (if (websiteBlock) "On" else "Off") to "Websites",
+                        (if (reelsBlock) "On" else "Off") to "Reels").forEach { (v, l) ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             T(v, 19, Ocean.Orange, true)
                             T(l, 11, Ocean.Muted)
