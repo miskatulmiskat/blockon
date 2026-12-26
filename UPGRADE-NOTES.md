@@ -1,3 +1,12 @@
+# BlockOn 4.25.0 (versionCode 429)
+
+- Blocker only: website block now works in in-app browsers (Messenger etc.), not only real browsers. Root cause: Messenger's address bar is a plain text node outside the WebView/toolbar, so the old address-bar-only scan missed it.
+- URL scan checks ALL nodes' text/description (cheap blocked-host substring prefilter first, so it stays fast), extracts embedded URL tokens, checks window titles, and scans every focused/active/large application window (custom tabs / in-app browsers under another package included). A hit counts from an address-bar-like node, an exact/embedded URL in the top/bottom chrome zone of any app, or any URL in a window containing a WebView/browser chrome. A site merely mentioned in a chat sentence with no web surface on screen still does not block.
+- Watchdog re-scan now runs for website blocking too (was Reels-apps only), so a site opened inside an app with no window-state event is still caught.
+- `m.` prefix is normalised like `www.` (listing m.facebook.com blocks facebook.com and all its subdomains).
+- Scan limits raised (1600 nodes, depth 24) for deep in-app hierarchies.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.24.0 (versionCode 428)
 
 - Blocker only: lock cover is pre-attached (hidden) the moment a lock runs, so Home/Recents show it with an instant visibility flip — before any app icon can be tapped or long-press deleted. Home/Recents events no longer wait for a visible-window scan.

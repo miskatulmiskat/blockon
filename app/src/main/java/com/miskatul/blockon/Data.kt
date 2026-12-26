@@ -68,7 +68,7 @@ object Prefs {
         h = h.substringAfter("://", h).substringAfterLast("@")
         h = h.substringBefore("/").substringBefore("?").substringBefore("#")
         h = h.substringBefore(":").trimEnd('.')
-        return h.removePrefix("www.")
+        return h.removePrefix("www.").removePrefix("m.")
     }
     fun siteBlocked(c: Context, host: String): Boolean {
         val h = normalizeSite(host); if (!h.contains(".")) return false

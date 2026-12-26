@@ -191,8 +191,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             now - lastRecheckAt >= 700
                         ) {
                             lastRecheckAt = now
-                            if (!enforce(fg, countOpen = false, fromOpen = false) &&
-                                fg in reelsApps) scanContent(fg)
+                            if (!enforce(fg, countOpen = false, fromOpen = false))
+                                scanContent(fg)
                         }
                     }
                 }
@@ -642,7 +642,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private data class Frame(val node: AccessibilityNodeInfo, val depth: Int, val inWebView: Boolean, val inToolbar: Boolean)
 
     private fun scanContent(pkg: String) {
-        val wantSites = Prefs.getBool(this, "websiteBlock", true) && Prefs.websites(this).isNotEmpty()
+        val blockedSites = if (Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
+        val wantSites = blockedSites.isNotEmpty()
         val wantReels = Prefs.getBool(this, "reelsBlock")
         if (!wantSites && !wantReels) return
         val browser = Apps.isBrowser(this, pkg)
@@ -650,27 +651,67 @@ class BlockOnAccessibilityService : AccessibilityService() {
         var reelsHit = false
         var scanned = 0
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val bounds = Rect()
+        // Cheap prefilter: only nodes mentioning a blocked host (or a
+        // short-video host) are ever parsed, so scanning every node of an
+        // in-app browser stays fast on a 3GB phone.
+        val needles = (blockedSites + listOf(
+            "youtube.com", "youtu.be", "instagram.com", "facebook.com",
+            "fb.watch", "tiktok.com", "snapchat.com"
+        )).distinct()
 
-        // Active window plus other interactive windows (custom tabs and
-        // in-app browsers often live in a separate window from the host app).
+        // Active window plus other interactive windows. In-app browsers
+        // (Messenger/Facebook/Instagram/…) and custom tabs often live in a
+        // separate window, sometimes under a different package than the
+        // host app, so accept any focused/active/large application window,
+        // not only the foreground package or a known browser.
         val roots = mutableListOf<AccessibilityNodeInfo>()
+        val titles = mutableListOf<String>()
         try { rootInActiveWindow?.let { roots.add(it) } } catch (_: Exception) {}
         try {
             windows?.forEach { w ->
-                val r = try { w.root } catch (_: Exception) { null }
-                if (r != null && r !in roots) {
-                    val rp = r.packageName?.toString() ?: ""
-                    if (rp == pkg || Apps.isBrowser(this, rp)) roots.add(r)
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@forEach
+                val r = try { w.root } catch (_: Exception) { null } ?: return@forEach
+                var large = false
+                try {
+                    w.getBoundsInScreen(bounds)
+                    large = bounds.width() >= screenW / 2 && bounds.height() >= screenH / 2
+                } catch (_: Exception) {}
+                if (w.isFocused || w.isActive || large) {
+                    if (r !in roots) roots.add(r)
+                    try { w.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { titles.add(it) } }
+                    catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {}
 
+        // Window titles of custom tabs / in-app browsers often carry the
+        // page URL or host even when the address bar node is not exposed.
+        for (title in titles) {
+            if (siteHit != null || reelsHit) break
+            val lower = title.lowercase()
+            if (!lower.contains('.') || needles.none { lower.contains(it) }) continue
+            for (candidate in urlCandidates(title)) {
+                val host = hostOf(candidate) ?: continue
+                if (wantReels && isShortVideoUrl(host, candidate)) { reelsHit = true; break }
+                if (wantSites && Prefs.siteBlocked(this, host)) { siteHit = host; break }
+            }
+        }
+
         for (root in roots) {
             if (siteHit != null || reelsHit) break
+            // Exact-URL nodes found before we know whether this window is a
+            // web surface: confirmed at the end of the root scan if the
+            // window contains a WebView / browser chrome. This is what
+            // catches Messenger's in-app browser, whose address bar is a
+            // plain text node outside the WebView and outside any toolbar.
+            var pendingSite: String? = null
+            var pendingReels = false
+            var rootHasWeb = browser
             val stack = ArrayDeque<Frame>()
             stack.addLast(Frame(root, 0, false, false))
-            while (stack.isNotEmpty() && scanned < 700) {
+            while (stack.isNotEmpty() && scanned < 1600) {
                 val f = stack.removeLast()
                 val n = f.node
                 scanned++
@@ -678,8 +719,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 val cls = (n.className?.toString() ?: "").lowercase()
                 val text = n.text?.toString()?.trim() ?: ""
                 val desc = n.contentDescription?.toString()?.trim() ?: ""
-                val inWebView = f.inWebView || cls.contains("webview")
-                val inToolbar = f.inToolbar || cls.contains("toolbar") || id.contains("toolbar")
+                val inWebView = f.inWebView || cls.contains("webview") ||
+                    id.contains("webview") || id.contains("web_view")
+                val inToolbar = f.inToolbar || cls.contains("toolbar") ||
+                    cls.contains("appbar") || cls.contains("actionbar") ||
+                    id.contains("toolbar") || id.contains("appbar") ||
+                    id.contains("action_bar") || id.contains("top_bar") ||
+                    id.contains("browser_bar") || id.contains("url_bar")
+                if (inWebView || inToolbar) rootHasWeb = true
 
                 // --- Reels / Shorts surface ---
                 if (wantReels && !reelsHit) {
@@ -697,49 +744,77 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     if (playerId || ((tabId || tabText) && pkg in reelsApps)) reelsHit = true
                 }
 
-                // --- Website address ---
-                // Only address-bar-like nodes count: a URL/address view id, an
-                // editable field in a browser/custom tab, a toolbar node, or a
-                // whole-URL node near the top of a browser/WebView window.
-                // Plain page or chat text that merely mentions a site (link
-                // previews, messages) is never enough on its own.
-                val addressId = id.contains("url") || id.contains("address") ||
-                    id.contains("omnibox") || id.contains("location_bar") ||
-                    id.contains("locationbar") || id.contains("browser_toolbar")
-                var nearTop = false
-                var nearBottom = false
-                if (!addressId && (browser || inWebView || inToolbar)) {
-                    try {
-                        n.getBoundsInScreen(bounds)
-                        nearTop = bounds.top in 0..(screenH / 4)
-                        nearBottom = bounds.bottom >= screenH * 17 / 20
-                    } catch (_: Exception) {}
-                }
-                // Editable fields count only in a real browser at the top or
-                // bottom edge (address/search bar), never a chat compose box
-                // or a web-page form field.
-                val addressLike = addressId || inToolbar ||
-                    ((browser || inWebView) && nearTop && !n.isEditable) ||
-                    (browser && n.isEditable && (nearTop || nearBottom))
-                if (addressLike && (wantSites || wantReels)) {
-                    for (candidate in listOf(text, desc)) {
-                        if (candidate.isEmpty() || candidate.length > 2048) continue
-                        // Address bars show a bare host/path; search queries and
-                        // sentences contain spaces and are ignored.
-                        if (candidate.contains(' ') || candidate.contains('\n')) continue
-                        val host = hostOf(candidate) ?: continue
-                        if (wantReels && isShortVideoUrl(host, candidate)) { reelsHit = true; break }
-                        if (wantSites && Prefs.siteBlocked(this, host)) { siteHit = host; break }
+                // --- Website address: scan ALL nodes ---
+                // Every node's text/description is checked (prefiltered by
+                // blocked-host substring). A hit counts when it is:
+                //  A) in an address-bar-like node (url/address/omnibox id,
+                //     toolbar, browser or WebView ancestry), or
+                //  B) a node whose whole text is exactly a URL/host in the
+                //     top/bottom chrome zone of ANY app (Messenger's
+                //     in-app address bar), or an embedded URL there, or
+                //  C) an exact/embedded URL anywhere in a window that
+                //     turns out to contain a WebView/browser chrome
+                //     (pending, confirmed below).
+                // A site merely mentioned inside a chat sentence, with no
+                // web surface on screen, still does not block.
+                if (siteHit == null && !reelsHit) {
+                    val addressId = id.contains("url") || id.contains("address") ||
+                        id.contains("omnibox") || id.contains("location_bar") ||
+                        id.contains("locationbar") || id.contains("browser_toolbar") ||
+                        id.contains("domain") || id.contains("custom_tab") ||
+                        id.contains("in_app_browser") || id.contains("webview")
+                    for (raw in listOf(text, desc)) {
+                        if (raw.isEmpty() || raw.length > 2048 || !raw.contains('.')) continue
+                        val lower = raw.lowercase()
+                        if (needles.none { lower.contains(it) }) continue
+                        val exact = !raw.contains(' ') && !raw.contains('\n') &&
+                            hostOf(raw) != null
+                        var chromeZone = false
+                        if (!addressId && !inToolbar && !browser && !inWebView) {
+                            try {
+                                n.getBoundsInScreen(bounds)
+                                val h = bounds.height()
+                                chromeZone = h in 1..(screenH / 6) &&
+                                    (bounds.top in 0..(screenH / 5) ||
+                                        bounds.bottom >= screenH * 17 / 20)
+                            } catch (_: Exception) {}
+                        }
+                        val strong = addressId || inToolbar || browser || inWebView ||
+                            chromeZone
+                        // Editable fields count only as a real address bar:
+                        // browser/custom-tab top or bottom edge, never a
+                        // chat compose box or web-page form field.
+                        if (n.isEditable && !(browser && (chromeZone || inToolbar))) continue
+                        for (candidate in urlCandidates(raw)) {
+                            val host = hostOf(candidate) ?: continue
+                            val isReels = wantReels && isShortVideoUrl(host, candidate)
+                            val isSite = wantSites && Prefs.siteBlocked(this, host)
+                            if (!isReels && !isSite) continue
+                            when {
+                                strong -> {
+                                    if (isReels) reelsHit = true else siteHit = host
+                                }
+                                exact || inWebView -> {
+                                    if (isReels) pendingReels = true
+                                    else if (pendingSite == null) pendingSite = host
+                                }
+                            }
+                            if (siteHit != null || reelsHit) break
+                        }
+                        if (siteHit != null || reelsHit) break
                     }
                 }
                 if (siteHit != null || reelsHit) break
 
-                if (f.depth < 18) {
+                if (f.depth < 24) {
                     for (i in n.childCount - 1 downTo 0) {
                         val child = try { n.getChild(i) } catch (_: Exception) { null }
                         if (child != null) stack.addLast(Frame(child, f.depth + 1, inWebView, inToolbar))
                     }
                 }
+            }
+            if (siteHit == null && !reelsHit && rootHasWeb) {
+                if (pendingReels) reelsHit = true else siteHit = pendingSite
             }
         }
         when {
@@ -755,12 +830,30 @@ class BlockOnAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** URL/host tokens inside a node's text: the whole text when it is a
+     *  bare URL, plus any embedded scheme/www/host.tld/path tokens. */
+    private fun urlCandidates(raw: String): List<String> {
+        val out = mutableListOf<String>()
+        val trimmed = raw.trim().trim('"', '\'', '<', '>', '(', ')', '[', ']')
+        if (!trimmed.contains(' ') && !trimmed.contains('\n')) out.add(trimmed)
+        val rx = Regex(
+            """(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>"']+|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s<>"']*)?""",
+            RegexOption.IGNORE_CASE
+        )
+        for (m in rx.findAll(raw)) {
+            val token = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'')
+            if (token.isNotEmpty() && token !in out) out.add(token)
+            if (out.size >= 8) break
+        }
+        return out
+    }
+
     private fun hostOf(candidate: String): String? {
         val m = Regex(
             """(?:[a-z][a-z0-9+.-]*://)?(?:[^/@\s]+@)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?:[/?#].*)?""",
             RegexOption.IGNORE_CASE
         ).matchEntire(candidate.trim()) ?: return null
-        val host = m.groupValues[1].lowercase().removePrefix("www.").trimEnd('.')
+        val host = m.groupValues[1].lowercase().removePrefix("www.").removePrefix("m.").trimEnd('.')
         val tld = host.substringAfterLast('.')
         if (tld.length < 2 || tld.all { it.isDigit() }) return null
         return host

@@ -4,7 +4,8 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.24.0
+## Version 4.25.0
+- **In-app browser website block** — website/Reels URL scan now checks every node (prefiltered by blocked host, so still fast), window titles, and all focused/large windows; Messenger/Facebook/Instagram in-app browsers block like a real browser, and the watchdog re-scans for websites too, not only Reels apps. `m.`/`www.` prefixes are treated as the same site
 - **Instant Home block + anti-uninstall** — pre-attached lock cover flips visible on Home before any icon tap, 5-second focus-page verification while Bag apps run smooth, optional Device Admin uninstall protection in Settings
 - **Hard blocker** — during focus/sleep/routine, Settings/uninstaller/permission screens are covered instantly (Back cancels delete dialogs), Home/Recents get a full-screen lock overlay that consumes every touch and stays until BlockOn/Bag is really in front; 200ms watchdog, faster window guard. Only Bag/call/keyboard/shade/keyguard stay usable
 - **Lock fix** — Home escape closed: 500ms watchdog + UsageStats foreground fallback + full-screen lock overlay; Dive/Pomodoro/Study start requires Accessibility, Usage access and Display over other apps. Reels/Website/routine/limit block screens show only the block (no Bag row)
@@ -18,7 +19,7 @@ Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://
 - **Study** — Separate section: subject chips + add, Timer/Pomodoro, Depth Dial, daily goal, exam countdown, today/week totals, manual add time, Study Table button (landscape flip timer), Stop & Save. Only Study sessions count as study time
 - **Always strict** — every session is strict: it cannot be paused or ended early, and only Bag apps (plus Phone/calls) open during it. Pressing Home or Back to the launcher returns to the session screen
 - **Pomodoro** — break and back-to-focus notifications; break state is stored for the landscape table-timer overlay, and apps can open during breaks if that option is on
-- **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking in browsers, custom tabs and in-app WebViews, Reels/Shorts blocking, 5-second pause before chosen apps. A site merely mentioned in a chat message does not trigger a block — only an address-bar-like URL does
+- **Shield** — app limits (time + open count), routines (overnight, overlap warning), website blocking in browsers, custom tabs and in-app WebViews, Reels/Shorts blocking, 5-second pause before chosen apps. A site merely mentioned in a chat sentence, with no web surface on screen, does not trigger a block — an address-bar/chrome-zone URL or a URL inside a WebView window does, including in-app browsers
 - **Stats** — Day/Week/Month, goal ring, bars, subject split, calendar heatmap, manual time, weekly report card share
 - **Ocean** — sea creatures unlock at 1/5/10/25/50/100 study hours, Meet the creator, Support
 - **Landscape flip timer** — two charcoal flip cards (date inside the hour card, weekday and seconds inside the minute card, no subject text), tap-to-show controls that hide after 3 s: pause/resume, stop, subject switching that saves the finished segment, and Pomodoro (Focus/Break/Cycle) set and run inside the timer, with phase/cycle and the break rest animation only while a Pomodoro runs
