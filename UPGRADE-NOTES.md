@@ -1,3 +1,12 @@
+# BlockOn 4.23.0 (versionCode 427)
+
+- Blocker + block page only, hard/smooth/fast: escape-surface guard runs first on every accessibility event — Settings, uninstallers, package installers, permission controllers and security centres during focus/sleep/routine are covered by the lock overlay at once, Back cancels the delete/permission dialog, and the focus/routine page relaunches. Works even if such an app is in the Bag.
+- Home/Recents overlay is instant and permanent: it consumes every touch (no tap/long-press delete through a gap), no longer hides on tap or on stray background events — only when BlockOn/Bag/call is really in front. Shade over a non-Bag foreground also raises the cover.
+- Faster, still smooth: watchdog 500ms -> 200ms during a lock, window-check throttle 60ms -> 30ms, relaunch throttle 250ms -> 120ms, block throttle tightened, UsageStats foreground query window 30s -> 4s so the faster watchdog stays cheap; routine parsing only for actual escape surfaces.
+- Permission/credential/bluetooth/VPN dialogs are no longer exempt during a strict lock (routes to switching BlockOn off); only keyguard/emergency stay usable. Bag/call/keyboard/shade unchanged.
+- Main-sync: local source already contains the v4.21.0 GitHub-main Services foreground-qualifier fix area (overlay no longer references the shadowed field); no main-only fix is reintroduced.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.22.0 (versionCode 426)
 
 - Lock Home-escape fix: permanent focus now layers accessibility events, window guard, 500ms watchdog, UsageStats foreground fallback (launcher rootless-window hole), full-screen lock overlay over Home/other apps until BlockOn/Bag is in front, and relaunch always to the BlockActivity focus page. Starting Dive/Pomodoro/Study requires Accessibility + Usage access + Display over other apps — no fake lock without them.

@@ -4,7 +4,8 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.22.0
+## Version 4.23.0
+- **Hard blocker** — during focus/sleep/routine, Settings/uninstaller/permission screens are covered instantly (Back cancels delete dialogs), Home/Recents get a full-screen lock overlay that consumes every touch and stays until BlockOn/Bag is really in front; 200ms watchdog, faster window guard. Only Bag/call/keyboard/shade/keyguard stay usable
 - **Lock fix** — Home escape closed: 500ms watchdog + UsageStats foreground fallback + full-screen lock overlay; Dive/Pomodoro/Study start requires Accessibility, Usage access and Display over other apps. Reels/Website/routine/limit block screens show only the block (no Bag row)
 - **Permanent focus** — Start Study opens the focus page (Bag apps only + Study Table); Stop studying is the only exit. Back/Home/Recents/split-screen return to the focus page, BlockOn itself shows only that page, leaving a Bag app returns to it, and a floating ◎ back-to-focus icon + time stays over Bag apps
 - **Shield** — summary strip, icon section headers with counts, compact empty states; locked while routine/focus runs (website/pause edits too)
@@ -22,7 +23,7 @@ Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://
 - **Landscape flip timer** — two charcoal flip cards (date inside the hour card, weekday and seconds inside the minute card, no subject text), tap-to-show controls that hide after 3 s: pause/resume, stop, subject switching that saves the finished segment, and Pomodoro (Focus/Break/Cycle) set and run inside the timer, with phase/cycle and the break rest animation only while a Pomodoro runs
 - **Scroll-wheel pickers** — reusable hours/minutes wheel with a centred highlighted pill, snap and haptic ticks; cleaner equal-size bottom nav and balanced header (small Support pill, matching bell/settings icons)
 - Sessions run from stored start/end timestamps, so they survive the app being killed, a reboot, or the phone being off past the end — an expired session is finished at its scheduled end, and Pomodoro phases advance to the correct cycle
-- Calls, the notification shade, keyboard, Settings and file/photo pickers are never blocked
+- Calls, the notification shade and keyboard are never blocked; during a lock Settings/installers/pickers return to the focus page
 - Splash, onboarding, per-permission setup with restricted-settings and OEM guidance
 - Support: bKash/Nagad Send Money 01788576615 (tap to copy)
 - Package `com.miskatul.blockon`, English only, data on device (SharedPreferences)

@@ -712,7 +712,7 @@ object Apps {
         return try {
             val usm = c.getSystemService(UsageStatsManager::class.java) ?: return ""
             val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 30000, now)
+            val events = usm.queryEvents(now - 4000, now)
             val e = UsageEvents.Event()
             var pkg = ""
             while (events.hasNextEvent()) {
@@ -903,12 +903,12 @@ object Apps {
      * a strict session returns from them like from any other app.
      */
     fun isSessionTransientSafe(pkg: String): Boolean = pkg in sessionTransientPkgs
+    // Hard lock: permission/credential/bluetooth/VPN dialogs are NOT
+    // exempt — they are routes to switching BlockOn off. Only the
+    // keyguard and emergency surfaces stay usable.
     private val sessionTransientPkgs = setOf(
-        "com.google.android.permissioncontroller", "com.android.permissioncontroller",
-        "com.google.android.credentialmanager", "com.android.credentialmanager",
-        "com.android.keyguard", "com.android.bluetooth", "com.android.nfc",
-        "com.android.captiveportallogin", "com.android.vpndialogs",
-        "com.android.emergency", "com.google.android.apps.safetyhub"
+        "com.android.keyguard", "com.android.emergency",
+        "com.google.android.apps.safetyhub"
     )
 }
 
