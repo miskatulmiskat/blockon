@@ -753,7 +753,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 setBackgroundColor(Ocean.Bg.toArgb())
                 setOnClickListener {
                     hideLockOverlay()
-                    if (sleepLocked()) showBlock("routine", foreground, force = true)
+                    if (sleepLocked()) showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
                     else relaunchSession()
                     handler.postDelayed({ enforceLockForeground() }, 600)
                 }
