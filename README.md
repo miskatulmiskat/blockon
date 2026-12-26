@@ -4,8 +4,11 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.19.0
-- **Focus (merged)** — Dive + Study in one section: Timer / Pomodoro (ring) / Stopwatch, streak + Support + bell in one header, 4-tab nav (Focus · Shield · Stats · Achievement)
+## Version 4.20.0
+- **Permanent focus** — Start Study opens the focus page (Bag apps only + Study Table); Stop studying is the only exit. Back/Home/Recents/split-screen return to the focus page, BlockOn itself shows only that page, leaving a Bag app returns to it, and a floating ◎ back-to-focus icon + time stays over Bag apps
+- **Shield** — summary strip, icon section headers with counts, compact empty states; locked while routine/focus runs (website/pause edits too)
+- **Table timer** — previous full-screen flip face: cards fill the screen, date/weekday pills inside the cards, huge digits, orange seconds pill, progress line
+- **Focus (merged)** — Dive + Study in one section: Timer / Pomodoro (ring) / Stopwatch, 4-tab nav (Focus · Shield · Stats · Achievement). Header: Support (heart + text), small Exam days pill (tap = animated exam details), bell at far right — no settings/streak in header; streak + Settings live in Stats, Exam card removed from Stopwatch
 - **Cycle joined** — no separate Cycle section: Cycle · Apps inside App limits and Cycle · Reels inside Reels/Shorts; type exact Use (max 30) / Pause (max 10), app limit default 1h, limit reached = fully off till tomorrow; exact minutes can be typed in time sheets too
 - **Floating study timer** — while study runs, a small draggable pill with only the time stays on screen over other apps (dictionary, PDF reader…); tap opens BlockOn. Needs "Display over other apps"
 - **Dive** — Focus only (never counted as study): Timer/Pomodoro, Depth Dial up to 4h, presets, Bag Phone + 4, Hold to Dive

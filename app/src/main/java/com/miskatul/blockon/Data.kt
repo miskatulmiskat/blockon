@@ -301,7 +301,7 @@ object Prefs {
             .putBoolean("pomodoroBreak", false)
             .putBoolean("sessionFinishedPending", false)
             .putInt("lastSessionFinishedMinutes", 0).commit()
-        FocusService.start(c); scheduleSessionEnd(c)
+        FocusService.start(c); scheduleSessionEnd(c); FloatingTimerService.sync(c)
     }
     fun scheduleSessionEnd(c: Context) {
         val end = sessionEnd(c)
@@ -339,13 +339,18 @@ object Prefs {
      * runs once the stored end has actually been reached, which is what
      * finishes the session at 00 even if the service/alarm was killed.
      */
-    fun studyFocusBlocking(c: Context): Boolean {
-        if (!studyTimerRunning(c)) return false
-        val onBreak = getBool(c, "tablePomoRunning") &&
-            !getBool(c, "tablePomoPaused") &&
-            getStr(c, "tablePomoPhase", "Focus") == "Break"
-        return !onBreak
+    /** Study focus is permanent from Start Study until Stop studying:
+     *  Bag apps only the whole time, Pomodoro break included. Pausing
+     *  the study timer (Table) does not break the lock. */
+    fun studyFocusOn(c: Context) = getBool(c, "studyFocusOn")
+    fun setStudyFocusOn(c: Context, on: Boolean) {
+        p(c).edit().putBoolean("studyFocusOn", on).commit()
+        FloatingTimerService.sync(c)
     }
+    fun studyFocusBlocking(c: Context): Boolean =
+        studyFocusOn(c) || studyTimerRunning(c)
+    /** Any permanent focus lock (timed session or study). */
+    fun focusLockActive(c: Context): Boolean = sessionBlockingNow(c)
     fun sessionBlockingNow(c: Context): Boolean {
         val end = sessionEnd(c)
         if (end <= 0) return studyFocusBlocking(c)
@@ -477,7 +482,7 @@ object Prefs {
             .putLong("lastSessionFinishedEndMs", if (completed) scheduledEnd else 0)
             .putLong("lastSessionFinishedAtMs", now).commit()
         cancelSessionAlarm(c)
-        FocusService.stop(c)
+        FocusService.stop(c); FloatingTimerService.sync(c)
         if (actualMin > 0 && getBool(c, "remindDone", true))
             Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!", high = true)
         return actualMin
@@ -499,8 +504,9 @@ object Prefs {
     fun startStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
         if (!studyTimerRunning(c)) {
             p(c).edit().putBoolean("studyTimerRunning", true)
-                .putLong("studyTimerStartedAtMs", at).apply()
-        }
+                .putLong("studyTimerStartedAtMs", at)
+                .putBoolean("studyFocusOn", true).commit()
+        } else if (!studyFocusOn(c)) setStudyFocusOn(c, true)
         FloatingTimerService.sync(c)
     }
     fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
@@ -527,6 +533,7 @@ object Prefs {
         val e = p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
         if (stop) e.putLong("studyTimerAccumulatedMs", 0)
+            .putBoolean("studyFocusOn", false)
         else e.putLong("studyTimerAccumulatedMs", elapsed - minutes * 60000L)
         e.apply()
         FloatingTimerService.sync(c)

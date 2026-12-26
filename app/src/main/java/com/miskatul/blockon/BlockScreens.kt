@@ -217,6 +217,10 @@ class BlockActivity : ComponentActivity() {
                     Prefs.routineActiveNow(this@BlockActivity) else null
                 OceanBg {
                     when {
+                        blockReason.value == "study" && Prefs.studyFocusBlocking(this@BlockActivity) &&
+                            finished == null -> {
+                            StudyFocusScreen(onStop = { exitToMain() })
+                        }
                         finished != null || finishedRoutine != null -> {
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
@@ -465,6 +469,19 @@ class BlockActivity : ComponentActivity() {
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))
+                                if (Prefs.studyFocusOn(this@BlockActivity)) {
+                                    GhostBtn("Study Table", Modifier.fillMaxWidth()) {
+                                        startActivity(Intent(this@BlockActivity,
+                                            com.miskatul.blockon.ui.TableTimerActivity::class.java)
+                                            .putExtra("mode", "study"))
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    PrimaryBtn("■  Stop studying", Modifier.fillMaxWidth()) {
+                                        stopStudying(this@BlockActivity)
+                                        exitToMain()
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     BagCard(launch = true, slot = 50)
                                 }
@@ -477,10 +494,10 @@ class BlockActivity : ComponentActivity() {
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val sleepLocked = Prefs.sleepRoutineActiveNow(this) != null &&
-            !Prefs.emergencyUnlocked(this)
-        if (sleepLocked) return // no Home, no Bag during sleep routine
-        // Focus/Study: Back goes to the session screen, never Home.
+        // Permanent focus / sleep / routine: Back does nothing. The
+        // focus page stays until the session ends or Stop studying.
+        if (Prefs.sessionBlockingNow(this) ||
+            Prefs.routineActiveNow(this) != null) return
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()

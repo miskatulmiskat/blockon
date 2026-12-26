@@ -135,6 +135,19 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         if (Prefs.sessionBlockingNow(this@BlockOnAccessibilityService)) checkWindows()
                     }
                     else -> {
+                        // Study focus (no timed session): permanent page.
+                        // Bag exit / Home / Recents / any non-Bag app
+                        // returns to the focus page at once.
+                        if (Prefs.studyFocusBlocking(this@BlockOnAccessibilityService)) {
+                            checkWindows()
+                            val fg0 = foreground
+                            if (fg0.isNotEmpty() && fg0 != packageName &&
+                                fg0 !in Prefs.bag(this@BlockOnAccessibilityService) &&
+                                !CallGuard.isCallScreen(this@BlockOnAccessibilityService, fg0) &&
+                                !Apps.isKeyboard(this@BlockOnAccessibilityService, fg0) &&
+                                !fg0.startsWith("com.android.systemui")
+                            ) showBlock("study", fg0)
+                        }
                         // Routine just ended while user was elsewhere:
                         // remember it so Congratulations + Exit shows on
                         // the next BlockOn open instead of being lost.
@@ -275,7 +288,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 isVisibleAppWindow(pkg)
             ) {
                 foreground = pkg
-                showBlock("session", pkg)
+                showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", pkg)
                 scheduleWindowCheck(350)
             } else {
                 // Content event from an app with no visible window (a
@@ -418,7 +431,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (!w.isFocused && !w.isActive && frac < minUnfocused) continue
                 if (frac < 0.005) continue
                 foreground = wpkg
-                showBlock("session", wpkg, force = true)
+                showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", wpkg, force = true)
                 // Floating windows can survive one relaunch; verify again.
                 scheduleWindowCheck(500)
                 return
@@ -474,7 +487,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         lastRelaunchAt = now
         try {
             startActivity(
-                Intent(this, MainActivity::class.java).addFlags(
+                Intent(this, if (Prefs.sessionEnd(this) > 0) MainActivity::class.java
+                    else BlockActivity::class.java)
+                    .putExtra("reason", "study").addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION
@@ -502,7 +517,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val bag = Prefs.bag(this)
         when {
             // Focus/Study session: only the bag (Phone is always safe above).
-            sessionBlocking() && pkg !in bag -> { showBlock("session", pkg); return true }
+            sessionBlocking() && pkg !in bag -> { showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", pkg); return true }
             else -> {
                 val routine = Prefs.routineActiveNow(this)
                 if (routine != null) Prefs.setStr(this, "lastRoutineName", routine.name)
@@ -851,9 +866,7 @@ class FloatingTimerService : Service() {
             if (!shouldShow(this@FloatingTimerService)) {
                 removePill(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return
             }
-            val sec = Prefs.studyTimerElapsedMs(this@FloatingTimerService) / 1000
-            val text = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, (sec / 60) % 60, sec % 60)
-                else "%02d:%02d".format(sec / 60, sec % 60)
+            val text = pillText()
             if (text != lastText) {
                 lastText = text
                 pill?.text = text
@@ -862,8 +875,8 @@ class FloatingTimerService : Service() {
                         ?.notify(8, Notify.floatingNotification(this@FloatingTimerService, text))
                 } catch (_: Exception) {}
             }
-            // Wake on the next whole second of elapsed time.
-            val ms = Prefs.studyTimerElapsedMs(this@FloatingTimerService) % 1000
+            // Wake on the next whole second.
+            val ms = System.currentTimeMillis() % 1000
             handler.postDelayed(this, (1000 - ms).coerceIn(50L, 1000L))
         }
     }
@@ -873,9 +886,7 @@ class FloatingTimerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!shouldShow(this)) { stopSelf(); return START_NOT_STICKY }
         try {
-            val sec = Prefs.studyTimerElapsedMs(this) / 1000
-            val text = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, (sec / 60) % 60, sec % 60)
-                else "%02d:%02d".format(sec / 60, sec % 60)
+            val text = pillText()
             if (Build.VERSION.SDK_INT >= 34) {
                 ServiceCompat.startForeground(this, 8,
                     Notify.floatingNotification(this, text),
@@ -887,12 +898,23 @@ class FloatingTimerService : Service() {
         return START_STICKY
     }
 
+    /** Back-to-focus icon + time: study elapsed, else session left. */
+    private fun pillText(): String {
+        val sec = if (Prefs.studyFocusBlocking(this))
+            Prefs.studyTimerElapsedMs(this) / 1000
+        else ((Prefs.sessionEnd(this) - System.currentTimeMillis())
+            .coerceAtLeast(0) + 999) / 1000
+        val t = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, (sec / 60) % 60, sec % 60)
+            else "%02d:%02d".format(sec / 60, sec % 60)
+        return "◎ $t"
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private fun addPill() {
         val wm = getSystemService(WindowManager::class.java) ?: return
         val view = TextView(this).apply {
-            text = "00:00"
+            text = "◎ 00:00"
             setTextColor(Ocean.Text.toArgb())
             textSize = 15f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -945,9 +967,13 @@ class FloatingTimerService : Service() {
                         Prefs.setInt(this, "floatingY", lp.y)
                     } else {
                         try {
-                            startActivity(Intent(this, MainActivity::class.java)
+                            // Back to the permanent focus page.
+                            startActivity(Intent(this, BlockActivity::class.java)
+                                .putExtra("reason",
+                                    if (Prefs.studyFocusBlocking(this)) "study" else "session")
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         } catch (_: Exception) {}
                     }
                     true
@@ -972,7 +998,7 @@ class FloatingTimerService : Service() {
 
     companion object {
         fun shouldShow(c: Context): Boolean =
-            Prefs.studyTimerRunning(c) && Settings.canDrawOverlays(c) &&
+            Prefs.sessionBlockingNow(c) && Settings.canDrawOverlays(c) &&
                 !Prefs.ownForeground(c)
         /** Start/stop to match study state + permission + foreground. */
         fun sync(c: Context) {

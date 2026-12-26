@@ -197,6 +197,131 @@ internal fun saveStudyFinal(ctx: Context, at: Long = System.currentTimeMillis())
     return saved
 }
 
+/** Stop studying: the only way out of study focus. Saves whole
+ *  minutes, clears the local Pomodoro and breaks the lock. */
+internal fun stopStudying(ctx: Context): Int {
+    val saved = saveStudyFinal(ctx)
+    Prefs.p(ctx).edit().putBoolean("tablePomoRunning", false)
+        .putBoolean("tablePomoPaused", false)
+        .putString("tablePomoPhase", "Focus").putInt("tablePomoCycle", 1)
+        .putLong("tablePomoEndsAtMs", 0).putLong("tablePomoRemainingMs", 0)
+        .putBoolean("tablePomoStudyHeld", false).apply()
+    Prefs.setStudyFocusOn(ctx, false)
+    return saved
+}
+
+/** Open the permanent study focus page (Bag only, Stop studying). */
+internal fun openStudyFocus(ctx: Context) {
+    try {
+        ctx.startActivity(Intent(ctx, BlockActivity::class.java)
+            .putExtra("reason", "study")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    } catch (_: Exception) {}
+}
+
+/**
+ * Permanent study focus page: big study time, Bag apps only, Study
+ * Table, and Stop studying — the only exit. No Home, no tabs, Back
+ * does nothing here; leaving a Bag app returns to this page.
+ */
+@Composable fun StudyFocusScreen(onStop: () -> Unit) {
+    val ctx = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var completed by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        while (completed == null) {
+            now = System.currentTimeMillis()
+            val done = advanceLocalPomodoro(ctx, now)
+            if (done != null) { completed = done; break }
+            delay(500)
+        }
+    }
+    if (completed != null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                LogoImage(84); Spacer(Modifier.height(16.dp))
+                T("Congratulations! 🎉", 30, Ocean.Text, true)
+                Spacer(Modifier.height(8.dp))
+                T("${completed} min Pomodoro complete. Study time saved.",
+                    16, Ocean.Orange, true)
+            }
+            Spacer(Modifier.weight(1f))
+            PrimaryBtn("Exit", Modifier.fillMaxWidth()) { onStop() }
+            Spacer(Modifier.height(8.dp))
+        }
+        return
+    }
+    val pomoRunning = Prefs.getBool(ctx, "tablePomoRunning")
+    val pomoPhase = Prefs.getStr(ctx, "tablePomoPhase", "Focus")
+    val pomoCycle = Prefs.getInt(ctx, "tablePomoCycle", 1).coerceAtLeast(1)
+    val pomoCycles = Prefs.getInt(ctx, "pomoCycles", 4).coerceIn(1, 12)
+    val elapsedSec = Prefs.studyTimerElapsedMs(ctx, now) / 1000
+    val pomoLeftSec = if (pomoRunning)
+        ((Prefs.getLong(ctx, "tablePomoEndsAtMs") - now).coerceAtLeast(0) + 999) / 1000 else 0
+    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LogoImage(42); Spacer(Modifier.width(12.dp))
+            Column {
+                T("BlockOn", 18, Ocean.Text, true)
+                T("Study focus on", 14, Ocean.Orange, true)
+            }
+            Spacer(Modifier.weight(1f))
+            if (pomoRunning) Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                T("$pomoPhase · $pomoCycle of $pomoCycles", 13, Ocean.Orange, true)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+            .background(Ocean.Card)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
+            .padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            LogoImage(68)
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp, vertical = 5.dp)) {
+                T(if (pomoRunning && pomoPhase == "Break") "Break · Bag apps only"
+                  else "Focus mode on · Bag apps only", 14, Ocean.Orange, true)
+            }
+            Spacer(Modifier.height(16.dp))
+            T(String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                elapsedSec / 3600, elapsedSec / 60 % 60, elapsedSec % 60),
+                62, Ocean.Text, true)
+            Spacer(Modifier.height(6.dp))
+            T(if (pomoRunning)
+                "$pomoPhase ends in ${pomoLeftSec / 60}:${(pomoLeftSec % 60).toString().padStart(2, '0')}"
+              else "Studying · Stop studying to finish", 16, Ocean.Orange, true)
+        }
+        Spacer(Modifier.weight(1f))
+        GhostBtn("Study Table", Modifier.fillMaxWidth()) {
+            ctx.startActivity(Intent(ctx,
+                com.miskatul.blockon.ui.TableTimerActivity::class.java)
+                .putExtra("mode", "study"))
+        }
+        Spacer(Modifier.height(10.dp))
+        PrimaryBtn("■  Stop studying", Modifier.fillMaxWidth()) {
+            val saved = stopStudying(ctx)
+            toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
+            onStop()
+        }
+        Spacer(Modifier.height(14.dp))
+        BagCard(launch = true, slot = 50)
+    }
+}
+
 /**
  * Advance the local Study Pomodoro through any phases that ended by
  * [at], anchored to their scheduled ends. A break pauses study at the
@@ -256,15 +381,14 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 /**
  * Merged Focus section (Dive + Study in one): Timer (focus dive),
  * Pomodoro (ring, Study screenshot style; study on = focus mode) and
- * Stopwatch (study, Exam first). One header, one segment, Bag in
+ * Stopwatch (study). One header, one segment, Bag in
  * Timer, Add time + Study Table in Pomodoro/Stopwatch.
  */
 @Composable fun FocusTab(refresh: Int, onPage: (String) -> Unit,
                        onTab: (String) -> Unit, onSession: () -> Unit) {
     var mode by remember { mutableStateOf("Timer") }
     Column(Modifier.fillMaxSize()) {
-        Header("BlockOn", onPage, heart = true, streak = true,
-            onStreak = { onTab("Stats") })
+        Header("BlockOn", onPage, heart = true)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             SegSmall(listOf("Timer", "Pomodoro", "Stopwatch"), mode,
@@ -472,9 +596,8 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                     .putBoolean("tablePomoStudyHeld", false).apply()
                 Prefs.startStudyTimer(ctx, at)
             }
-            ctx.startActivity(
-                Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
-                    .putExtra("mode", "study").putExtra("pomodoro", true))
+            Prefs.setStudyFocusOn(ctx, true)
+            openStudyFocus(ctx)
         } else {
             // A blocking Pomodoro dive replaces any local Study
             // Pomodoro so the two phase timers never fight.
@@ -903,25 +1026,14 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 
 /* ---------------- Study: one page, no scroll, one start button ---------------- */
 
-private fun examDaysLeft(examMs: Long): Int {
-    fun dayStart(ms: Long) = Calendar.getInstance().apply {
-        timeInMillis = ms; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-    return ((dayStart(examMs) - dayStart(System.currentTimeMillis())) / 86400000L).toInt()
-}
-
 @Composable fun StudyTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit,
                          initialMode: String = "Stopwatch", embedded: Boolean = false) {
     val ctx = LocalContext.current
-    var showExam by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     var manualTick by remember { mutableStateOf(0) }
     var resumeTick by remember { mutableStateOf(0) }
     var resumed by remember { mutableStateOf(true) }
     var completedPomo by remember { mutableStateOf<Int?>(null) }
-    var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }) }
-    var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
     // Study mode is independent of Home and is never persisted: Study
     // always opens on Stopwatch, Home always opens on Timer.
     var mode by remember { mutableStateOf(initialMode) }
@@ -949,7 +1061,6 @@ private fun examDaysLeft(examMs: Long): Int {
             delay(1000)
         }
     }
-    val streak = remember(refresh, manualTick, resumeTick) { Prefs.streak(ctx) }
     val todayMs = remember(refresh, manualTick, resumeTick, now) {
         Prefs.dailyMs(ctx, Prefs.dayKey(System.currentTimeMillis()), true) +
             if (Prefs.studyTimerRunning(ctx)) Prefs.studyTimerElapsedMs(ctx, now) else 0L
@@ -964,12 +1075,12 @@ private fun examDaysLeft(examMs: Long): Int {
     val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
     val studyActive = studyRunning || (pomoRunning && !pomoPaused)
     val stopwatchLabel = when {
-        studyActive -> "■  Stop & Save"
+        studyActive -> "■  Stop studying"
         studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "▶  Resume Study"
         else -> "▶  Start Study"
     }
     val pomoLabel = when {
-        studyActive -> "❚❚  Pause"
+        studyActive -> "■  Stop studying"
         pomoRunning && pomoPaused -> "▶  Resume Study"
         else -> "▶  Start Study"
     }
@@ -981,12 +1092,7 @@ private fun examDaysLeft(examMs: Long): Int {
     /** Stop & Save: study fully stops, whole minutes are saved and
      *  any local Pomodoro is cleared too — no Resume afterwards. */
     fun stopStudy() {
-        val saved = saveStudyFinal(ctx)
-        Prefs.p(ctx).edit().putBoolean("tablePomoRunning", false)
-            .putBoolean("tablePomoPaused", false)
-            .putString("tablePomoPhase", "Focus").putInt("tablePomoCycle", 1)
-            .putLong("tablePomoEndsAtMs", 0).putLong("tablePomoRemainingMs", 0)
-            .putBoolean("tablePomoStudyHeld", false).apply()
+        val saved = stopStudying(ctx)
         manualTick++
         toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
     }
@@ -998,30 +1104,32 @@ private fun examDaysLeft(examMs: Long): Int {
             openPermission(ctx, 2)
             return
         }
-        // Study on = Focus mode: Bag apps only, no Home, until
-        // Pause / Stop & Save. Table timer stays the study face.
+        // Start Study = permanent focus page: Bag apps only, no
+        // Home/tabs/Back, until Stop studying. Study Table is a
+        // separate button on that page.
         resumeStudyAndLocalPomodoro(ctx)
-        ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
+        Prefs.setStudyFocusOn(ctx, true)
+        openStudyFocus(ctx)
+    }
+    fun openTable() {
+        if (!Perms.overlay(ctx)) {
+            toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
+            openPermission(ctx, 2)
+            return
+        }
+        resumeStudyAndLocalPomodoro(ctx)
+        Prefs.setStudyFocusOn(ctx, true)
+        ctx.startActivity(Intent(ctx,
+            com.miskatul.blockon.ui.TableTimerActivity::class.java)
             .putExtra("mode", "study"))
     }
     Column(Modifier.fillMaxSize()) {
-        // Streak sits where the bell sits on other tabs; settings stays.
-        // Embedded in merged Focus: header/segment already shown above.
+        // No streak/settings header: streak is in Stats, exam is
+        // the header pill on Focus, Settings opens from Stats.
         if (!embedded) Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically) {
             LogoImage(32); Spacer(Modifier.width(9.dp))
             T("Study", 24, Ocean.Text, true, Modifier.weight(1f))
-            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onTab("Stats") }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("🔥", 15); Spacer(Modifier.width(5.dp))
-                T("$streak", 16, Ocean.Text, true)
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(36.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
-                SlidersIcon(Modifier.size(24.dp))
-            }
         }
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
             if (!embedded) {
@@ -1034,39 +1142,12 @@ private fun examDaysLeft(examMs: Long): Int {
                     modifier = Modifier.weight(1f), fillHeight = true,
                     onAddManual = { showManual = true },
                     studyActive = studyActive, studyActionLabel = pomoLabel,
-                    onStudyPause = { pauseStudy() },
-                    onStudyTable = { startStudy() })
+                    onStudyPause = { stopStudy() },
+                    onStudyTable = { openTable() })
             } else {
-                // Supplied Study Stopwatch, with Exam before the
-                // timer: Exam card, ring timer, Today/Goal bar,
-                // Add time + Study Table, Start / Stop & Save.
-                Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(24.dp))
-                    .background(Ocean.Card)
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
-                    .clickable { showExam = true }.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Ocean.Orange),
-                        contentAlignment = Alignment.Center) {
-                        T("📅", 20, Ocean.OnOrange, true)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        T(examName, 17, Ocean.Text, true)
-                        T(if (examMs <= 0) "Tap to set exam date"
-                          else SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Date(examMs)),
-                            12, Ocean.Muted)
-                    }
-                    if (examMs > 0) {
-                        val days = examDaysLeft(examMs)
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            T("${days.coerceAtLeast(0)}", 27, Ocean.Orange, true)
-                            T(when { days < 0 -> "passed"; days == 0 -> "today"
-                                     days == 1 -> "day left"; else -> "days left" },
-                                11, Ocean.Muted)
-                        }
-                    }
-                }
+                // Exam card removed: exam days live in the header
+                // pill (tap for animated details). Ring timer,
+                // Today/Goal bar, Add time + Study Table, Start.
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     BoxWithConstraints(contentAlignment = Alignment.Center) {
                         val ringSize = minOf(maxWidth, maxHeight, 272.dp).coerceAtLeast(180.dp)
@@ -1095,7 +1176,7 @@ private fun examDaysLeft(examMs: Long): Int {
                     }
                     Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(999.dp))
                         .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                        .clickable { startStudy() }, contentAlignment = Alignment.Center) {
+                        .clickable { openTable() }, contentAlignment = Alignment.Center) {
                         T("Study Table", 15, Ocean.Orange, true)
                     }
                 }
@@ -1119,40 +1200,6 @@ private fun examDaysLeft(examMs: Long): Int {
             })
     }
     if (showManual) ManualSheet { showManual = false; manualTick++ }
-    if (showExam) {
-        var name by remember { mutableStateOf(examName) }
-        var dateMs by remember { mutableStateOf(examMs) }
-        Sheet("Exam", { showExam = false }) {
-            TextFieldOcean("Exam name", name) { name = it }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    T("Exam date", 15, Ocean.Text, true)
-                    T(if (dateMs <= 0) "No date set"
-                      else SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date(dateMs)), 13, Ocean.Muted)
-                }
-                GhostBtn(if (dateMs <= 0) "Pick date" else "Change") {
-                    val cal = Calendar.getInstance(); if (dateMs > 0) cal.timeInMillis = dateMs
-                    DatePickerDialog(ctx, { _, y, m, d ->
-                        dateMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
-                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                }
-            }
-            if (dateMs > 0) {
-                Spacer(Modifier.height(10.dp))
-                GhostBtn("Remove date", color = Ocean.Danger) { dateMs = 0 }
-            }
-            Spacer(Modifier.height(16.dp))
-            PrimaryBtn("Save exam", Modifier.fillMaxWidth()) {
-                examName = name.trim().ifBlank { "Exam" }
-                Prefs.setStr(ctx, "examName", examName)
-                examMs = dateMs
-                if (dateMs > 0) Prefs.study(ctx).edit().putLong("examDateMs", dateMs).apply()
-                else Prefs.study(ctx).edit().remove("examDateMs").apply()
-                showExam = false
-            }
-        }
-    }
 }
 
 private fun fmtHms(totalSec: Long): String =
@@ -1406,7 +1453,7 @@ private fun recordLockedStudy(ctx: Context): Int {
     val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
     val studyActive = studyRunning || (pomoRunning && !pomoPaused)
     val studyLabel = when {
-        studyActive -> "❚❚  Pause"
+        Prefs.studyFocusOn(ctx) || studyActive -> "■  Stop studying"
         studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "▶  Resume Study"
         else -> "▶  Start Study"
     }
@@ -1487,16 +1534,25 @@ private fun recordLockedStudy(ctx: Context): Int {
         // counting (including after Back from landscape) it is Pause,
         // which auto-saves the study minutes. No Landscape button.
         PrimaryBtn(studyLabel, Modifier.fillMaxWidth()) {
-            if (studyActive) {
-                val saved = pauseStudyAndLocalPomodoro(ctx)
+            if (Prefs.studyFocusOn(ctx) || studyActive) {
+                val saved = stopStudying(ctx)
                 studyTick++
-                toast(ctx, if (saved >= 1) "Paused · saved $saved min study" else "Paused")
+                toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
             } else if (!Perms.overlay(ctx)) {
                 toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
                 openPermission(ctx, 2)
             } else {
+                // Already on the permanent focus page: study joins it.
                 resumeStudyAndLocalPomodoro(ctx)
-                ctx.startActivity(Intent(ctx, com.miskatul.blockon.ui.TableTimerActivity::class.java)
+                Prefs.setStudyFocusOn(ctx, true)
+                studyTick++
+            }
+        }
+        if (Prefs.studyFocusOn(ctx)) {
+            Spacer(Modifier.height(10.dp))
+            GhostBtn("Study Table", Modifier.fillMaxWidth()) {
+                ctx.startActivity(Intent(ctx,
+                    com.miskatul.blockon.ui.TableTimerActivity::class.java)
                     .putExtra("mode", "study"))
             }
         }

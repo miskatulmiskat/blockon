@@ -48,7 +48,27 @@ import java.util.*
     Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
 }
 
-@Composable private fun SectionTitle(text: String) = T(text, 19, Ocean.Orange, true)
+@Composable private fun SectionTitle(text: String,
+                                      icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+                                      trailing: String = "") {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                .background(Ocean.Orange.copy(alpha = .14f))
+                .border(1.dp, Ocean.Border, RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Ocean.Orange, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+        }
+        T(text, 19, Ocean.Text, true, Modifier.weight(1f))
+        if (trailing.isNotBlank()) Box(Modifier.clip(RoundedCornerShape(999.dp))
+            .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp)) {
+            T(trailing, 12, Ocean.Orange, true)
+        }
+    }
+}
 
 /** Rounded search / text field. */
 @Composable private fun RoundedField(label: String, value: String, modifier: Modifier = Modifier.fillMaxWidth(),
@@ -101,16 +121,21 @@ import java.util.*
 /** Cycle rows joined to their own section (Apps / Reels). */
 @Composable private fun CycleRows(useMin: Int, pauseMin: Int, locked: Boolean,
                                 onUse: (Int) -> Unit, onPause: (Int) -> Unit) {
+    Spacer(Modifier.height(6.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border))
     MinuteTypeRow("Use", useMin, 30, locked, onUse)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
     MinuteTypeRow("Pause", pauseMin, 10, locked, onPause)
 }
 
 @Composable fun EmptyState(text: String) {
-    CompactCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LogoImage(42); Spacer(Modifier.width(12.dp))
-            T(text, 15, Ocean.Muted, modifier = Modifier.weight(1f))
-        }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
+        .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Ocean.Muted.copy(alpha = .5f)))
+        Spacer(Modifier.width(10.dp))
+        T(text, 14, Ocean.Muted, modifier = Modifier.weight(1f))
     }
 }
 
@@ -210,8 +235,24 @@ fun routineDurationMin(r: Routine): Int =
                 T("🔒 Locked while routine / focus is running", 14, Ocean.Orange, true)
                 T("Edit and delete unlock when it ends. Sleep routine: no Bag, no Home · emergency keys ${Prefs.emergencyKeysLeft(ctx)}/2 this week.", 12, Ocean.Muted)
             }
+            // At-a-glance summary
+            CompactCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf(
+                        "${routines.count { it.on }}" to "Routines on",
+                        "${limits.size}" to "App limits",
+                        if (websiteBlock) "On" else "Off" to "Websites",
+                        if (reelsBlock) "On" else "Off" to "Reels").forEach { (v, l) ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            T(v, 19, Ocean.Orange, true)
+                            T(l, 11, Ocean.Muted)
+                        }
+                    }
+                }
+            }
             // 1) Routines first
-            SectionTitle("Routines")
+            SectionTitle("Routines", Icons.Filled.Schedule,
+                if (routines.isEmpty()) "" else "${routines.count { it.on }} on")
             if (routines.isEmpty()) EmptyState("No routines yet.")
             else {
                 val onRoutines = routines.filter { it.on }
@@ -265,7 +306,7 @@ fun routineDurationMin(r: Routine): Int =
             // 2) App limits, with its cycle joined here (no separate
             // Cycle section): Use typed /30, Pause typed /10, each
             // app's own limit (default 1h) = fully off for the day.
-            SectionTitle("App limits")
+            SectionTitle("App limits", Icons.Filled.Apps, if (limits.isEmpty()) "" else "${limits.size}")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -337,7 +378,7 @@ fun routineDurationMin(r: Routine): Int =
                 else showAddLimit = true
             }
             // 3) Websites
-            SectionTitle("Websites")
+            SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Block websites", 17, modifier = Modifier.weight(1f))
@@ -353,7 +394,8 @@ fun routineDurationMin(r: Routine): Int =
                         Spacer(Modifier.width(8.dp))
                         T(site, 14, modifier = Modifier.weight(1f))
                         SmallBtn("Delete", Ocean.Danger) {
-                            websites = websites - site; Prefs.setSet(ctx, "websites", websites)
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else { websites = websites - site; Prefs.setSet(ctx, "websites", websites) }
                         }
                     }
                 }
@@ -361,6 +403,7 @@ fun routineDurationMin(r: Routine): Int =
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundedField("example.com", newSite, Modifier.weight(1f)) { newSite = it }
                     SmallBtn("Add", Ocean.Orange) {
+                        if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
                         val s = Prefs.normalizeSite(newSite)
                         if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
                         else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
@@ -369,7 +412,7 @@ fun routineDurationMin(r: Routine): Int =
             }
 
             // 4) Reels / Shorts
-            SectionTitle("Reels / Shorts")
+            SectionTitle("Reels / Shorts", Icons.Filled.PlayCircle, if (reelsBlock) "On" else "Off")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -403,11 +446,14 @@ fun routineDurationMin(r: Routine): Int =
             }
 
             // 5) 5-second pause (app list collapsed by default, tap to expand)
-            SectionTitle("5-second pause")
+            SectionTitle("5-second pause", Icons.Filled.Timer, if (pauseOn) "On" else "Off")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("5-second pause", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(pauseOn) { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
+                    OceanSwitch(pauseOn) {
+                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                        else { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
+                    }
                 }
                 if (pauseOn) {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -601,6 +647,25 @@ fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Stats", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Streak lives here now (not in the header); Settings
+            // also opens from here since the header icon is gone.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(36.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T("🔥", 15); Spacer(Modifier.width(5.dp))
+                    T("${Prefs.streak(ctx)}", 16, Ocean.Text, true)
+                    Spacer(Modifier.width(5.dp)); T("day streak", 12, Ocean.Muted, true)
+                }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.height(36.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { onPage("Settings") }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SlidersIcon(Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                    T("Settings", 13, Ocean.Orange, true)
+                }
+            }
             Seg(listOf("Day", "Week", "Month"), period) { period = it }
 
             // Study + goal hero (no logo, summary max 2 lines)

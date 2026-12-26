@@ -222,8 +222,9 @@ private fun DigitHalf(value: String, fontSize: Int, top: Boolean,
  * the middle seam: old top folds down, new bottom unfolds.
  */
 @Composable
-private fun FlipCard(value: String, fontSize: Int, bottomLabel: String,
-                     seconds: String?, modifier: Modifier = Modifier) {
+private fun FlipCard(value: String, fontSize: Int, topChip: String,
+                     chipAtEnd: Boolean, seconds: String?,
+                     modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf(value) }
     val flip = remember { Animatable(1f) }
     LaunchedEffect(value) {
@@ -262,15 +263,20 @@ private fun FlipCard(value: String, fontSize: Int, bottomLabel: String,
         Box(Modifier.fillMaxWidth().height(2.dp)
             .background(Ocean.Black)
             .align(Alignment.Center))
-        Text(bottomLabel, color = FaceGray, fontSize = 14.sp,
-            fontFamily = SpaceGrotesk, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = 12.dp))
+        // Date / weekday pill inside the top of the card (previous face).
+        Box(Modifier.align(if (chipAtEnd) Alignment.TopEnd else Alignment.TopStart)
+            .padding(14.dp).clip(RoundedCornerShape(999.dp))
+            .background(Ocean.Black.copy(alpha = .55f))
+            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Text(topChip, color = Ocean.Text, fontSize = 15.sp,
+                fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
+        }
         if (seconds != null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp)
-                .clip(RoundedCornerShape(12.dp)).background(Ocean.Black)
-                .padding(horizontal = 10.dp, vertical = 2.dp)) {
-                Text(seconds, color = Ocean.DeepOrange, fontSize = 30.sp, fontWeight = FontWeight.Black,
+                .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
+                .padding(horizontal = 12.dp, vertical = 2.dp)) {
+                Text(seconds, color = Ocean.OnOrange, fontSize = 26.sp, fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.SansSerif, maxLines = 1,
                     style = TextStyle(fontFeatureSettings = "tnum"))
             }
@@ -616,62 +622,54 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         .background(Ocean.Black)
         .graphicsLayer { alpha = if (dim) .45f else 1f }
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
-        // Supplied table timer: header chips, two flat flip cards,
-        // colon dots, 60-tick seconds line. Controls overlay and
-        // auto-hide; nothing shifts.
-        val gap = 18.dp
+        // Previous table face: two full-height flip cards filling
+        // the screen, date/weekday pills inside the cards, huge
+        // digits almost touching, orange seconds pill, thin
+        // progress line under the cards. Controls overlay/auto-hide.
+        val gap = 14.dp
         val cardW = (maxWidth - gap - 24.dp) / 2
-        val cardH = (maxHeight - 196.dp).coerceAtLeast(150.dp)
-        val fontSize = minOf(cardW.value * 0.735f, cardH.value * 0.80f)
-            .toInt().coerceIn(64, 420)
-        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 80.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TableChip(SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)))
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).clip(CircleShape)
-                        .background(if (running || clockMode) Ocean.DeepOrange.copy(alpha = pulseAlpha)
-                                    else Ocean.Orange))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stateLabel, color = Ocean.Muted, fontSize = 14.sp,
-                        fontFamily = SpaceGrotesk, maxLines = 1)
-                }
-                Spacer(Modifier.weight(1f))
-                TableChip(SimpleDateFormat("EEEE", Locale.US).format(Date(now)))
-            }
-            Spacer(Modifier.height(10.dp))
+        val cardH = (maxHeight - 52.dp).coerceAtLeast(150.dp)
+        val fontSize = minOf(cardW.value * 0.88f, cardH.value * 0.98f)
+            .toInt().coerceIn(64, 460)
+        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Row(horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.CenterVertically) {
-                    FlipCard(hh, fontSize, "hours", seconds = null,
+                    FlipCard(hh, fontSize,
+                        SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
+                        chipAtEnd = false, seconds = null,
                         modifier = Modifier.size(cardW, cardH))
-                    FlipCard(mm, fontSize, "minutes", seconds = ss,
+                    FlipCard(mm, fontSize,
+                        SimpleDateFormat("EEEE", Locale.US).format(Date(now)),
+                        chipAtEnd = true, seconds = ss,
                         modifier = Modifier.size(cardW, cardH))
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(44.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(52.dp)) {
                     repeat(2) {
-                        Box(Modifier.size(12.dp).clip(CircleShape)
+                        Box(Modifier.size(13.dp).clip(CircleShape)
                             .background(Ocean.DeepOrange.copy(alpha = pulseAlpha)))
                     }
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            // 60-tick seconds line
-            Row(Modifier.fillMaxWidth().height(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                repeat(60) { i ->
-                    Box(Modifier.weight(1f).height(if (i == secValue) 12.dp else 7.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(when {
-                            i == secValue -> Ocean.DeepOrange
-                            i < secValue -> Ocean.DeepOrange.copy(alpha = .55f)
-                            else -> Ocean.Card
-                        }))
+                // Small state pill over the centre seam.
+                Row(Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                    .clip(RoundedCornerShape(999.dp)).background(Ocean.Black.copy(alpha = .55f))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape)
+                        .background(if (running || clockMode)
+                            Ocean.DeepOrange.copy(alpha = pulseAlpha) else Ocean.Orange))
+                    Spacer(Modifier.width(7.dp))
+                    Text(stateLabel, color = Ocean.Muted, fontSize = 13.sp,
+                        fontFamily = SpaceGrotesk, maxLines = 1)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            // Seconds progress line (previous face).
+            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp))
+                .background(Ocean.Card)) {
+                Box(Modifier.fillMaxWidth(secValue / 60f).fillMaxHeight()
+                    .clip(RoundedCornerShape(99.dp)).background(Ocean.DeepOrange))
             }
         }
 

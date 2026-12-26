@@ -1,3 +1,13 @@
+# BlockOn 4.20.0 (versionCode 424)
+
+- Permanent focus: Start Study (Stopwatch/Pomodoro) opens the study focus page with Bag + Study Table; Stop studying saves and is the only exit (Pomodoro break included, Bag only). Back does nothing on focus/routine pages; Home/Recents/split/floating windows and Bag exit return to the focus page (accessibility guard + watchdog); MainActivity shows only the focus page while locked, no tabs/bottom bar. Floating pill is now a ◎ back-to-focus icon + time over Bag apps for study and timed sessions; tap returns to the focus page.
+- Shield beautified/organised: at-a-glance summary, icon section headers with on/count pills, compact empty states, dividers in cycle rows; website add/delete and 5-second pause now respect the Shield lock.
+- Table timer back to the previous face: full-height cards, date/weekday pills inside the cards, huge almost-touching digits, orange seconds pill, seconds progress line, small state pill on the seam; controls still overlay and auto-hide.
+
+- Exam card removed from Stopwatch. Header cleaned: no settings icon, no streak pill. Focus header right side = Support (heart + "Support" text), small Exam days pill (📅 Nd / Today / Exam), bell at far right. Tapping the pill opens animated exam details (spring pop ring with days left, exam name/date, edit name, pick/change/remove date, save) — same saved exam data.
+- Streak moved to Stats (prominent 🔥 day-streak pill at top, hero streak kept); Settings now opens from a Settings pill in Stats so it stays reachable.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.19.0 (versionCode 423)
 
 - Merged Dive + Study into one Focus section: Timer (Depth Dial dive, Bag, Hold to Dive) / Pomodoro (ring like the Study screenshot, cycle dots, Today/Goal, Focus/Break/Cycles, presets, Add time + Study Table, Start Study; study on = Focus mode) / Stopwatch (Exam before timer, ring, goal, Add time + Study Table, Stop & Save). One header (streak pill, Support heart, bell, settings), bottom nav now 4 tabs: Focus · Shield · Stats · Achievement.

@@ -405,14 +405,14 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.19.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.20.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 @Composable fun GuidePage(onBack: () -> Unit) {
     val steps = listOf(
-        "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus dive; Pomodoro (ring) and Stopwatch count study and turn Focus mode on — Bag apps only, no Home. Exam, goal, Add time and Study Table live here.",
+        "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus dive; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the ◎ floating icon over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
         "Shield" to "Routines, app limits with Cycle (type Use up to 30 min, Pause up to 10 min; app limit reached = fully off till tomorrow), websites, Reels/Shorts with its own Cycle, and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
         "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
@@ -603,7 +603,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.19.0") {}
+                CompactRow("Version", "4.20.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }

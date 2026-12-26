@@ -320,6 +320,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var tab by remember { mutableStateOf("Focus") }
     var page by remember { mutableStateOf<String?>(null) } // Support, About, Settings, Guide
     val sessionRunning = Prefs.sessionRunning(ctx)
+    var lockTick by remember { mutableStateOf(0) }
+    val studyLock = remember(lockTick, refresh) { Prefs.studyFocusBlocking(ctx) }
     var showSession by remember { mutableStateOf(sessionRunning) }
     // Congratulations that finished while user was in Bag/Home:
     // show once on next BlockOn open, then clear (never stale).
@@ -365,8 +367,15 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         return
     }
     LaunchedEffect(sessionRunning) { if (sessionRunning) showSession = true }
+    // Permanent focus: Back does nothing while a session/study lock
+    // is on — BlockOn itself shows only the focus page.
     BackHandler {
-        when { page != null -> page = null; showSession && !sessionRunning -> showSession = false; tab != "Focus" -> tab = "Focus" }
+        when {
+            sessionRunning || studyLock -> Unit
+            page != null -> page = null
+            showSession -> showSession = false
+            tab != "Focus" -> tab = "Focus"
+        }
     }
     OceanBg {
         Column(Modifier.fillMaxSize()) {
@@ -377,7 +386,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "Settings" -> SettingsPage(onBack = { page = null }, onPage = { page = it }, bump = bump)
                     page == "Guide" -> GuidePage { page = null }
                     // stay on the session screen after it ends so "Dive complete" can show
-                    showSession -> SessionScreen(refresh, onDone = { showSession = false; bump() }, onSupport = { showSession = false; page = "Support" })
+                    showSession || sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; lockTick++; bump() }, onSupport = { showSession = false; page = "Support" })
+                    studyLock -> StudyFocusScreen(onStop = { lockTick++; bump() })
                     tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
@@ -386,10 +396,10 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             }
             // Hide bottom bar while keyboard is up: no jump, field stays visible
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            if (page == null && !showSession && !imeVisible) BottomBar(tab) { tab = it }
+            if (page == null && !showSession && !sessionRunning && !studyLock && !imeVisible) BottomBar(tab) { tab = it }
         }
     }
-    if (pendingCongrats != null) {
+    if (pendingCongrats != null && !sessionRunning && !studyLock) {
         AlertDialog(onDismissRequest = { pendingCongrats = null }, containerColor = Ocean.Card,
             title = { T("Congratulations! 🎉", 22, Ocean.Text, true) },
             text = { T(pendingCongrats!!, 15, Ocean.Muted) },
@@ -423,43 +433,58 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 }
 
 /**
- * App header: logo + BlockOn (or the tab title), a small Support pill with a
- * heart on Dive, the bell notification preview (red dot when unread,
- * tap a preview to read it full; link cards open their link)
- * and the custom sliders settings icon.
+ * App header: logo + BlockOn (or the tab title). On Focus, right side
+ * is Support (heart + text), then a small Exam days pill, then the
+ * bell at the far right. No settings and no streak in the header:
+ * streak lives in Stats, Settings opens from Stats. Tapping the Exam
+ * pill opens animated exam details (name, date, days left, edit).
  */
-@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false,
-                       streak: Boolean = false, onStreak: () -> Unit = {}) {
+@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false) {
     val ctx = LocalContext.current
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
     var inboxItems by remember { mutableStateOf<List<InboxItem>>(emptyList()) }
     var expandedId by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title == "BlockOn") { LogoImage(32); Spacer(Modifier.width(9.dp)) }
-        T(title, 24, Ocean.Text, true, Modifier.weight(1f))
-        if (streak) {
-            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onStreak() }.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("🔥", 13); Spacer(Modifier.width(4.dp))
-                T("${Prefs.streak(ctx)}", 14, Ocean.Text, true)
-            }
-            Spacer(Modifier.width(8.dp))
-        }
+    var showExam by remember { mutableStateOf(false) }
+    var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
+    var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }) }
+    fun examDays(ms: Long): Int {
+        fun dayStart(v: Long) = Calendar.getInstance().apply {
+            timeInMillis = v; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return ((dayStart(ms) - dayStart(System.currentTimeMillis())) / 86400000L).toInt()
+    }
+    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (title == "BlockOn") { LogoImage(30); Spacer(Modifier.width(8.dp)) }
+        T(title, 23, Ocean.Text, true, Modifier.weight(1f))
         if (heart) {
             val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
             Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onPage("Support") }.padding(horizontal = 10.dp),
+                .clickable { onPage("Support") }.padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
                     modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
-                if (!streak) { Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true) }
+                Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
+            // Exam days pill, just left of the bell.
+            val pillScale by animateFloatAsState(if (showExam) 1.08f else 1f,
+                tween(220), label = "examPill")
+            Row(Modifier.height(32.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
+                .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .clickable { showExam = true }.padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                T("📅", 12); Spacer(Modifier.width(4.dp))
+                T(if (examMs <= 0) "Exam" else {
+                    val d = examDays(examMs)
+                    when { d < 0 -> "0d"; d == 0 -> "Today"; else -> "${d}d" }
+                }, 12, Ocean.Orange, true)
+            }
+            Spacer(Modifier.width(5.dp))
         }
         Box(Modifier.size(36.dp).clickable {
             // Preview first: opening shows previews, nothing is marked
@@ -470,9 +495,65 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange)
                 .align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
         }
-        Spacer(Modifier.width(4.dp))
-        Box(Modifier.size(36.dp).clickable { onPage("Settings") }, contentAlignment = Alignment.Center) {
-            SlidersIcon(Modifier.size(24.dp))
+    }
+    if (showExam) {
+        var name by remember { mutableStateOf(examName) }
+        var dateMs by remember { mutableStateOf(examMs) }
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val pop by animateFloatAsState(if (shown) 1f else .82f,
+            spring(dampingRatio = .62f, stiffness = 260f), label = "examPop")
+        val fade by animateFloatAsState(if (shown) 1f else 0f, tween(260), label = "examFade")
+        Sheet("Exam", { showExam = false }) {
+            Column(Modifier.fillMaxWidth().graphicsLayer(scaleX = pop, scaleY = pop, alpha = fade),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(112.dp).clip(CircleShape).background(Ocean.Card)
+                    .border(3.dp, Ocean.DeepOrange, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        T(if (dateMs <= 0) "📅" else "${examDays(dateMs).coerceAtLeast(0)}",
+                            if (dateMs <= 0) 34 else 38, Ocean.Orange, true)
+                        T(if (dateMs <= 0) "set date" else when (examDays(dateMs)) {
+                            0 -> "today!"; 1 -> "day left"; else -> "days left" },
+                            12, Ocean.Muted, true)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                T(name.ifBlank { "Exam" }, 22, Ocean.Text, true)
+                T(if (dateMs <= 0) "No exam date set yet"
+                  else SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date(dateMs)),
+                    13, Ocean.Muted)
+            }
+            Spacer(Modifier.height(16.dp))
+            TextFieldOcean("Exam name", name) { name = it }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    T("Exam date", 15, Ocean.Text, true)
+                    T(if (dateMs <= 0) "Tap Pick date"
+                      else SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Date(dateMs)),
+                        13, Ocean.Muted)
+                }
+                GhostBtn(if (dateMs <= 0) "Pick date" else "Change") {
+                    val cal = Calendar.getInstance(); if (dateMs > 0) cal.timeInMillis = dateMs
+                    DatePickerDialog(ctx, { _, y, m, d ->
+                        dateMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                }
+            }
+            if (dateMs > 0) {
+                Spacer(Modifier.height(10.dp))
+                GhostBtn("Remove date", color = Ocean.Danger) { dateMs = 0 }
+            }
+            Spacer(Modifier.height(16.dp))
+            PrimaryBtn("Save exam", Modifier.fillMaxWidth()) {
+                examName = name.trim().ifBlank { "Exam" }
+                Prefs.setStr(ctx, "examName", examName)
+                examMs = dateMs
+                if (dateMs > 0) Prefs.study(ctx).edit().putLong("examDateMs", dateMs).apply()
+                else Prefs.study(ctx).edit().remove("examDateMs").apply()
+                showExam = false
+            }
         }
     }
     if (showInbox) {
