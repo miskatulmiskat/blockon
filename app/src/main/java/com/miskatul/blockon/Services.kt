@@ -77,6 +77,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastWindowCheckAt = 0L
     private val handler = Handler(Looper.getMainLooper())
     private var watchdogOn = false
+    private var lockOverlay: TextView? = null
 
     // Apps where a selected Shorts/Reels/Clips surface is meaningful.
     private val reelsApps = setOf(
@@ -104,12 +105,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        hideLockOverlay()
         watchdogOn = false
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        hideLockOverlay()
         watchdogOn = false
         handler.removeCallbacksAndMessages(null)
         return super.onUnbind(intent)
@@ -124,7 +127,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (!watchdogOn) return
-            var delay = 2000L
+            var delay = 500L
             try {
                 val end = Prefs.sessionEnd(this@BlockOnAccessibilityService)
                 val now = System.currentTimeMillis()
@@ -132,22 +135,17 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     end in 1..now -> Prefs.reconcileSession(this@BlockOnAccessibilityService)
                     end > now -> {
                         if (end - now <= 3000) delay = (end - now + 10).coerceAtLeast(50)
-                        if (Prefs.sessionBlockingNow(this@BlockOnAccessibilityService)) checkWindows()
+                        if (Prefs.sessionBlockingNow(this@BlockOnAccessibilityService)) {
+                            checkWindows(); enforceLockForeground()
+                        } else hideLockOverlay()
                     }
                     else -> {
                         // Study focus (no timed session): permanent page.
                         // Bag exit / Home / Recents / any non-Bag app
                         // returns to the focus page at once.
                         if (Prefs.studyFocusBlocking(this@BlockOnAccessibilityService)) {
-                            checkWindows()
-                            val fg0 = foreground
-                            if (fg0.isNotEmpty() && fg0 != packageName &&
-                                fg0 !in Prefs.bag(this@BlockOnAccessibilityService) &&
-                                !CallGuard.isCallScreen(this@BlockOnAccessibilityService, fg0) &&
-                                !Apps.isKeyboard(this@BlockOnAccessibilityService, fg0) &&
-                                !fg0.startsWith("com.android.systemui")
-                            ) showBlock("study", fg0)
-                        }
+                            checkWindows(); enforceLockForeground()
+                        } else if (!sleepLocked()) hideLockOverlay()
                         // Routine just ended while user was elsewhere:
                         // remember it so Congratulations + Exit shows on
                         // the next BlockOn open instead of being lost.
@@ -160,7 +158,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         // Sleep routine locks Bag and Home too.
                         if (sleepLocked() && foreground != packageName &&
                             !CallGuard.isCallScreen(this@BlockOnAccessibilityService, foreground)) {
-                            showBlock("routine", foreground, force = true)
+                            showLockOverlay(); showBlock("routine", foreground, force = true)
                         }
                         // No session: a routine/limit may still begin while
                         // the user stays inside one app with no events.
@@ -177,6 +175,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     }
                 }
             } catch (_: Exception) {}
+            if (!Prefs.sessionBlockingNow(this@BlockOnAccessibilityService) &&
+                !sleepLocked()) delay = 2000L
             if (watchdogOn) handler.postDelayed(this, delay)
         }
     }
@@ -219,6 +219,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Bag first: a bag app's own internal gallery/settings/keyboard
         // surfaces keep the bag package and stay fully usable.
         if (pkg in bag) {
+            if (!sleepLocked()) hideLockOverlay()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 foreground = pkg
                 // Outside a session the bag still obeys its daily/open
@@ -235,10 +236,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // session. Only the call/dialer package is exempt, never an
         // arbitrary app that happens to hold an audio mode.
         if (CallGuard.isCallScreen(this, pkg)) {
+            hideLockOverlay()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
             return
         }
         if (pkg == packageName) {
+            hideLockOverlay()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
             // Floating/PiP windows over BlockOn may never take foreground.
             if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -257,8 +260,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
             // Only a visible recents surface returns; a stray background
             // content event from the launcher must not kick out of the bag.
             if (sessionBlocking() &&
-                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isVisibleAppWindow(pkg))
-            ) relaunchSession()
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    foreground == pkg || isVisibleAppWindow(pkg))
+            ) { foreground = pkg; showLockOverlay(); relaunchSession() }
             return
         }
         // Notification shade / quick settings / volume / keyguard stay
@@ -272,8 +276,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (Apps.isLauncher(this, pkg)) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
             if (sessionBlocking() &&
-                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || isVisibleAppWindow(pkg))
-            ) relaunchSession()
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    foreground == pkg || isVisibleAppWindow(pkg))
+            ) { showLockOverlay(); relaunchSession() }
             return
         }
 
@@ -411,6 +416,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (Apps.isLauncher(this, wpkg)) {
                     // Home/recents visible with no bag/session above it.
                     if (frac > 0.12) {
+                        showLockOverlay()
                         if (sleepLocked()) showBlock("routine", wpkg, force = true)
                         else relaunchSession()
                         return
@@ -431,6 +437,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (!w.isFocused && !w.isActive && frac < minUnfocused) continue
                 if (frac < 0.005) continue
                 foreground = wpkg
+                showLockOverlay()
                 showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", wpkg, force = true)
                 // Floating windows can survive one relaunch; verify again.
                 scheduleWindowCheck(500)
@@ -478,18 +485,18 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     private fun relaunchSession() {
         val now = System.currentTimeMillis()
-        if (now - lastRelaunchAt < 400) {
+        if (now - lastRelaunchAt < 250) {
             // A repeat Home/Recents press inside the throttle still gets a
             // verified return instead of a free pass to tap an app icon.
-            scheduleWindowCheck(450)
+            scheduleWindowCheck(300)
             return
         }
         lastRelaunchAt = now
         try {
             startActivity(
-                Intent(this, if (Prefs.sessionEnd(this) > 0) MainActivity::class.java
-                    else BlockActivity::class.java)
-                    .putExtra("reason", "study").addFlags(
+                Intent(this, BlockActivity::class.java)
+                    .putExtra("reason", if (Prefs.sessionEnd(this) > 0) "session" else "study")
+                    .putExtra("key", foreground).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION
@@ -706,12 +713,77 @@ class BlockOnAccessibilityService : AccessibilityService() {
         }
     }
 
+
+    /** Foreground fallback for the permanent lock: tracked package plus
+     *  UsageStats, so Home/non-Bag returns even when the OEM window list
+     *  has no usable launcher root. Bag/call/keyboard/shade stay usable. */
+    private fun enforceLockForeground() {
+        if (!sessionBlocking() && !sleepLocked()) { hideLockOverlay(); return }
+        val usageFg = Apps.foregroundByUsage(this)
+        val fg = if (usageFg.isNotEmpty()) usageFg else foreground
+        if (fg.isEmpty()) return
+        val allowed = fg == packageName || CallGuard.isCallScreen(this, fg) ||
+            Apps.isKeyboard(this, fg) || fg.startsWith("com.android.systemui") ||
+            Apps.isSessionTransientSafe(fg) ||
+            (fg in Prefs.bag(this) && !sleepLocked())
+        if (allowed) { if (fg == packageName || fg in Prefs.bag(this)) hideLockOverlay(); return }
+        foreground = fg
+        showLockOverlay()
+        if (sleepLocked()) showBlock("routine", fg, force = true)
+        else if (Apps.isLauncher(this, fg)) relaunchSession()
+        else showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", fg, force = true)
+    }
+
+    /** Full-screen lock cover over Home/other apps. Activity launches can
+     *  be swallowed by OEM background rules; this overlay (needs Display
+     *  over other apps) keeps the focus page permanent until BlockOn or
+     *  a Bag app is in front. Tap returns to the focus page. */
+    private fun showLockOverlay() {
+        if (lockOverlay != null) return
+        if (!Settings.canDrawOverlays(this)) return
+        if (!sessionBlocking() && !sleepLocked()) return
+        try {
+            val tv = TextView(this).apply {
+                text = "BlockOn\n\nFocus mode on\nTap to return"
+                gravity = Gravity.CENTER
+                textSize = 24f
+                setTextColor(Ocean.Text.toArgb())
+                setBackgroundColor(Ocean.Bg.toArgb())
+                setOnClickListener {
+                    hideLockOverlay()
+                    if (sleepLocked()) showBlock("routine", foreground, force = true)
+                    else relaunchSession()
+                    handler.postDelayed({ enforceLockForeground() }, 600)
+                }
+            }
+            val type = if (Build.VERSION.SDK_INT >= 26)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT, type,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.OPAQUE)
+            lp.gravity = Gravity.CENTER
+            getSystemService(WindowManager::class.java)?.addView(tv, lp)
+            lockOverlay = tv
+        } catch (_: Exception) { lockOverlay = null }
+    }
+
+    private fun hideLockOverlay() {
+        val tv = lockOverlay ?: return
+        lockOverlay = null
+        try { getSystemService(WindowManager::class.java)?.removeView(tv) } catch (_: Exception) {}
+    }
+
     private fun showBlock(reason: String, key: String, force: Boolean = false) {
         val now = System.currentTimeMillis()
         val k = "$reason:$key"
-        if (!force && k == lastBlockKey && now - lastBlockAt < 450) return
-        if (force && k == lastBlockKey && now - lastBlockAt < 300) return
+        if (!force && k == lastBlockKey && now - lastBlockAt < 300) return
+        if (force && k == lastBlockKey && now - lastBlockAt < 200) return
         lastBlockKey = k; lastBlockAt = now
+        if (reason == "session" || reason == "study" || reason == "routine") showLockOverlay()
         try {
             startActivity(
                 Intent(this, BlockActivity::class.java)

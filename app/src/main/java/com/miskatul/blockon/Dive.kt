@@ -210,6 +210,21 @@ internal fun stopStudying(ctx: Context): Int {
     return saved
 }
 
+
+/** Permanent lock needs Accessibility + Usage access + Display over
+ *  other apps. Without them Home can escape, so never start a fake lock:
+ *  open the first missing permission instead. */
+internal fun lockReady(ctx: Context): Boolean {
+    val missing = when {
+        !Perms.accessibility(ctx) -> 0 to "Allow Accessibility so the focus lock can hold"
+        !Perms.usage(ctx) -> 1 to "Allow Usage access so the focus lock can hold"
+        !Perms.overlay(ctx) -> 2 to "Allow \"Display over other apps\" so the focus lock can hold"
+        else -> null
+    }
+    if (missing != null) { toast(ctx, missing.second); openPermission(ctx, missing.first); return false }
+    return true
+}
+
 /** Open the permanent study focus page (Bag only, Stop studying). */
 internal fun openStudyFocus(ctx: Context) {
     try {
@@ -422,6 +437,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     var bagVersion by remember { mutableStateOf(0) }
     var confirm by remember { mutableStateOf(false) }
     fun startDive() {
+        if (!lockReady(ctx)) return
         Prefs.setInt(ctx, "focusMinutes", minutes)
         Prefs.setBool(ctx, "diveStrict", true)
         // always strict: locked until the dive ends
@@ -568,14 +584,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     val totalFocus = focus * cycles
     val totalElapsed = totalFocus + (1 until cycles).sumOf { i -> if (i % longEvery == 0) longMin else breakMin }
     fun start() {
+        if (!lockReady(ctx)) return
         Prefs.setInt(ctx, "pomoFocus", focus); Prefs.setInt(ctx, "pomoShort", breakMin)
         Prefs.setInt(ctx, "pomoCycles", cycles)
         if (study) {
-            if (!Perms.overlay(ctx)) {
-                toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
-                openPermission(ctx, 2)
-                return
-            }
             // Study on = Focus mode (Bag only, no Home); Table timer
             // stays the study face, floating pill over Bag apps.
             // counting in landscape. Resume a paused Study Pomodoro
@@ -1097,13 +1109,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
     }
     fun startStudy() {
-        // Floating timer needs "Display over other apps": ask once
-        // here instead of silently never showing over dictionary/PDF.
-        if (!Perms.overlay(ctx)) {
-            toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
-            openPermission(ctx, 2)
-            return
-        }
+        if (!lockReady(ctx)) return
         // Start Study = permanent focus page: Bag apps only, no
         // Home/tabs/Back, until Stop studying. Study Table is a
         // separate button on that page.
@@ -1112,11 +1118,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         openStudyFocus(ctx)
     }
     fun openTable() {
-        if (!Perms.overlay(ctx)) {
-            toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
-            openPermission(ctx, 2)
-            return
-        }
+        if (!lockReady(ctx)) return
         resumeStudyAndLocalPomodoro(ctx)
         Prefs.setStudyFocusOn(ctx, true)
         ctx.startActivity(Intent(ctx,
@@ -1538,9 +1540,8 @@ private fun recordLockedStudy(ctx: Context): Int {
                 val saved = stopStudying(ctx)
                 studyTick++
                 toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
-            } else if (!Perms.overlay(ctx)) {
-                toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
-                openPermission(ctx, 2)
+            } else if (!lockReady(ctx)) {
+                // permission screen opened by lockReady
             } else {
                 // Already on the permanent focus page: study joins it.
                 resumeStudyAndLocalPomodoro(ctx)

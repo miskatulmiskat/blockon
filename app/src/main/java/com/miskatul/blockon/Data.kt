@@ -1,6 +1,7 @@
 package com.miskatul.blockon
 
 import android.app.*
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.*
 import android.content.pm.PackageManager
@@ -703,6 +704,26 @@ object Apps {
         return c.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
             .map { it.activityInfo.packageName }.distinct().filter { it != c.packageName }
             .map { AppInfo(it, label(c, it)) }.sortedBy { it.label.lowercase() }
+    }
+    /** Last app moved to foreground (Usage access). Independent of the
+     *  accessibility window list, which some OEMs return empty/rootless
+     *  for the launcher — that hole let Home stay open during a lock. */
+    fun foregroundByUsage(c: Context): String {
+        return try {
+            val usm = c.getSystemService(UsageStatsManager::class.java) ?: return ""
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(now - 30000, now)
+            val e = UsageEvents.Event()
+            var pkg = ""
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
+                    e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    e.packageName?.let { if (it.isNotEmpty()) pkg = it }
+                }
+            }
+            pkg
+        } catch (_: Exception) { "" }
     }
     fun usageTodayMs(c: Context, pkg: String): Long {
         return try {

@@ -4,7 +4,8 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.20.0
+## Version 4.21.0
+- **Lock fix** — Home escape closed: 500ms watchdog + UsageStats foreground fallback + full-screen lock overlay; Dive/Pomodoro/Study start requires Accessibility, Usage access and Display over other apps. Reels/Website/routine/limit block screens show only the block (no Bag row)
 - **Permanent focus** — Start Study opens the focus page (Bag apps only + Study Table); Stop studying is the only exit. Back/Home/Recents/split-screen return to the focus page, BlockOn itself shows only that page, leaving a Bag app returns to it, and a floating ◎ back-to-focus icon + time stays over Bag apps
 - **Shield** — summary strip, icon section headers with counts, compact empty states; locked while routine/focus runs (website/pause edits too)
 - **Table timer** — previous full-screen flip face: cards fill the screen, date/weekday pills inside the cards, huge digits, orange seconds pill, progress line

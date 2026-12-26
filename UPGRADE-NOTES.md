@@ -1,3 +1,10 @@
+# BlockOn 4.21.0 (versionCode 425)
+
+- Lock Home-escape fix: permanent focus now layers accessibility events, window guard, 500ms watchdog, UsageStats foreground fallback (launcher rootless-window hole), full-screen lock overlay over Home/other apps until BlockOn/Bag is in front, and relaunch always to the BlockActivity focus page. Starting Dive/Pomodoro/Study requires Accessibility + Usage access + Display over other apps — no fake lock without them.
+- Reels/Website/routine/limit/cycle block screens: Bag row removed — only the block card shows. Bag stays on the permanent focus/study page.
+- Synced v4.20.0 GitHub-main ShieldStats pair-precedence fixes into local source.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.20.0 (versionCode 424)
 
 - Permanent focus: Start Study (Stopwatch/Pomodoro) opens the study focus page with Bag + Study Table; Stop studying saves and is the only exit (Pomodoro break included, Bag only). Back does nothing on focus/routine pages; Home/Recents/split/floating windows and Bag exit return to the focus page (accessibility guard + watchdog); MainActivity shows only the focus page while locked, no tabs/bottom bar. Floating pill is now a ◎ back-to-focus icon + time over Bag apps for study and timed sessions; tap returns to the focus page.

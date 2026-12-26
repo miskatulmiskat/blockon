@@ -327,10 +327,6 @@ class BlockActivity : ComponentActivity() {
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     T("One key unlocks 15 minutes", 12, Ocean.Muted)
-                                } else {
-                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                        BagCard(launch = true, slot = 50)
-                                    }
                                 }
                             }
                         }
@@ -379,9 +375,6 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    BagCard(launch = true, slot = 50)
-                                }
                             }
                         }
                         blockReason.value == "reels" || blockReason.value == "website" -> {
@@ -413,9 +406,6 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    BagCard(launch = true, slot = 50)
-                                }
                             }
                         }
                         else -> {
