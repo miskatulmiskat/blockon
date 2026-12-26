@@ -158,7 +158,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         // Sleep routine locks Bag and Home too.
                         if (sleepLocked() && foreground != packageName &&
                             !CallGuard.isCallScreen(this@BlockOnAccessibilityService, foreground)) {
-                            showLockOverlay(); showBlock("routine", foreground, force = true)
+                            showLockOverlay(); showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
                         }
                         // No session: a routine/limit may still begin while
                         // the user stays inside one app with no events.
@@ -808,7 +808,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // of Home between tap and relaunch.
                 setOnTouchListener { _, e ->
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                        if (sleepLocked()) showBlock("routine", foreground, force = true)
+                        if (sleepLocked()) showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
                         else relaunchSession()
                         handler.postDelayed({ enforceLockForeground() }, 350)
                     }
