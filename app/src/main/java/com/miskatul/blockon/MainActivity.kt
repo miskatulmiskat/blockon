@@ -227,7 +227,12 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         4 -> if (android.os.Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, uri) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
         // direct system dialog: "Let BlockOn run in background?" — needs
         // REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (already in the manifest)
-        else -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)
+        5 -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)
+        else -> Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                android.content.ComponentName(ctx, BlockOnDeviceAdminReceiver::class.java))
+            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Stops BlockOn being uninstalled during focus. You can switch it off here any time outside a session.")
     }
     try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
         try {

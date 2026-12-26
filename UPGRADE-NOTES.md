@@ -1,3 +1,11 @@
+# BlockOn 4.24.0 (versionCode 428)
+
+- Blocker only: lock cover is pre-attached (hidden) the moment a lock runs, so Home/Recents show it with an instant visibility flip — before any app icon can be tapped or long-press deleted. Home/Recents events no longer wait for a visible-window scan.
+- Focus-page check: while a Bag/own/call app is in front the watchdog verifies every 5 seconds that the focus page is still underneath (Bag stays smooth, 1s ticks, no constant window scans); any other foreground is checked at once.
+- Device Admin anti-uninstall: Settings > Permissions > Uninstall protection (Device Admin) Fix opens the system activate screen; while on, Android refuses to uninstall BlockOn, and switching it off needs Settings, which the lock guard covers during focus.
+- Synced GitHub-main foreground-qualifier fixes into local Services.kt.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.23.0 (versionCode 427)
 
 - Blocker + block page only, hard/smooth/fast: escape-surface guard runs first on every accessibility event — Settings, uninstallers, package installers, permission controllers and security centres during focus/sleep/routine are covered by the lock overlay at once, Back cancels the delete/permission dialog, and the focus/routine page relaunches. Works even if such an app is in the Bag.

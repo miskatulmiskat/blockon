@@ -4,7 +4,8 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.23.0
+## Version 4.24.0
+- **Instant Home block + anti-uninstall** — pre-attached lock cover flips visible on Home before any icon tap, 5-second focus-page verification while Bag apps run smooth, optional Device Admin uninstall protection in Settings
 - **Hard blocker** — during focus/sleep/routine, Settings/uninstaller/permission screens are covered instantly (Back cancels delete dialogs), Home/Recents get a full-screen lock overlay that consumes every touch and stays until BlockOn/Bag is really in front; 200ms watchdog, faster window guard. Only Bag/call/keyboard/shade/keyguard stay usable
 - **Lock fix** — Home escape closed: 500ms watchdog + UsageStats foreground fallback + full-screen lock overlay; Dive/Pomodoro/Study start requires Accessibility, Usage access and Display over other apps. Reels/Website/routine/limit block screens show only the block (no Bag row)
 - **Permanent focus** — Start Study opens the focus page (Bag apps only + Study Table); Stop studying is the only exit. Back/Home/Recents/split-screen return to the focus page, BlockOn itself shows only that page, leaving a Bag app returns to it, and a floating ◎ back-to-focus icon + time stays over Bag apps

@@ -405,7 +405,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.23.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.24.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
@@ -491,6 +491,11 @@ private fun badgeLabel(min: Int): String = when {
                         if (!states[i]) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, i) }
                         else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
                     }
+                }
+                CompactRow("Uninstall protection (Device Admin)",
+                    if (Perms.deviceAdmin(ctx)) "On ✓ — cannot be uninstalled" else "Off — tap Fix to stop uninstall") {
+                    if (!Perms.deviceAdmin(ctx)) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, 6) }
+                    else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -603,7 +608,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.23.0") {}
+                CompactRow("Version", "4.24.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }

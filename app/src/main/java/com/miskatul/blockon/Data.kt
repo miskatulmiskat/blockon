@@ -939,6 +939,12 @@ object Perms {
         val pm = c.getSystemService(android.os.PowerManager::class.java) ?: return false
         return pm.isIgnoringBatteryOptimizations(c.packageName)
     }
+    /** Device Admin on = BlockOn cannot be uninstalled until it is
+     *  switched off in Settings (which the lock guard blocks mid-focus). */
+    fun deviceAdmin(c: Context): Boolean = try {
+        val dpm = c.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+        dpm?.isAdminActive(android.content.ComponentName(c, BlockOnDeviceAdminReceiver::class.java)) == true
+    } catch (_: Exception) { false }
     fun all(c: Context) = listOf(accessibility(c), usage(c), overlay(c), notifications(c), alarms(c), battery(c))
     fun count(c: Context) = all(c).count { it }
 }
