@@ -1,3 +1,10 @@
+# BlockOn 4.26.0 (versionCode 430)
+
+- Home during focus: 1-second grace with the ◎ Focus pill (tap = back to focus page), then focus page returns automatically.
+- App click or long-press on Home during focus: instant lock overlay, so apps cannot open and Uninstall cannot be reached. Bag apps still open smoothly.
+- Settings / uninstall / permission surfaces during focus: instant cover + Back + focus page.
+- Bag apps stay smooth: no constant window scans while a Bag app is in front.
+
 # BlockOn 4.25.0 (versionCode 429)
 
 - Blocker only: website block now works in in-app browsers (Messenger etc.), not only real browsers. Root cause: Messenger's address bar is a plain text node outside the WebView/toolbar, so the old address-bar-only scan missed it.
