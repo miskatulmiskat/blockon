@@ -60,9 +60,28 @@ object Prefs {
     fun getSet(c: Context, k: String): MutableSet<String> = (p(c).getStringSet(k, emptySet()) ?: emptySet()).toMutableSet()
     fun setSet(c: Context, k: String, v: Collection<String>) = p(c).edit().putStringSet(k, v.toSet()).apply()
 
-    fun bag(c: Context) = getSet(c, "bagApps").take(4).toMutableSet()
-    fun websites(c: Context) = getSet(c, "websites").map { normalizeSite(it) }
-        .filter { it.contains(".") }.distinct().sorted()
+    // Hot-path caches: the accessibility service calls these on (nearly)
+    // every event. Re-parsing JSON / re-mapping sets each time flooded
+    // EMUI with work and delayed the actual block. Keyed by raw value,
+    // so any edit is picked up on the next call.
+    @Volatile private var bagCacheRaw: Set<String>? = null
+    @Volatile private var bagCache: Set<String> = emptySet()
+    fun bag(c: Context): MutableSet<String> {
+        val raw = getSet(c, "bagApps")
+        if (raw != bagCacheRaw) { bagCacheRaw = raw; bagCache = raw.take(4).toSet() }
+        return bagCache.toMutableSet()
+    }
+    @Volatile private var sitesCacheRaw: Set<String>? = null
+    @Volatile private var sitesCache: List<String> = emptyList()
+    fun websites(c: Context): List<String> {
+        val raw = getSet(c, "websites")
+        if (raw != sitesCacheRaw) {
+            sitesCacheRaw = raw
+            sitesCache = raw.map { normalizeSite(it) }
+                .filter { it.contains(".") }.distinct().sorted()
+        }
+        return sitesCache
+    }
     fun normalizeSite(s: String): String {
         var h = s.trim().lowercase()
         h = h.substringAfter("://", h).substringAfterLast("@")
@@ -75,16 +94,30 @@ object Prefs {
         // Exact host or any subdomain of a listed site (m., www., …).
         return websites(c).any { h == it || h.endsWith(".$it") }
     }
+    @Volatile private var limitsCacheRaw: String? = null
+    @Volatile private var limitsCache: Map<String, Int> = emptyMap()
     fun limits(c: Context): MutableMap<String, Int> {
-        val m = mutableMapOf<String, Int>()
-        try { val o = JSONObject(getStr(c, "limitsJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
-        return m
+        val raw = getStr(c, "limitsJson", "{}")
+        if (raw != limitsCacheRaw) {
+            limitsCacheRaw = raw
+            val m = mutableMapOf<String, Int>()
+            try { val o = JSONObject(raw); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+            limitsCache = m
+        }
+        return limitsCache.toMutableMap()
     }
     fun setLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "limitsJson", o.toString()) }
+    @Volatile private var openLimitsCacheRaw: String? = null
+    @Volatile private var openLimitsCache: Map<String, Int> = emptyMap()
     fun openLimits(c: Context): MutableMap<String, Int> {
-        val m = mutableMapOf<String, Int>()
-        try { val o = JSONObject(getStr(c, "openLimitsJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
-        return m
+        val raw = getStr(c, "openLimitsJson", "{}")
+        if (raw != openLimitsCacheRaw) {
+            openLimitsCacheRaw = raw
+            val m = mutableMapOf<String, Int>()
+            try { val o = JSONObject(raw); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+            openLimitsCache = m
+        }
+        return openLimitsCache.toMutableMap()
     }
     fun setOpenLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "openLimitsJson", o.toString()) }
     fun opensToday(c: Context, pkg: String): Int {
@@ -96,16 +129,21 @@ object Prefs {
         val o = try { JSONObject(getStr(c, key, "{}")) } catch (_: Exception) { JSONObject() }
         o.put(pkg, o.optInt(pkg, 0) + 1); setStr(c, key, o.toString())
     }
+    @Volatile private var routinesCacheRaw: String? = null
+    @Volatile private var routinesCache: List<Routine> = emptyList()
     fun routines(c: Context): MutableList<Routine> {
+        val raw = getStr(c, "routinesJson", "[]")
+        if (raw == routinesCacheRaw) return routinesCache.toMutableList()
         val out = mutableListOf<Routine>()
         try {
-            val a = JSONArray(getStr(c, "routinesJson", "[]"))
+            val a = JSONArray(raw)
             for (i in 0 until a.length()) { val o = a.getJSONObject(i)
                 val days = mutableSetOf<Int>(); val da = o.optJSONArray("days") ?: JSONArray(); for (j in 0 until da.length()) days.add(da.getInt(j))
                 val apps = mutableSetOf<String>(); val aa = o.optJSONArray("apps") ?: JSONArray(); for (j in 0 until aa.length()) apps.add(aa.getString(j))
                 out.add(Routine(o.optLong("id", i.toLong()), o.optString("name", "Routine"), o.optInt("start", 0), o.optInt("end", 0), days, o.optBoolean("on", true), apps))
             }
         } catch (_: Exception) {}
+        routinesCacheRaw = raw; routinesCache = out.toList()
         return out
     }
     fun setRoutines(c: Context, list: List<Routine>) {
@@ -243,6 +281,10 @@ object Prefs {
         // Typed Use may have been lowered since the segment started.
         if (segLeft > allowMs) segLeft = allowMs
         val elapsed = (now - lastTick).coerceIn(0L, 10000L)
+        // Sub-second ticks (content scan can fire every 70ms) must not
+        // rewrite prefs each time; elapsed keeps accumulating from the
+        // stored lastTick until a whole second has passed.
+        if (elapsed < 1000 && total + elapsed < capMs && segLeft - elapsed > 0) return 0L
         total += elapsed; segLeft -= elapsed
         if (total >= capMs) { save(); return -1L }
         if (segLeft <= 0) {
@@ -725,13 +767,20 @@ object Apps {
             pkg
         } catch (_: Exception) { "" }
     }
+    @Volatile private var usageCachePkg = ""
+    @Volatile private var usageCacheAt = 0L
+    @Volatile private var usageCacheMs = 0L
     fun usageTodayMs(c: Context, pkg: String): Long {
-        return try {
+        val nowMs = System.currentTimeMillis()
+        if (pkg == usageCachePkg && nowMs - usageCacheAt < 4000) return usageCacheMs
+        val v = try {
             val usm = c.getSystemService(UsageStatsManager::class.java) ?: return 0
             val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
             usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
                 .filter { it.packageName == pkg }.sumOf { it.totalTimeInForeground }
         } catch (_: Exception) { 0 }
+        usageCachePkg = pkg; usageCacheAt = nowMs; usageCacheMs = v
+        return v
     }
     // Cached package roles: accessibility events arrive far too often to
     // query PackageManager on every one. Known OEM packages are checked

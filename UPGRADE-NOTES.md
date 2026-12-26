@@ -1,3 +1,12 @@
+# BlockOn 4.27.0 (versionCode 431)
+
+- All-blockers audit fix ("app block kortece nh" during focus): watchdog no longer trusts the tracked foreground. If EMUI dropped the window-state event, tracked fg stayed "BlockOn/Bag" and the old watchdog verified only every 5s (window list only, which Huawei can return rootless) — a non-Bag app could stay open. Now every 500ms tick verifies against UsageStats + windows even when tracked fg looks safe; Bag UI is never scanned, so Bag stays smooth.
+- Backup blocker: accessibility heartbeat; if EMUI kills/freezes the accessibility service mid-lock, FocusService / floating-pill service enforce from UsageStats (non-Bag, Home, Settings/uninstall) until it returns.
+- Hot-path flood cut: routines/limits/open-limits/websites/Bag are cached by raw value (was JSON re-parse on nearly every accessibility event), background content-changed events no longer run the full guard, cycle tick no longer rewrites prefs sub-second, daily-usage query cached 4s. Less EMUI throttling, faster real block.
+- Home pill: floating ◎ Focus pill service now runs for the whole lock and only hides its view over BlockOn — starting it on Home-press could be refused as a background FGS start, leaving Home with no pill.
+- Routine/limit/cycle/Reels/website: no-session watchdog re-check now uses UsageStats foreground fallback (stale tracked fg missed an already-open app); watchdog runs 700ms when only routine/limits are configured; Reels detection also counts focused tab + more player ids.
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.26.0 (versionCode 430)
 
 - Home during focus: 1-second grace with the ◎ Focus pill (tap = back to focus page), then focus page returns automatically.
