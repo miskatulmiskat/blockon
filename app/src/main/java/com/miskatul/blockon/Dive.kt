@@ -639,7 +639,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             val goalMinStudy = Prefs.getInt(ctx, "dailyGoalMin", 0)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
-                    val ringSize = minOf(maxWidth, maxHeight, 272.dp).coerceAtLeast(180.dp)
+                    val ringSize = minOf(maxWidth, maxHeight - 76.dp, 340.dp).coerceAtLeast(200.dp)
                     StudyRing(
                         phase = if (pomoPaused) "Paused" else if (pomoRunning) pomoPhase else "Focus",
                         time = "%02d:%02d".format(leftSec / 60, leftSec % 60),
@@ -1152,7 +1152,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 // Today/Goal bar, Add time + Study Table, Start.
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        val ringSize = minOf(maxWidth, maxHeight, 272.dp).coerceAtLeast(180.dp)
+                        val ringSize = minOf(maxWidth, maxHeight - 76.dp, 340.dp).coerceAtLeast(200.dp)
                         val elapsedSec = studyElapsedMs / 1000
                         StudyRing(
                             phase = when {
@@ -1167,6 +1167,23 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                             waterFrac = goalFrac,
                             size = ringSize)
                     }
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("Today" to fmtMs(todayMs),
+                        "Goal" to if (goalMin > 0) "${goalMin} min" else "Set goal",
+                        "State" to if (studyActive) "Studying" else if (studyElapsedMs > 0) "Paused" else "Ready")
+                        .forEach { (label, value) ->
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                                .background(Ocean.Card)
+                                .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
+                                .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                T(label.uppercase(), 10, Ocean.Orange, true)
+                                Spacer(Modifier.height(3.dp))
+                                T(value, 15, Ocean.Text, true)
+                            }
+                        }
                 }
                 StudyGoalBar(todayMs, goalMin)
                 Spacer(Modifier.height(10.dp))

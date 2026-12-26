@@ -168,7 +168,7 @@ private fun DigitRow(value: String, fontSize: Int) {
             (-fontSize * 0.04f).dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         value.padStart(2, '0').takeLast(2).forEach { digit ->
-            Box(Modifier.width((fontSize * 0.58f).dp).fillMaxHeight(),
+            Box(Modifier.width((fontSize * 0.56f).dp).fillMaxHeight(),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.graphicsLayer { scaleX = 1.05f; scaleY = 1.33f },
                     contentAlignment = Alignment.Center) {
@@ -629,7 +629,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         val gap = 14.dp
         val cardW = (maxWidth - gap - 24.dp) / 2
         val cardH = (maxHeight - 52.dp).coerceAtLeast(150.dp)
-        val fontSize = minOf(cardW.value * 0.88f, cardH.value * 0.98f)
+        val fontSize = minOf(cardW.value * 0.76f, cardH.value * 0.80f)
             .toInt().coerceIn(64, 460)
         Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -665,11 +665,21 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Seconds progress line (previous face).
-            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp))
-                .background(Ocean.Card)) {
-                Box(Modifier.fillMaxWidth(secValue / 60f).fillMaxHeight()
-                    .clip(RoundedCornerShape(99.dp)).background(Ocean.DeepOrange))
+            // Supplied HTML seconds line: 60 segmented ticks,
+            // filled before now, current tick taller/brighter.
+            Row(Modifier.fillMaxWidth().height(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                repeat(60) { i ->
+                    Box(Modifier.weight(1f)
+                        .height(if (i == secValue) 11.dp else 6.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(when {
+                            i == secValue -> Ocean.Orange
+                            i < secValue -> Ocean.DeepOrange
+                            else -> Ocean.Card
+                        }))
+                }
             }
         }
 

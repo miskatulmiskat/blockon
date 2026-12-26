@@ -158,7 +158,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         // Sleep routine locks Bag and Home too.
                         if (sleepLocked() && foreground != packageName &&
                             !CallGuard.isCallScreen(this@BlockOnAccessibilityService, foreground)) {
-                            showLockOverlay(); showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
+                            showLockOverlay(); showBlock("routine", foreground, force = true)
                         }
                         // No session: a routine/limit may still begin while
                         // the user stays inside one app with no events.
@@ -166,7 +166,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         if (fg.isNotEmpty() && fg != packageName &&
                             !Apps.isSystemSafe(this@BlockOnAccessibilityService, fg) &&
                             !Apps.isLauncher(this@BlockOnAccessibilityService, fg) &&
-                            now - lastRecheckAt >= 4000
+                            now - lastRecheckAt >= 700
                         ) {
                             lastRecheckAt = now
                             if (!enforce(fg, countOpen = false, fromOpen = false) &&
@@ -176,7 +176,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 }
             } catch (_: Exception) {}
             if (!Prefs.sessionBlockingNow(this@BlockOnAccessibilityService) &&
-                !sleepLocked()) delay = 2000L
+                !sleepLocked()) delay =
+                if (Prefs.getBool(this@BlockOnAccessibilityService, "reelsBlock") ||
+                    Prefs.getBool(this@BlockOnAccessibilityService, "websiteBlock", true)) 350L else 2000L
             if (watchdogOn) handler.postDelayed(this, delay)
         }
     }
@@ -299,7 +301,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // Content event from an app with no visible window (a
                 // background update): verify via the window list instead
                 // of kicking the user out of the bag/session.
-                scheduleWindowCheck(60)
+                scheduleWindowCheck(0)
             }
             return
         }
@@ -312,13 +314,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             if (!enforce(pkg, countOpen = true, fromOpen = true)) scanContent(pkg)
             return
         }
-        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) scheduleWindowCheck(60)
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) scheduleWindowCheck(0)
         val fg = foreground
         if (fg.isEmpty() || fg == packageName || Apps.isSystemSafe(this, fg)) return
         val now = System.currentTimeMillis()
         // Periodic re-check catches a routine starting or a limit being
         // reached while the user stays inside one app.
-        if (now - lastRecheckAt >= 2000) {
+        if (now - lastRecheckAt >= 700) {
             lastRecheckAt = now
             if (enforce(fg, countOpen = false, fromOpen = false)) return
         }
@@ -327,7 +329,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     private fun maybeScan(pkg: String) {
         val now = System.currentTimeMillis()
-        if (now - lastScanAt >= 250) {
+        if (now - lastScanAt >= 70) {
             lastScanAt = now
             scanContent(pkg)
         }
@@ -339,7 +341,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         checkWindows()
     }
     /** Coalesced: repeated events never push the check further out. */
-    private fun scheduleWindowCheck(delayMs: Long = 120) {
+    private fun scheduleWindowCheck(delayMs: Long = 0) {
         val due = System.currentTimeMillis() + delayMs
         if (windowCheckDueAt in 1..due) return
         handler.removeCallbacks(windowCheckRunnable)
@@ -375,8 +377,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun checkWindows() {
         if (!sessionBlocking() && !sleepLocked()) return
         val now = System.currentTimeMillis()
-        if (now - lastWindowCheckAt < 150) {
-            scheduleWindowCheck(160 - (now - lastWindowCheckAt))
+        if (now - lastWindowCheckAt < 60) {
+            scheduleWindowCheck(70 - (now - lastWindowCheckAt))
             return
         }
         lastWindowCheckAt = now
@@ -751,7 +753,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 setBackgroundColor(Ocean.Bg.toArgb())
                 setOnClickListener {
                     hideLockOverlay()
-                    if (sleepLocked()) showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
+                    if (sleepLocked()) showBlock("routine", foreground, force = true)
                     else relaunchSession()
                     handler.postDelayed({ enforceLockForeground() }, 600)
                 }

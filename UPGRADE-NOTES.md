@@ -1,4 +1,4 @@
-# BlockOn 4.21.0 (versionCode 425)
+# BlockOn 4.22.0 (versionCode 426)
 
 - Lock Home-escape fix: permanent focus now layers accessibility events, window guard, 500ms watchdog, UsageStats foreground fallback (launcher rootless-window hole), full-screen lock overlay over Home/other apps until BlockOn/Bag is in front, and relaunch always to the BlockActivity focus page. Starting Dive/Pomodoro/Study requires Accessibility + Usage access + Display over other apps — no fake lock without them.
 - Reels/Website/routine/limit/cycle block screens: Bag row removed — only the block card shows. Bag stays on the permanent focus/study page.
