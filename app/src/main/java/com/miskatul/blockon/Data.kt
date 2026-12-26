@@ -178,13 +178,35 @@ object Prefs {
     fun clearRoutineFinishedPending(c: Context) =
         p(c).edit().putBoolean("routineFinishedPending", false).apply()
 
-    // ---- Cycle limit (app limits + Reels): use X min, blocked Y min,
-    // repeat; once total use today reaches the cap, blocked all day.
-    // Custom X/Y/cap in Shield. Defaults 5 / 15 / 60.
+    // ---- Cycle limit, joined to Apps and to Reels separately:
+    // use X min, pause Y min, repeat; once today's total reaches the
+    // limit, fully off till tomorrow. Use is typed/custom up to 30,
+    // Pause up to 10. App limit is per app (default 1h in its sheet);
+    // Reels limit is typed in Shield (default 60). Old shared keys
+    // migrate as the starting values for both.
     fun cycleOn(c: Context) = getBool(c, "cycleOn", true)
-    fun cycleAllowMin(c: Context) = getInt(c, "cycleAllowMin", 5).coerceIn(1, 120)
-    fun cycleBlockMin(c: Context) = getInt(c, "cycleBlockMin", 15).coerceIn(1, 240)
+    fun appCycleOn(c: Context) = getBool(c, "appCycleOn", cycleOn(c))
+    fun reelsCycleOn(c: Context) = getBool(c, "reelsCycleOn", cycleOn(c))
+    fun cycleAllowMin(c: Context) = getInt(c, "cycleAllowMin", 5).coerceIn(1, 30)
+    fun cycleBlockMin(c: Context) = getInt(c, "cycleBlockMin", 10).coerceIn(1, 10)
     fun cycleCapMin(c: Context) = getInt(c, "cycleCapMin", 60).coerceIn(5, 720)
+    fun appCycleUseMin(c: Context) =
+        getInt(c, "appCycleUseMin", cycleAllowMin(c)).coerceIn(1, 30)
+    fun appCyclePauseMin(c: Context) =
+        getInt(c, "appCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 10)
+    fun reelsCycleUseMin(c: Context) =
+        getInt(c, "reelsCycleUseMin", cycleAllowMin(c)).coerceIn(1, 30)
+    fun reelsCyclePauseMin(c: Context) =
+        getInt(c, "reelsCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 10)
+    fun reelsCycleCapMin(c: Context) =
+        getInt(c, "reelsCycleCapMin", cycleCapMin(c)).coerceIn(5, 720)
+    fun cycleUseMinFor(c: Context, key: String) =
+        if (key == "reels") reelsCycleUseMin(c) else appCycleUseMin(c)
+    fun cyclePauseMinFor(c: Context, key: String) =
+        if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c)
+    fun cycleCapMinFor(c: Context, key: String): Int =
+        if (key == "reels") reelsCycleCapMin(c)
+        else limits(c)[key.removePrefix("app:")]?.coerceIn(5, 720) ?: 60
     private fun cyclePrefKey(key: String) = "cycle_" + key.replace(Regex("[^A-Za-z0-9]"), "_")
     /**
      * Tick cycle usage for [key] while it is on screen. Returns 0 when
@@ -195,7 +217,10 @@ object Prefs {
         val now = System.currentTimeMillis()
         val pk = cyclePrefKey(key)
         val today = dayKey(now)
-        var total = 0L; var segLeft = cycleAllowMin(c) * 60000L
+        val allowMs = cycleUseMinFor(c, key) * 60000L
+        val pauseMs = cyclePauseMinFor(c, key) * 60000L
+        val capMs = cycleCapMinFor(c, key) * 60000L
+        var total = 0L; var segLeft = allowMs
         var blockedUntil = 0L; var lastTick = now
         try {
             val o = JSONObject(getStr(c, pk, "{}"))
@@ -209,17 +234,19 @@ object Prefs {
             o.put("segLeft", segLeft); o.put("blockedUntil", blockedUntil)
             o.put("lastTick", now); setStr(c, pk, o.toString())
         }
-        if (total >= cycleCapMin(c) * 60000L) { save(); return -1L }
+        if (total >= capMs) { save(); return -1L }
         if (blockedUntil > now) { save(); return blockedUntil }
-        if (blockedUntil in 1..now) { // block phase over: fresh segment
-            blockedUntil = 0; segLeft = cycleAllowMin(c) * 60000L; lastTick = now
+        if (blockedUntil in 1..now) { // pause over: fresh segment
+            blockedUntil = 0; segLeft = allowMs; lastTick = now
         }
+        // Typed Use may have been lowered since the segment started.
+        if (segLeft > allowMs) segLeft = allowMs
         val elapsed = (now - lastTick).coerceIn(0L, 10000L)
         total += elapsed; segLeft -= elapsed
-        if (total >= cycleCapMin(c) * 60000L) { save(); return -1L }
+        if (total >= capMs) { save(); return -1L }
         if (segLeft <= 0) {
-            blockedUntil = now + cycleBlockMin(c) * 60000L
-            segLeft = cycleAllowMin(c) * 60000L
+            blockedUntil = now + pauseMs
+            segLeft = allowMs
             save(); return blockedUntil
         }
         save(); return 0L

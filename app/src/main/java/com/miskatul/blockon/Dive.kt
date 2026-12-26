@@ -253,11 +253,45 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 
 /* ---------------- Dive (Home): one compact page, no scroll ---------------- */
 
-@Composable fun DiveTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) {
+/**
+ * Merged Focus section (Dive + Study in one): Timer (focus dive),
+ * Pomodoro (ring, Study screenshot style; study on = focus mode) and
+ * Stopwatch (study, Exam first). One header, one segment, Bag in
+ * Timer, Add time + Study Table in Pomodoro/Stopwatch.
+ */
+@Composable fun FocusTab(refresh: Int, onPage: (String) -> Unit,
+                       onTab: (String) -> Unit, onSession: () -> Unit) {
+    var mode by remember { mutableStateOf("Timer") }
+    Column(Modifier.fillMaxSize()) {
+        Header("BlockOn", onPage, heart = true, streak = true,
+            onStreak = { onTab("Stats") })
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            SegSmall(listOf("Timer", "Pomodoro", "Stopwatch"), mode,
+                Modifier.fillMaxWidth()) { mode = it }
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.weight(1f)) {
+            key(mode) {
+                when (mode) {
+                    "Timer" -> DiveTab(refresh, onPage, onTab, onSession,
+                        initialMode = "Timer", embedded = true)
+                    "Pomodoro" -> StudyTab(refresh, onPage, onTab, onSession,
+                        initialMode = "Pomodoro", embedded = true)
+                    else -> StudyTab(refresh, onPage, onTab, onSession,
+                        initialMode = "Stopwatch", embedded = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable fun DiveTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit,
+                      initialMode: String = "Timer", embedded: Boolean = false) {
     val ctx = LocalContext.current
     // Home mode is independent of Study and is never persisted: Home
     // always opens on Timer, Study always opens on Stopwatch.
-    var mode by remember { mutableStateOf("Timer") }
+    var mode by remember { mutableStateOf(initialMode) }
     var minutes by remember { mutableStateOf(Prefs.getInt(ctx, "focusMinutes", 25).coerceIn(1, 720)) }
     var showPicker by remember { mutableStateOf(false) }
     var showBag by remember { mutableStateOf(false) }
@@ -272,10 +306,12 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         onSession()
     }
     Column(Modifier.fillMaxSize()) {
-        Header("BlockOn", onPage, heart = true)
-        Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            SegSmall(listOf("Timer", "Pomodoro"), mode, Modifier.width(264.dp)) { mode = it }
+        if (!embedded) {
+            Header("BlockOn", onPage, heart = true)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SegSmall(listOf("Timer", "Pomodoro"), mode, Modifier.width(264.dp)) { mode = it }
+            }
         }
         if (Perms.count(ctx) < 6) {
             Spacer(Modifier.height(8.dp))
@@ -411,7 +447,13 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         Prefs.setInt(ctx, "pomoFocus", focus); Prefs.setInt(ctx, "pomoShort", breakMin)
         Prefs.setInt(ctx, "pomoCycles", cycles)
         if (study) {
-            // No blocking session and no session screen: only study
+            if (!Perms.overlay(ctx)) {
+                toast(ctx, "Allow \"Display over other apps\" for the floating study timer")
+                openPermission(ctx, 2)
+                return
+            }
+            // Study on = Focus mode (Bag only, no Home); Table timer
+            // stays the study face, floating pill over Bag apps.
             // counting in landscape. Resume a paused Study Pomodoro
             // instead of resetting it; otherwise save any previous
             // study minutes and start this Pomodoro fresh.
@@ -691,11 +733,20 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                       unit: String, color: Color, suggestions: List<Int>,
                                       onDismiss: () -> Unit, onDone: (Int) -> Unit) {
     var value by remember { mutableStateOf(initial.coerceIn(min, max)) }
+    var typed by remember { mutableStateOf(value.toString()) }
+    LaunchedEffect(value) { if (typed.toIntOrNull() != value) typed = value.toString() }
     Sheet(title, onDismiss) {
         T(if (unit.isBlank()) "$value" else "$value $unit", 44, Ocean.Text, true,
             Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(6.dp))
-        T("Custom", 13, Ocean.Muted, true, Modifier.align(Alignment.CenterHorizontally))
+        T("Custom · type exact or drag", 13, Ocean.Muted, true,
+            Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(8.dp))
+        NumField(if (unit.isBlank()) "Type exact number" else "Type exact $unit",
+            typed) { raw ->
+            typed = raw.take(4)
+            raw.toIntOrNull()?.let { if (it in min..max) value = it }
+        }
         WaveSlider(value, min, max, color) { value = it }
         Row(Modifier.fillMaxWidth()) {
             T("$min", 12, Ocean.Muted)
@@ -860,7 +911,8 @@ private fun examDaysLeft(examMs: Long): Int {
     return ((dayStart(examMs) - dayStart(System.currentTimeMillis())) / 86400000L).toInt()
 }
 
-@Composable fun StudyTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit) {
+@Composable fun StudyTab(refresh: Int, onPage: (String) -> Unit, onTab: (String) -> Unit, onSession: () -> Unit,
+                         initialMode: String = "Stopwatch", embedded: Boolean = false) {
     val ctx = LocalContext.current
     var showExam by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
@@ -872,7 +924,7 @@ private fun examDaysLeft(examMs: Long): Int {
     var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
     // Study mode is independent of Home and is never persisted: Study
     // always opens on Stopwatch, Home always opens on Timer.
-    var mode by remember { mutableStateOf("Stopwatch") }
+    var mode by remember { mutableStateOf(initialMode) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     // Returning from the landscape timer must refresh today/sessions
     // and the Start Study / Pause button, and a Study Pomodoro left
@@ -954,7 +1006,8 @@ private fun examDaysLeft(examMs: Long): Int {
     }
     Column(Modifier.fillMaxSize()) {
         // Streak sits where the bell sits on other tabs; settings stays.
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 18.dp),
+        // Embedded in merged Focus: header/segment already shown above.
+        if (!embedded) Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically) {
             LogoImage(32); Spacer(Modifier.width(9.dp))
             T("Study", 24, Ocean.Text, true, Modifier.weight(1f))
@@ -971,8 +1024,10 @@ private fun examDaysLeft(examMs: Long): Int {
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
-            SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) { mode = it }
-            Spacer(Modifier.height(10.dp))
+            if (!embedded) {
+                SegSmall(listOf("Stopwatch", "Pomodoro"), mode, Modifier.fillMaxWidth()) { mode = it }
+                Spacer(Modifier.height(10.dp))
+            }
             if (mode == "Pomodoro") {
                 // Supplied Study Pomodoro ring layout.
                 PomodoroSection(study = true, onSession = onSession,

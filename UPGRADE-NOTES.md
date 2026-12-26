@@ -1,3 +1,10 @@
+# BlockOn 4.19.0 (versionCode 423)
+
+- Merged Dive + Study into one Focus section: Timer (Depth Dial dive, Bag, Hold to Dive) / Pomodoro (ring like the Study screenshot, cycle dots, Today/Goal, Focus/Break/Cycles, presets, Add time + Study Table, Start Study; study on = Focus mode) / Stopwatch (Exam before timer, ring, goal, Add time + Study Table, Stop & Save). One header (streak pill, Support heart, bell, settings), bottom nav now 4 tabs: Focus · Shield · Stats · Achievement.
+- Cycle limit joined to its options: standalone Cycle section removed. Cycle · Apps inside App limits and Cycle · Reels inside Reels/Shorts, separate switches/settings (old shared values migrate). Use typed/custom max 30 min, Pause max 10 min; per-app daily limit (default 1h, type exact minutes in the limit sheet) or typed Reels daily limit reached = fully off till tomorrow.
+- Time selection improved: type exact minutes in cycle rows, app-limit sheet and wave time sheets (drag/presets kept).
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.18.0 (versionCode 422)
 
 - Floating study timer: while study is running, a small pill with only the time (MM:SS, H:MM:SS after an hour) stays always on screen over other apps such as a dictionary or PDF reader in the Bag. Drag to move (spot remembered), tap opens BlockOn. Hidden inside BlockOn itself, where the Study/Table face already shows the time; stops on Pause / Stop & Save.

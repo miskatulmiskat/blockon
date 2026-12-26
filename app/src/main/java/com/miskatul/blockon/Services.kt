@@ -512,7 +512,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 }
                 // Cycle limit for limited apps: use X, blocked Y, repeat;
                 // total cap today = full block. Runs before daily limit.
-                if (Prefs.cycleOn(this) && Prefs.limits(this).containsKey(pkg)) {
+                if (Prefs.appCycleOn(this) && Prefs.limits(this).containsKey(pkg)) {
                     val cycle = Prefs.cycleTick(this, "app:$pkg")
                     if (cycle != 0L) { showBlock("cycle", pkg); return true }
                 }
@@ -654,7 +654,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             reelsHit -> {
                 // Cycle limit: Reels allowed X min, then blocked Y min;
                 // total cap today = full block.
-                if (Prefs.cycleOn(this)) {
+                if (Prefs.reelsCycleOn(this)) {
                     val cycle = Prefs.cycleTick(this, "reels")
                     if (cycle != 0L) showBlock("cycle", "reels")
                 } else showBlock("reels", pkg)

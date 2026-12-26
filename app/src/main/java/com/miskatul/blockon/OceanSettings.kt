@@ -405,17 +405,16 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.18.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn 4.19.0 · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 @Composable fun GuidePage(onBack: () -> Unit) {
     val steps = listOf(
-        "Dive" to "Focus only, always Strict. Turn the Depth Dial and hold Hold to Dive for 1 second. A Strict dive cannot be paused or ended early.",
-        "Study" to "Goal, exam countdown and manual time. Only Study sessions count as study time. Study dives are always Strict too.",
+        "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus dive; Pomodoro (ring) and Stopwatch count study and turn Focus mode on — Bag apps only, no Home. Exam, goal, Add time and Study Table live here.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
-        "Shield" to "Routines, app limits, websites, Reels/Shorts and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
+        "Shield" to "Routines, app limits with Cycle (type Use up to 30 min, Pause up to 10 min; app limit reached = fully off till tomorrow), websites, Reels/Shorts with its own Cycle, and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
         "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
         "Achievement" to "Daily, weekly and monthly study badges from your daily goal — the top daily badge is your daily target. Meet the creator and Support live here.",
         "Landscape timer" to "Flip clock for study and focus. Controls hide; tap to show them.")
@@ -604,7 +603,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.18.0") {}
+                CompactRow("Version", "4.19.0") {}
             }
             Spacer(Modifier.height(20.dp))
         }

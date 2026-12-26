@@ -317,7 +317,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 
 @Composable fun MainShell(refresh: Int, bump: () -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf("Dive") }
+    var tab by remember { mutableStateOf("Focus") }
     var page by remember { mutableStateOf<String?>(null) } // Support, About, Settings, Guide
     val sessionRunning = Prefs.sessionRunning(ctx)
     var showSession by remember { mutableStateOf(sessionRunning) }
@@ -366,7 +366,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
     LaunchedEffect(sessionRunning) { if (sessionRunning) showSession = true }
     BackHandler {
-        when { page != null -> page = null; showSession && !sessionRunning -> showSession = false; tab != "Dive" -> tab = "Dive" }
+        when { page != null -> page = null; showSession && !sessionRunning -> showSession = false; tab != "Focus" -> tab = "Focus" }
     }
     OceanBg {
         Column(Modifier.fillMaxSize()) {
@@ -378,8 +378,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "Guide" -> GuidePage { page = null }
                     // stay on the session screen after it ends so "Dive complete" can show
                     showSession -> SessionScreen(refresh, onDone = { showSession = false; bump() }, onSupport = { showSession = false; page = "Support" })
-                    tab == "Study" -> StudyTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
-                    tab == "Dive" -> DiveTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
+                    tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
                     else -> OceanTab(onPage = { page = it })
@@ -399,11 +398,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 }
 
 /**
- * Bottom nav: five equal tabs (Dive is the same size as every other tab —
- * no raised centre circle), one shared height, icon and label sizes.
+ * Bottom nav: four equal tabs (Focus = merged Dive + Study, Shield,
+ * Stats, Achievement), one shared height, icon and label sizes.
  */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Dive" to Icons.Filled.Waves, "Study" to Icons.Filled.MenuBook, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Achievement" to Icons.Filled.EmojiEvents)
+    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Achievement" to Icons.Filled.EmojiEvents)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(5.dp),
@@ -429,7 +428,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
  * tap a preview to read it full; link cards open their link)
  * and the custom sliders settings icon.
  */
-@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false) {
+@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false,
+                       streak: Boolean = false, onStreak: () -> Unit = {}) {
     val ctx = LocalContext.current
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
@@ -438,6 +438,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == "BlockOn") { LogoImage(32); Spacer(Modifier.width(9.dp)) }
         T(title, 24, Ocean.Text, true, Modifier.weight(1f))
+        if (streak) {
+            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .clickable { onStreak() }.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                T("🔥", 13); Spacer(Modifier.width(4.dp))
+                T("${Prefs.streak(ctx)}", 14, Ocean.Text, true)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         if (heart) {
             val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
@@ -447,7 +457,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
                     modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
-                Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true)
+                if (!streak) { Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true) }
             }
             Spacer(Modifier.width(8.dp))
         }

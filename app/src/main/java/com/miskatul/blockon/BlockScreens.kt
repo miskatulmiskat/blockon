@@ -338,7 +338,7 @@ class BlockActivity : ComponentActivity() {
                                 Prefs.cycleBlockedUntil(this@BlockActivity, cycleKey) else 0L
                             val full = isCycle && (until <= now ||
                                 Prefs.cycleTotalMinToday(this@BlockActivity, cycleKey) >=
-                                    Prefs.cycleCapMin(this@BlockActivity))
+                                    Prefs.cycleCapMinFor(this@BlockActivity, cycleKey))
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -364,10 +364,10 @@ class BlockActivity : ComponentActivity() {
                                         textAlign = TextAlign.Center)
                                     Spacer(Modifier.height(10.dp))
                                     T(when {
-                                            full -> "${Prefs.cycleCapMin(this@BlockActivity)} min total reached · opens tomorrow"
+                                            full -> "${Prefs.cycleCapMinFor(this@BlockActivity, cycleKey)} min total reached · fully off till tomorrow"
                                             isCycle -> "Opens again at ${clock(until)} · " +
-                                                "${Prefs.cycleAllowMin(this@BlockActivity)} min use / " +
-                                                "${Prefs.cycleBlockMin(this@BlockActivity)} min block"
+                                                "${Prefs.cycleUseMinFor(this@BlockActivity, cycleKey)} min use / " +
+                                                "${Prefs.cyclePauseMinFor(this@BlockActivity, cycleKey)} min pause"
                                             else -> Apps.label(this@BlockActivity, blockKey.value) +
                                                 " opens again tomorrow"
                                         }, 15, Ocean.Muted)
