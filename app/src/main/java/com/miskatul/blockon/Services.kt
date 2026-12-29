@@ -99,9 +99,9 @@ object BlockerHeartbeat {
      * tree, so those two still need the service alive — everything
      * package-based is enforced here from UsageStats.
      */
-    fun backupEnforce(c: Context) {
+    fun backupEnforce(c: Context, force: Boolean = false) {
         Prefs.trackRoutines(c)
-        if (!stale()) return
+        if (!force && !stale()) return
         val now = System.currentTimeMillis()
         if (now - lastBackupAt < 700) return
         val sleep = Prefs.sleepLocked(c)
@@ -171,7 +171,8 @@ object BlockerHeartbeat {
     /** Is a guard service needed right now (routine/session/limit
      *  enforcement must survive accessibility death)? */
     fun guardNeeded(c: Context): Boolean =
-        Prefs.dailyEmergencyUnlocked(c) || Prefs.sleepEmergencyUnlocked(c) ||
+        Prefs.protectionActive(c) ||
+            Prefs.dailyEmergencyUnlocked(c) || Prefs.sleepEmergencyUnlocked(c) ||
             Prefs.sessionRunning(c) || Prefs.studyFocusBlocking(c) ||
             Prefs.routinesActiveNow(c).isNotEmpty() ||
             (Prefs.nextRoutineStartInMs(c) in 0..180000L) ||
@@ -383,6 +384,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // enforcement survives accessibility death (#4).
                 if (BlockerHeartbeat.guardNeeded(this@BlockOnAccessibilityService))
                     FocusService.syncGuard(this@BlockOnAccessibilityService)
+                if (Prefs.routinesActiveNow(this@BlockOnAccessibilityService)
+                        .isNotEmpty() && now - lastFocusVerifyAt >= 1000) {
+                    lastFocusVerifyAt = now; checkWindows()
+                }
             }
             if (watchdogOn) handler.postDelayed(this, delay)
         }
@@ -473,7 +478,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             pkg != foreground && pkg !in bag && pkg != packageName &&
             !isEscapeSurface(pkg, cls)) {
-            if (sessionBlocking() || sleepLocked()) scheduleWindowCheck(0)
+            if (sessionBlocking() || sleepLocked() ||
+                Prefs.routineActiveNow(this) != null) scheduleWindowCheck(0)
             return
         }
 
@@ -588,10 +594,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (isRecents(pkg, cls)) {
             // Only a visible recents surface returns; a stray background
             // content event from the launcher must not kick out of the bag.
-            if (sessionBlocking() &&
+            if ((sessionBlocking() || sleepLocked() ||
+                    Prefs.routineActiveNow(this) != null) &&
                 (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
-            ) { foreground = pkg; showLockOverlay(); relaunchSession() }
+            ) { foreground = pkg; showLockOverlay()
+                if (sleepLocked() || Prefs.routineActiveNow(this) != null)
+                    showBlock("routine", pkg, force = true) else relaunchSession() }
             return
         }
         // Notification shade / quick settings / volume / keyguard stay
@@ -730,9 +739,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Emergency / routine-only: only escape windows are policed
         // here; apps themselves stay open (routine/limit enforcement
         // runs in enforce()).
+        val routineNow = Prefs.routineActiveNow(this) != null &&
+            !Prefs.dailyEmergencyUnlocked(this) &&
+            !Prefs.sleepEmergencyUnlocked(this)
         val escapeOnly = Prefs.dailyEmergencyUnlocked(this) ||
             (Prefs.sleepEmergencyUnlocked(this) && !sessionBlocking()) ||
-            (!sessionBlocking() && !sleepLocked())
+            (!sessionBlocking() && !sleepLocked() && !routineNow)
         val now = System.currentTimeMillis()
         if (now - lastWindowCheckAt < 30) {
             scheduleWindowCheck(40 - (now - lastWindowCheckAt))
@@ -745,6 +757,16 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val screenArea = dm.widthPixels.toLong() * dm.heightPixels.toLong()
         try {
             val wins = windows ?: return
+            // Split-screen divider present during a lock: overlay
+            // cannot cover a floating/split pane (it sits above the
+            // overlay), so exit split, pause audio and launch the
+            // full-screen block activity instead.
+            val splitDivider = wins.any {
+                it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
+            if (splitDivider && (sessionBlocking() || sleepLocked() || routineNow)) {
+                exitSplitAndBlock(foreground)
+                return
+            }
             // Bounds of a higher-layer bag/session/call window: a covered
             // background window underneath it (some OEMs still list it) is
             // not an escape, while a floating window above it is seen
@@ -791,7 +813,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     // Home/recents visible with no bag/session above it.
                     if (frac > 0.12) {
                         foreground = wpkg
-                        if (sleepLocked()) { showLockOverlay(); showBlock("routine", wpkg, force = true) }
+                        if (sleepLocked() || routineNow) { showLockOverlay(); showBlock("routine", wpkg, force = true) }
                         else if (inHomeGrace()) { hideLockOverlay(); scheduleHomeReturn() }
                         else { showLockOverlay(); relaunchSession() }
                         return
@@ -816,14 +838,56 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (!w.isFocused && !w.isActive && frac < minUnfocused) continue
                 if (frac < 0.002) continue
                 foreground = wpkg
-                showLockOverlay()
-                showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", wpkg, force = true)
+                if (routineNow && !sessionBlocking()) {
+                    // Normal routine = Sleeping hard lock for every
+                    // non-Bag window, floating/split included.
+                    if (Prefs.routineBlocking(this, wpkg) == null) continue
+                    exitSplitAndBlock(wpkg, "routine")
+                } else {
+                    showLockOverlay()
+                    showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", wpkg, force = true)
+                }
                 // Floating windows can survive one relaunch; verify again.
                 scheduleWindowCheck(500)
                 return
             }
             if (Prefs.dailyEmergencyUnlocked(this)) hideLockOverlay()
         } catch (_: Exception) {}
+    }
+
+    private var lastSplitExitAt = 0L
+    /** Split/floating escape: no overlay (the pane floats above
+     *  it). Pause audio, toggle split off, go Home to drop the
+     *  floating pane, then launch the full-screen block page. */
+    private fun exitSplitAndBlock(pkg: String, reason: String? = null) {
+        val now = System.currentTimeMillis()
+        if (now - lastSplitExitAt < 600) return
+        lastSplitExitAt = now
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                am?.requestAudioFocus(
+                    android.media.AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(
+                                android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()).build())
+            } else @Suppress("DEPRECATION") am?.requestAudioFocus(
+                null, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        } catch (_: Exception) {}
+        try { performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) }
+        catch (_: Exception) {}
+        try { performGlobalAction(GLOBAL_ACTION_HOME) } catch (_: Exception) {}
+        val r = reason ?: when {
+            sleepLocked() || Prefs.routineActiveNow(this) != null -> "routine"
+            Prefs.sessionEnd(this) > 0 -> "session"
+            else -> "study"
+        }
+        handler.postDelayed({ showBlock(r, pkg, force = true) }, 120)
+        scheduleWindowCheck(600)
     }
 
     /** Surfaces that can delete BlockOn or disable its permissions. */
@@ -1450,7 +1514,7 @@ class FocusService : Service() {
                     try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
                     stopSelf(); return
                 }
-                BlockerHeartbeat.backupEnforce(this@FocusService)
+                BlockerHeartbeat.backupEnforce(this@FocusService, force = true)
                 val label = when {
                     Prefs.sleepLocked(this@FocusService) -> "Sleep routine on"
                     Prefs.routinesActiveNow(this@FocusService).isNotEmpty() ->
@@ -1538,7 +1602,8 @@ class FocusService : Service() {
             val now = System.currentTimeMillis()
             if (now - lastStartAttemptAt < 3000) return
             lastStartAttemptAt = now
-            try { c.startForegroundService(Intent(c, FocusService::class.java)) } catch (_: Exception) {}
+            try { c.startForegroundService(Intent(c, FocusService::class.java)) }
+            catch (_: Exception) { lastStartAttemptAt = 0L; running = false }
         }
         /** Start the guard if enforcement must survive accessibility
          *  death; stop it when nothing needs guarding. */
@@ -1591,9 +1656,10 @@ class BlockOnReceiver : BroadcastReceiver() {
                 // enforcement survives accessibility death (#4), and
                 // enforce at once on the already-open app (#5).
                 FocusService.syncGuard(c)
-                BlockerHeartbeat.backupEnforce(c)
+                BlockerHeartbeat.backupEnforce(c, force = true)
             }
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_USER_PRESENT, "android.intent.action.QUICKBOOT_POWERON",
             "com.htc.intent.action.QUICKBOOT_POWERON" -> {
@@ -1616,6 +1682,8 @@ class BlockOnReceiver : BroadcastReceiver() {
                 // and shows Congratulations on next open instead.
                 val bootAction = intent?.action in listOf(
                     Intent.ACTION_BOOT_COMPLETED,
+                    Intent.ACTION_LOCKED_BOOT_COMPLETED,
+                    Intent.ACTION_USER_PRESENT,
                     Intent.ACTION_MY_PACKAGE_REPLACED,
                     "android.intent.action.QUICKBOOT_POWERON",
                     "com.htc.intent.action.QUICKBOOT_POWERON")
@@ -1638,7 +1706,7 @@ class BlockOnReceiver : BroadcastReceiver() {
                                 Intent.FLAG_ACTIVITY_NO_ANIMATION))
                     } catch (_: Exception) {}
                 }
-                BlockerHeartbeat.backupEnforce(c)
+                BlockerHeartbeat.backupEnforce(c, force = true)
             }
         }
     }

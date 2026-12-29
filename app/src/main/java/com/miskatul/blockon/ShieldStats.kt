@@ -705,10 +705,11 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             }
             Spacer(Modifier.height(14.dp))
             fun doSave() {
-                // Only name / start / end / days / sleep are edited here; existing app scope is preserved.
+                // Routine blocks ALL apps except Bag (Sleeping: no Bag).
+                // No invisible legacy app scope is preserved.
                 val r = Routine(existing?.id ?: System.currentTimeMillis(),
                     name.trim().take(40).ifBlank { "Routine" },
-                    start, end, days, existing?.on ?: true, existing?.apps ?: emptySet())
+                    start, end, days, existing?.on ?: true, emptySet())
                 val list = if (existing == null) all + r else all.map { if (it.id == r.id) r else it }
                 Prefs.setRoutines(ctx, list)
                 val sleepIds = Prefs.getSet(ctx, "sleepRoutineIds")

@@ -240,8 +240,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
     try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
         try {
-            val fallback = if (index == 5) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
+            val fallback = when (index) {
+                5 -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                6 -> Intent(Settings.ACTION_SECURITY_SETTINGS)
+                else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
+            }
             ctx.startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {}
     }

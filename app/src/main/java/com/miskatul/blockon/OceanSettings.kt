@@ -292,7 +292,7 @@ import java.util.*
     val steps = listOf(
         "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus session; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the floating back-to-focus pill over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during focus.",
-        "Shield" to "Routines, app limits with unlimited Cycle hour+minute, websites, Reels/Shorts with its own Cycle, and the 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency key: press and hold on a block screen. 1/day = 15 min free; Sleeping keys 2/week = 1h, Reels/Website still blocked. BlockOn cannot be uninstalled during a lock or emergency. Routines, websites and Reels/Shorts block even outside a focus session.",
+        "Shield" to "Routines, app limits with unlimited Cycle hour+minute, websites, Reels/Shorts with its own Cycle, and the 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency key: small corner icon on a block screen, hold 3 seconds. 1/week = 15 min free; Sleeping keys 2/week = 30 min, Reels/Website still blocked. BlockOn cannot be uninstalled during a lock or emergency. Routines, websites and Reels/Shorts block even outside a focus session.",
         "Stats" to "Study, screen time, goal chart and calendar. Preview, then download or share your weekly report. Meet the creator and Support are at the bottom.",
         "Study Table" to "Landscape flip timer for study and focus. Tap to show Stop & Save; it hides again.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -397,7 +397,7 @@ import java.util.*
             T("My Why", 16, Ocean.Orange, true)
             CompactCardO {
                 var why by remember { mutableStateOf(Prefs.getStr(ctx, "myWhy")) }
-                RoundedFieldO("My Why", why) { why = it }
+                RoundedFieldO("My Why", why) { why = it.take(80) }
                 Spacer(Modifier.height(8.dp))
                 GhostBtn("Save", Modifier.fillMaxWidth(), Ocean.Orange) {
                     Prefs.setStr(ctx, "myWhy", why.trim()); toast(ctx, "My Why saved"); bump()
@@ -406,7 +406,7 @@ import java.util.*
 
             T("Quick Focus widget", 16, Ocean.Orange, true)
             CompactCardO {
-                CompactRow("Quick Focus", "Tap widget: start focus") {
+                CompactRow("Quick Focus", "Tap widget, choose time, OK") {
                     SmallBtn("Add widget", Ocean.Orange) {
                         val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
                         val cn = android.content.ComponentName(ctx, QuickFocusWidget::class.java)

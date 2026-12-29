@@ -560,7 +560,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     LogoImage(64)
                     Spacer(Modifier.height(12.dp))
-                    Text("Congratulations! 🎉", color = Ocean.Text, fontSize = 30.sp,
+                    Text("Congratulations!", color = Ocean.Text, fontSize = 30.sp,
                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk, maxLines = 1)
                     Spacer(Modifier.height(8.dp))
                     Text(

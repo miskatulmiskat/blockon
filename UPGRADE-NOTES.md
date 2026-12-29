@@ -1,3 +1,12 @@
+# BlockOn 4.32.0 (versionCode 436)
+
+Boss notes 2026-12-30 night, full section check:
+- Routine blocker fix: empty My Why no longer crashes the block screen (infinite recursion removed, default "Stay focused"); guard service force-enforces routine on already-open apps; normal routine = Sleeping hard lock, only Bag + emergency differ.
+- Emergency: ONE small corner key icon, hold 3s, no big button, never two buttons. Weekly 1 x 15 min all-open (daily removed); Sleeping 2/week x 30 min, Reels/Website stay blocked. Uninstall stays impossible during emergency.
+- Split-screen/floating: divider/window detection, audio pause, toggle split off + Home, full-screen block page (no overlay cover).
+- Uninstall protection: non-empty device-admin policy, security-settings fallback, boot/locked-boot receiver exported + direct-boot aware, lock relaunches after power off/restart.
+- Widget: smaller, tap opens confirm (30m/45m/1h/2h), only OK starts focus, no accidental off.
+
 # BlockOn 4.31.0 (versionCode 435)
 
 Boss notes 2026-12-30, professional premium, no extra text / no emoji in changed UI:

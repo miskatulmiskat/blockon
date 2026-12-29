@@ -6,19 +6,19 @@
     android:background="@drawable/widget_bg"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="8dp">
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Quick Focus"
         android:textColor="#FFF4EA"
-        android:textSize="18sp"
+        android:textSize="15sp"
         android:textStyle="bold" />
     <TextView
         android:id="@+id/widget_sub"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="25 min focus"
+        android:text="Tap · choose time"
         android:textColor="#FF8A2B"
-        android:textSize="14sp" />
+        android:textSize="12sp" />
 </LinearLayout>

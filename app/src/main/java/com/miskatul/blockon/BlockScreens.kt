@@ -6,6 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -28,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.miskatul.blockon.ui.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -95,11 +100,11 @@ private fun routineIcon(name: String): androidx.compose.ui.graphics.vector.Image
 
 @Composable private fun MyWhyText() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val why = Prefs.getStr(ctx, "myWhy").trim()
-    if (why.isNotEmpty()) Text(why, color = Ocean.Orange, fontSize = 24.sp,
+    val why = Prefs.getStr(ctx, "myWhy").trim().take(80).ifEmpty { "Stay focused" }
+    Text(why, color = Ocean.Orange, fontSize = 24.sp,
         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
-        textAlign = TextAlign.Center, lineHeight = 30.sp)
-    else MyWhyText()
+        textAlign = TextAlign.Center, lineHeight = 30.sp, maxLines = 2,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 @Composable private fun BlockPill(text: String) {
@@ -357,26 +362,23 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (Prefs.isSleepRoutine(this@BlockActivity, r) &&
-                                    !Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
-                                    !Prefs.dailyEmergencyUnlocked(this@BlockActivity)) {
-                                    val keys = Prefs.emergencyKeysLeft(this@BlockActivity)
-                                    if (keys > 0) {
-                                        HoldButton("Hold · Emergency key · $keys left",
-                                            seconds = 2, modifier = Modifier.fillMaxWidth(),
-                                            heightDp = 56) {
-                                            if (Prefs.useSleepEmergencyKey(this@BlockActivity)) {
-                                                val home = Intent(Intent.ACTION_MAIN)
-                                                    .addCategory(Intent.CATEGORY_HOME)
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                try { startActivity(home) } catch (_: Exception) {}
-                                                finish()
-                                            }
+                                // ONE emergency key only: Sleeping routine
+                                // shows its Sleeping key, every other
+                                // routine the weekly key. Small corner
+                                // icon, hold 3s, no big button.
+                                if (Prefs.isSleepRoutine(this@BlockActivity, r)) {
+                                    if (!Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
+                                        !Prefs.dailyEmergencyUnlocked(this@BlockActivity) &&
+                                        Prefs.emergencyKeysLeft(this@BlockActivity) > 0)
+                                        EmergencyKeyIcon {
+                                            if (Prefs.useSleepEmergencyKey(this@BlockActivity))
+                                                closeToHome()
                                         }
-                                        Spacer(Modifier.height(8.dp))
-                                    }
+                                } else {
+                                    DailyEmergencyBtn { closeToHome() }
+                                    GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
+                                    Spacer(Modifier.height(8.dp))
                                 }
-                                DailyEmergencyBtn { closeToHome() }
                             }
                         }
                         blockReason.value == "limit" || blockReason.value == "cycle" -> {
@@ -537,6 +539,7 @@ class BlockActivity : ComponentActivity() {
                                     }
                                     Spacer(Modifier.height(14.dp))
                                 }
+                                DailyEmergencyBtn { closeToHome() }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     BagCard(launch = true, slot = 50)
                                 }
@@ -562,18 +565,51 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
-/** Daily emergency key: press and hold 2s, 1/day, 15 min free.
- *  Releasing early cancels and does not consume the key. */
+/** Small corner emergency key: hold 3s, out of sight, no big
+ *  button to tempt a tap. Releasing early cancels, key not used. */
+@Composable fun EmergencyKeyIcon(onUsed: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf(0f) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Box(Modifier.size(44.dp).clip(CircleShape)
+            .background(Ocean.Card.copy(alpha = .55f))
+            .border(1.dp, Ocean.Border.copy(alpha = .6f), CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    val job = scope.launch {
+                        val start = System.currentTimeMillis()
+                        while (true) {
+                            progress = ((System.currentTimeMillis() - start) / 3000f)
+                                .coerceIn(0f, 1f)
+                            if (progress >= 1f) break
+                            delay(16)
+                        }
+                    }
+                    tryAwaitRelease(); job.cancel()
+                    if (progress >= 1f) {
+                        progress = 0f
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onUsed()
+                    } else progress = 0f
+                })
+            }, contentAlignment = Alignment.Center) {
+            if (progress > 0f) Box(Modifier.fillMaxHeight()
+                .fillMaxWidth(progress).align(Alignment.CenterStart)
+                .background(Ocean.Orange.copy(alpha = .35f)))
+            Icon(Icons.Filled.Key, "Emergency key", tint = Ocean.Muted,
+                modifier = Modifier.size(18.dp))
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+}
+
+/** Weekly emergency key: 1/week, 15 min free, small corner icon. */
 @Composable fun DailyEmergencyBtn(onUsed: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     if (Prefs.dailyEmergencyUnlocked(ctx)) return
     if (Prefs.dailyEmergencyLeft(ctx) <= 0) return
-    Spacer(Modifier.height(8.dp))
-    HoldButton("Hold · Emergency key · 15 min", seconds = 2,
-        modifier = Modifier.fillMaxWidth(), heightDp = 52) {
-        if (Prefs.useDailyEmergencyKey(ctx)) onUsed()
-    }
-    Spacer(Modifier.height(8.dp))
+    EmergencyKeyIcon { if (Prefs.useDailyEmergencyKey(ctx)) onUsed() }
 }
 
 class PauseActivity : ComponentActivity() {

@@ -408,15 +408,15 @@ object Prefs {
     fun sleepRoutineActiveNow(c: Context): Routine? =
         routinesActiveNow(c).firstOrNull { isSleepRoutine(c, it) }
     /** Sleep lock in force: Sleeping routine active and neither the
-     *  Sleeping key nor the daily all-free key is running. */
+     *  Sleeping key nor the weekly all-free key is running. */
     fun sleepLocked(c: Context): Boolean =
         sleepRoutineActiveNow(c) != null && !sleepEmergencyUnlocked(c) &&
             !dailyEmergencyUnlocked(c)
 
     // Emergency keys (final, 2026-12-30):
-    //  - Daily key: 1 per day, 15 minutes, apps free — Home and
+    //  - Weekly key: 1 per week, 15 minutes, apps free — Home and
     //    every app open; uninstalling BlockOn stays blocked.
-    //  - Sleeping key: 2 per week (Mon-Sun), 1 hour each. Apps open,
+    //  - Sleeping key: 2 per week (Mon-Sun), 30 minutes each. Apps open,
     //    but Reels/Shorts block and Website block STAY ON.
     private fun emergencyWeekKey(): String {
         val cal = Calendar.getInstance()
@@ -441,12 +441,14 @@ object Prefs {
         return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
             .putLong("sleepEmergencyUntilMs",
-                System.currentTimeMillis() + 60 * 60000L)
+                System.currentTimeMillis() + 30 * 60000L)
             .commit()
     }
+    /** Weekly all-open key left (1/week). Function names keep the
+     *  old daily* spelling so every guard call site stays wired;
+     *  the stored until timestamp is preserved across the change. */
     fun dailyEmergencyLeft(c: Context): Int =
-        if (getStr(c, "dailyEmergencyDay") ==
-            dayKey(System.currentTimeMillis())) 0 else 1
+        if (getStr(c, "weeklyEmergencyWeek") == emergencyWeekKey()) 0 else 1
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context) =
         dailyEmergencyUntil(c) > System.currentTimeMillis()
@@ -454,7 +456,7 @@ object Prefs {
         if (dailyEmergencyUnlocked(c)) return true
         if (dailyEmergencyLeft(c) <= 0) return false
         return p(c).edit()
-            .putString("dailyEmergencyDay", dayKey(System.currentTimeMillis()))
+            .putString("weeklyEmergencyWeek", emergencyWeekKey())
             .putLong("dailyEmergencyUntilMs",
                 System.currentTimeMillis() + 15 * 60000L)
             .commit()
@@ -465,7 +467,7 @@ object Prefs {
         sessionBlockingNow(c) || sleepLocked(c) ||
             routineActiveNow(c) != null || dailyEmergencyUnlocked(c) ||
             sleepEmergencyUnlocked(c)
-    /** Daily emergency free window (apps free, uninstall blocked). */
+    /** Weekly emergency free window (apps free, uninstall blocked). */
     fun emergencyUnlocked(c: Context) = dailyEmergencyUnlocked(c)
     fun emergencyUntil(c: Context) = dailyEmergencyUntil(c)
     @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 60): Boolean =
@@ -1561,7 +1563,7 @@ object Prefs {
         "studyTimerStartedAtMs", "studyTimerStartedElapsedMs",
         "studyTimerAccumulatedMs", "studyTimerSegmentsJson",
         "emergencyWeek", "emergencyUsed", "emergencyUntilMs", "sleepEmergencyUntilMs",
-        "dailyEmergencyDay", "dailyEmergencyUntilMs",
+        "dailyEmergencyDay", "dailyEmergencyUntilMs", "weeklyEmergencyWeek",
         "sessionFinishedPending", "lastSessionFinishedMinutes",
         "lastSessionFinishedEndMs", "lastSessionFinishedAtMs",
         "routineFinishedPending", "routineFinishedName",
