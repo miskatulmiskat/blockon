@@ -4,7 +4,7 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Download: https://github.com/miskatulmiskat/blockon/releases/latest/download/blockon.apk · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.30.0
+## Version 4.31.0
 
 Premium clean-up: three tabs, screen time in Stats, press-and-hold emergency key, stronger uninstall protection. See `UPGRADE-NOTES.md`.
 

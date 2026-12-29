@@ -3,4 +3,5 @@
 <string name="app_name">BlockOn</string>
 <string name="device_admin_description">Stops BlockOn being uninstalled during focus</string>
 <string name="accessibility_description">Sees which app or website is on screen so BlockOn can block distractions during focus, routines and limits. Nothing is collected or sent anywhere.</string>
+<string name="widget_description">Start focus with one tap</string>
 </resources>

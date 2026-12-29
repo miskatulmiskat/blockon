@@ -256,13 +256,6 @@ fun routineDurationMin(r: Routine): Int =
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Shield", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (shieldLocked) CompactCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Lock, null, tint = Ocean.Orange, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    T("Locked", 14, Ocean.Orange, true)
-                }
-            }
             // Blocking silently dies without these: warn loudly here.
             val missingPerms = listOf(
                 "Accessibility" to Perms.accessibility(ctx),
@@ -474,15 +467,27 @@ fun routineDurationMin(r: Routine): Int =
                 }
                 WaitNote("reels"); WaitNote("reelsCycle")
                 if (reelsBlock) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        T("Cycle · Reels", 15, Ocean.Text, true, Modifier.weight(1f))
-                        OceanSwitch(reelsCycleOn) { v ->
-                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                            else if (v) { Prefs.cancelTurnOff(ctx, "reelsCycle"); reelsCycleOn = true; Prefs.setBool(ctx, "reelsCycleOn", true) }
-                            else guardedOff("reelsCycle", "Cycle · Reels") { reelsCycleOn = false; Prefs.setBool(ctx, "reelsCycleOn", false) }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "Always block", true to "Cycle").forEach { (cycle, label) ->
+                            val sel = reelsCycleOn == cycle
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(99.dp))
+                                .background(if (sel) Ocean.Orange else Ocean.Bg)
+                                .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(99.dp))
+                                .clickable {
+                                    if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                                    else if (!cycle) {
+                                        Prefs.cancelTurnOff(ctx, "reelsCycle")
+                                        reelsCycleOn = false; Prefs.setBool(ctx, "reelsCycleOn", false)
+                                    } else if (!reelsCycleOn) guardedOff("reelsCycle", "Always block") {
+                                        reelsCycleOn = true; Prefs.setBool(ctx, "reelsCycleOn", true)
+                                    }
+                                }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                T(label, 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+                            }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
                     if (reelsCycleOn) CycleRows(reelsUse, reelsPause, shieldLocked,
                         onUse = { reelsUse = it; Prefs.setInt(ctx, "reelsCycleUseMin", it) },
                         onPause = { reelsPause = it; Prefs.setInt(ctx, "reelsCyclePauseMin", it) })
@@ -786,6 +791,9 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
     val bestDay = (0 until 30).maxOfOrNull { dayMs(-it) } ?: 0
     val studySessions = Prefs.history(ctx).filter { it.type == "Study" }
     var showWeeklyPreview by remember { mutableStateOf(false) }
+    // Calendar + Weekly report stay hidden until tapped (Boss).
+    var showCalendar by remember { mutableStateOf(false) }
+    var showWeekly by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // One streak only: small chip + gear + bell, top-right.
         Header("Stats", onPage, streak = Prefs.streak(ctx), settings = true)
@@ -814,8 +822,18 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
 
             StudyChart(period, goal, studySessions) { dayMs(it) }
 
-            CalendarHeatmap(selectedDay) { selectedDay = it }
-            if (selectedDay != null) CompactCard {
+            // Calendar hidden by default; tap header to preview/expand.
+            CompactCard(onClick = { showCalendar = !showCalendar }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(SimpleDateFormat("MMMM yyyy", Locale.US).format(Date()),
+                        15, Ocean.Text, true, Modifier.weight(1f))
+                    Icon(if (showCalendar) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        if (showCalendar) "Hide calendar" else "Show calendar",
+                        tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+                }
+            }
+            if (showCalendar) CalendarHeatmap(selectedDay) { selectedDay = it }
+            if (showCalendar && selectedDay != null) CompactCard {
                 val label = try {
                     val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDay!!)
                     SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(d!!)
@@ -829,14 +847,27 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                 }
             }
 
-            // Weekly report: preview first, then Download / Share.
+            // Weekly report hidden by default; tap header to preview,
+            // then Download / Share inside.
             CompactCard {
-                T("Weekly report", 15, Ocean.Text, true)
-                T("Study ${fmtMs(weekStudy)} · streak ${Prefs.streak(ctx)}", 12, Ocean.Muted)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryBtn("Download", Modifier.weight(1f)) { showWeeklyPreview = true }
-                    GhostBtn("Share", Modifier.weight(1f), Ocean.Orange) { showWeeklyPreview = true }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .clickable { showWeekly = !showWeekly }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("Weekly report", 15, Ocean.Text, true)
+                        if (showWeekly)
+                            T("Study ${fmtMs(weekStudy)} · streak ${Prefs.streak(ctx)}", 12, Ocean.Muted)
+                    }
+                    Icon(if (showWeekly) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        if (showWeekly) "Hide weekly report" else "Show weekly report",
+                        tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+                }
+                if (showWeekly) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrimaryBtn("Download", Modifier.weight(1f)) { showWeeklyPreview = true }
+                        GhostBtn("Share", Modifier.weight(1f), Ocean.Orange) { showWeeklyPreview = true }
+                    }
                 }
             }
 

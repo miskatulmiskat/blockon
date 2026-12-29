@@ -1,6 +1,8 @@
-# BlockOn 4.30.0 (versionCode 434)
+# BlockOn 4.31.0 (versionCode 435)
 
 Boss notes 2026-12-30, professional premium, no extra text / no emoji in changed UI:
+- Stats: calendar (month) section + Weekly report hidden/collapsed by default; tap header to expand preview, tap again to hide. Selected-day detail shows only while calendar is open.
+- Reels/Shorts: one toggle with Always block / Cycle mode inside (no duplicate Cycle toggle); broad detection (reel/shorts/clips/spotlight ids, active tab labels, player surfaces, short-video URLs), Always blocks instantly, Cycle Use/Pause/Daily cap enforced, Bag apps still scanned for Reels. Normal routine Bag usable; ONLY Sleeping routine has no Bag. Settings: My Why (big on block screens), Quick Focus widget, Backup / Restore.
 - Achievement section/tab deleted entirely (UI, badge persistence, unlock notification, onboarding/guide/site/README). Bottom nav: Focus / Shield / Stats floating pill, selected orange. Meet the creator + Support card at the bottom of Stats.
 - Stats: one small streak chip + Settings gear + bell top-right; duplicate streak removed from Study card; opens on Day. Compact Screen time card under Study (Day/Week/Month, total + top 3 apps with icon/bar/duration, See all apps sheet; real UsageEvents data, cached, computed off main thread; Usage access off shows Allow, never fake numbers). Calendar compact. Weekly report Download/Share show preview first; preview card has study/streak/best day, real screen-time change vs last week when available, and "by Miskatul Islam Miskat".
 - Shield: Emergency key card removed from top; minimal helper text, no emoji; all controls kept (routines, Cycle Apps/Reels unlimited wheels, websites, 10-second pause, 5-minute off-wait, Sleeping editor).

@@ -93,6 +93,15 @@ private fun routineIcon(name: String): androidx.compose.ui.graphics.vector.Image
     }
 }
 
+@Composable private fun MyWhyText() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val why = Prefs.getStr(ctx, "myWhy").trim()
+    if (why.isNotEmpty()) Text(why, color = Ocean.Orange, fontSize = 24.sp,
+        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
+        textAlign = TextAlign.Center, lineHeight = 30.sp)
+    else MyWhyText()
+}
+
 @Composable private fun BlockPill(text: String) {
     Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
         .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
@@ -345,7 +354,7 @@ class BlockActivity : ComponentActivity() {
                                             .background(Ocean.DeepOrange))
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    T("Stay focused", 15, Ocean.Muted)
+                                    MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
                                 if (Prefs.isSleepRoutine(this@BlockActivity, r) &&
@@ -415,7 +424,7 @@ class BlockActivity : ComponentActivity() {
                                                 " opens again tomorrow"
                                         }, 15, Ocean.Muted)
                                     Spacer(Modifier.height(10.dp))
-                                    T("Stay focused", 16, Ocean.Orange, true)
+                                    MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
                                 DailyEmergencyBtn { closeToHome() }
@@ -449,7 +458,7 @@ class BlockActivity : ComponentActivity() {
                                         BlockPill(blockKey.value)
                                         Spacer(Modifier.height(10.dp))
                                     }
-                                    T("Stay focused", 16, Ocean.Orange, true)
+                                    MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
                                 DailyEmergencyBtn { closeToHome() }

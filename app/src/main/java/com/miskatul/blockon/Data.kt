@@ -648,7 +648,7 @@ object Prefs {
         // was dead): count none of it instead of a flat 10s penalty
         // on reopen (audit #22). Normal ticks arrive well under 3s.
         val gap = now - lastTick
-        if (gap !in 0..3000L) { save(); return 0L } // re-anchor, count nothing
+        if (gap !in 0..15000L) { save(); return 0L } // re-anchor, count nothing
         val elapsed = gap
         // Sub-second ticks (content scan can fire every 70ms) must not
         // rewrite prefs each time; elapsed keeps accumulating from the

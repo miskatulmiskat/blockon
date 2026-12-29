@@ -394,6 +394,28 @@ import java.util.*
                 }
             }
 
+            T("My Why", 16, Ocean.Orange, true)
+            CompactCardO {
+                var why by remember { mutableStateOf(Prefs.getStr(ctx, "myWhy")) }
+                RoundedFieldO("My Why", why) { why = it }
+                Spacer(Modifier.height(8.dp))
+                GhostBtn("Save", Modifier.fillMaxWidth(), Ocean.Orange) {
+                    Prefs.setStr(ctx, "myWhy", why.trim()); toast(ctx, "My Why saved"); bump()
+                }
+            }
+
+            T("Quick Focus widget", 16, Ocean.Orange, true)
+            CompactCardO {
+                CompactRow("Quick Focus", "Tap widget: start focus") {
+                    SmallBtn("Add widget", Ocean.Orange) {
+                        val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
+                        val cn = android.content.ComponentName(ctx, QuickFocusWidget::class.java)
+                        if (mgr.isRequestPinAppWidgetSupported) mgr.requestPinAppWidget(cn, null, null)
+                        else toast(ctx, "Long-press Home screen to add the widget")
+                    }
+                }
+            }
+
             T("Daily study goal", 16, Ocean.Orange, true)
             CompactCardO {
                 var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0)) }
@@ -485,7 +507,7 @@ import java.util.*
                 }
             }
 
-            T("Data", 16, Ocean.Orange, true)
+            T("Backup / Restore", 16, Ocean.Orange, true)
             CompactCardO {
                 T("Everything in one file — save it to Google Drive free, import anytime.", 14, Ocean.Muted)
                 Spacer(Modifier.height(10.dp))
@@ -495,8 +517,8 @@ import java.util.*
                     Spacer(Modifier.height(10.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostBtn("Export backup", Modifier.weight(1f), Ocean.Orange) { exportLauncher.launch("blockon-backup.json") }
-                    GhostBtn("Import backup", Modifier.weight(1f), Ocean.Orange) {
+                    GhostBtn("Backup", Modifier.weight(1f), Ocean.Orange) { exportLauncher.launch("blockon-backup.json") }
+                    GhostBtn("Restore", Modifier.weight(1f), Ocean.Orange) {
                         if (settingsLocked) toast(ctx, "Locked while routine / focus is running")
                         else importLauncher.launch(arrayOf("application/json", "text/plain"))
                     }

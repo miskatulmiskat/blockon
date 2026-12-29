@@ -530,6 +530,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Reels/Shorts activity/fragment class: scan at once, even
+        // if the app is in the Bag (Reels block is everywhere).
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            pkg in reelsApps && Prefs.getBool(this, "reelsBlock")) {
+            val cl = cls.lowercase()
+            if (cl.contains("shorts") || cl.contains("reel") || cl.contains("clips")) {
+                foreground = pkg; scanContent(pkg, reelsForce = true)
+            }
+        }
         // Bag first: fully usable except Sleep (audit #28) — no
         // website/Reels scan, no limit/cycle/pause inside the Bag,
         // in or out of a session. Includes a PWA/TWA in the Bag
@@ -1006,18 +1015,20 @@ class BlockOnAccessibilityService : AccessibilityService() {
         """(?:[a-z][a-z0-9+.-]*://)?(?:[^/@\s]+@)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?:[/?#].*)?""",
         RegexOption.IGNORE_CASE)
 
-    private fun scanContent(pkg: String) {
+    private fun scanContent(pkg: String, reelsForce: Boolean = false) {
         if (Prefs.dailyEmergencyUnlocked(this)) return // fully free
-        // No website/Reels scan inside the Bag (audit #28).
-        // Sleeping key keeps this scan ON (Reels/Website stay blocked).
-        if (!sleepLocked() && Apps.isBagExempt(this, pkg)) return
-        val blockedSites = if (Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
+        // Bag: websites exempt, but Reels/Shorts block everywhere
+        // (incl. Bag and Sleeping-key hour).
+        val bagExempt = !sleepLocked() && Apps.isBagExempt(this, pkg)
+        val blockedSites = if (!bagExempt && Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
         val wantSites = blockedSites.isNotEmpty()
         val wantReels = Prefs.getBool(this, "reelsBlock")
         if (!wantSites && !wantReels) return
         val browser = Apps.isBrowser(this, pkg)
         var siteHit: String? = null
-        var reelsHit = false
+        var reelsHit = reelsForce
+        var sawReelLabel = reelsForce
+        var sawLargePager = false
         var scanned = 0
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
@@ -1077,7 +1088,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             if (siteHit != null || reelsHit) break
             val rootPkg = try { root.packageName?.toString() ?: "" }
                 catch (_: Exception) { "" }
-            if (!sleepLocked() && rootPkg.isNotEmpty() &&
+            if (!sleepLocked() && rootPkg.isNotEmpty() && rootPkg !in reelsApps &&
                 Apps.isBagExempt(this, rootPkg)) continue
             // Exact-URL nodes found before we know whether this window is a
             // web surface: confirmed at the end of the root scan if the
@@ -1088,8 +1099,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
             var sawWebSurface = browser || rootPkg in reelsApps
             val stack = ArrayDeque<Frame>()
             stack.addLast(Frame(root, 0, false, false))
-            while (stack.isNotEmpty() && scanned < 900) {
-                val f = stack.removeLast()
+            while (stack.isNotEmpty() && scanned < 1800) {
+                val f = stack.removeFirst() // BFS: nav/player found early
                 val n = f.node
                 scanned++
                 val id = (n.viewIdResourceName ?: "").lowercase()
@@ -1107,20 +1118,32 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     id.contains("browser_bar") || id.contains("url_bar")
 
                 // --- Reels / Shorts surface ---
-                if (wantReels && !reelsHit) {
-                    val selected = n.isSelected || n.isChecked
-                    val playerId = id.contains("shorts_player") || id.contains("shorts_container") ||
-                        id.contains("reel_recycler") || id.contains("reels_viewer") ||
-                        id.contains("clips_viewer") || id.contains("clips_recycler") ||
-                        id.contains("spotlight_viewer") || id.contains("reels_player") ||
-                        id.contains("reel_player") || id.contains("shorts_recycler")
-                    val tabId = (id.contains("shorts") || id.contains("reels") ||
-                        id.contains("clips") || id.contains("spotlight")) && selected
-                    val tabText = (text.equals("Shorts", true) || text.equals("Reels", true) ||
-                        desc.equals("Shorts", true) || desc.equals("Reels", true)) && selected
-                    // Outside known short-video apps require a player surface,
-                    // so a stray "Reels" label in chat/settings cannot block.
-                    if (playerId || ((tabId || tabText) && pkg in reelsApps)) reelsHit = true
+                if (wantReels && pkg in reelsApps) {
+                    val active = n.isSelected || n.isChecked || n.isFocused
+                    val label = (text + " " + desc).lowercase()
+                    val reelWord = id.contains("shorts") || id.contains("reel") ||
+                        id.contains("clips") || id.contains("spotlight") ||
+                        cls.contains("shorts") || cls.contains("reel") ||
+                        cls.contains("clips")
+                    val labelHit = label.startsWith("shorts") || label.startsWith("reels") ||
+                        label.startsWith("clips") || label.contains("reels tab") ||
+                        label.contains("shorts tab")
+                    if (labelHit) sawReelLabel = true
+                    val player = reelWord && (id.contains("player") || id.contains("viewer") ||
+                        id.contains("recycler") || id.contains("watch") ||
+                        id.contains("fragment") || id.contains("container") ||
+                        cls.contains("fragment") || cls.contains("activity"))
+                    var large = false
+                    if (reelWord || cls.contains("viewpager")) {
+                        try {
+                            n.getBoundsInScreen(bounds)
+                            large = bounds.height() > screenH / 2 && bounds.width() > screenW / 2
+                        } catch (_: Exception) {}
+                    }
+                    if (large && cls.contains("viewpager")) sawLargePager = true
+                    if (!reelsHit && (player || (active && (reelWord || labelHit)) ||
+                            (large && reelWord) || (sawReelLabel && sawLargePager)))
+                        reelsHit = true
                 }
 
                 // --- Website address: scan ALL nodes ---
@@ -1190,7 +1213,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (siteHit != null || reelsHit) break
 
                 if (f.depth < 20) {
-                    for (i in n.childCount - 1 downTo 0) {
+                    for (i in 0 until n.childCount) {
                         val child = try { n.getChild(i) } catch (_: Exception) { null }
                         if (child != null) {
                             obtained.add(child)
@@ -1212,9 +1235,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // cap = full off. The daily cap (reelsCycleCapMin)
                 // enforces even when Cycle is off: accounting always
                 // ticks, pause blocks only with Cycle on, cap always.
-                val cycle = Prefs.cycleTick(this, "reels")
-                if (cycle == -1L || (Prefs.reelsCycleOn(this) && cycle != 0L))
-                    showBlock("cycle", "reels")
+                if (!Prefs.reelsCycleOn(this)) {
+                    Prefs.cycleTick(this, "reels") // daily accounting
+                    showBlock("reels", "reels")
+                } else {
+                    val cycle = Prefs.cycleTick(this, "reels")
+                    if (cycle != 0L) showBlock("cycle", "reels")
+                }
             }
             siteHit != null -> showBlock("website", siteHit)
         }
