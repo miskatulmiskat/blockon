@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
-// ---------- Compact shared bits (Achievement / About / Settings) ----------
+// ---------- Compact shared bits (Creator / About / Settings) ----------
 
 @Composable private fun CompactCardO(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
                                    content: @Composable ColumnScope.() -> Unit) {
@@ -76,194 +76,40 @@ import java.util.*
         contentScale = ContentScale.Crop)
 }
 
-/** Compact badge label: 30m, 1.5h, 365h. */
-private fun badgeLabel(min: Int): String = when {
-    min < 60 -> "${min}m"
-    min % 60 == 0 -> "${min / 60}h"
-    else -> String.format(Locale.US, "%.1fh", min / 60f).replace(".0h", "h")
-}
-
-@Composable private fun AchievementBadge(label: String, needMin: Int, unlocked: Boolean, tier: Int) {
-    val ring = listOf(Ocean.Muted, Ocean.Text, Ocean.Orange, Ocean.DeepOrange)[tier]
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(48.dp).clip(CircleShape)
-            .background(if (unlocked) Ocean.Orange else Ocean.Card)
-            .border(2.dp, if (unlocked) ring else Ocean.Border, CircleShape),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(37.dp).clip(CircleShape)
+/** Meet the creator + Support, shown at the bottom of Stats. */
+@Composable fun CreatorSupportCard(onPage: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
+        .padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { onPage("About") }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            DeveloperPhoto(56, 3)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                T("Meet the creator", 12, Ocean.Muted, true)
+                T("Miskatul Islam Miskat", 16, Ocean.Text, true)
+                T("Student · Learner · Tech Enthusiast", 12, Ocean.Orange)
+            }
+            Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                modifier = Modifier.size(22.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border))
+        Row(Modifier.fillMaxWidth().clickable { onPage("Support") }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Ocean.Bg)
                 .border(1.dp, Ocean.Border, CircleShape),
                 contentAlignment = Alignment.Center) {
-                Icon(if (unlocked) Icons.Filled.EmojiEvents else Icons.Filled.Lock,
-                    if (unlocked) "$label badge unlocked" else "$label badge locked",
-                    tint = if (unlocked) Ocean.OnOrange else Ocean.Muted.copy(alpha = .75f),
-                    modifier = Modifier.size(if (unlocked) 21.dp else 17.dp))
+                Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange,
+                    modifier = Modifier.size(22.dp))
             }
-        }
-        Spacer(Modifier.height(3.dp))
-        T(badgeLabel(needMin), 10, if (unlocked) Ocean.Orange else Ocean.Muted, true)
-    }
-}
-
-@Composable fun OceanTab(onPage: (String) -> Unit) {
-    // Achievement: Daily / Weekly / Monthly badges, full page.
-    // The highest Daily badge IS the daily target; every badge is a
-    // proportion of it (1/4, 1/2, 3/4, 1x), scaled by 7 for Weekly
-    // and 30 for Monthly. No goal -> 2h/day fallback, said plainly.
-    // Meet the creator is the focus card; Support stays below it.
-    val ctx = LocalContext.current
-    var resumeTick by remember { mutableStateOf(0) }
-    OnResumeEffect { resumeTick++ }
-    val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
-    val targetMin = if (goalMin > 0) goalMin else 120
-    val rows = remember(targetMin, resumeTick) {
-        fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
-            val c = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
-            Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
-        }
-        listOf("Daily" to 1, "Weekly" to 7, "Monthly" to 30).map { (label, days) ->
-            Triple(label, studySum(days),
-                listOf(0.25, 0.5, 0.75, 1.0).map { f ->
-                    Math.round(targetMin * days * f).toInt().coerceAtLeast(1)
-                })
-        }
-    }
-    // Earned badges stay earned: Daily/Weekly/Monthly totals are
-    // rolling windows, so persist unlocked badge ids ("Daily-0"...)
-    // in "achievementUnlocked" and union with what totals earn now.
-    var persistedBadges by remember(resumeTick) {
-        mutableStateOf(Prefs.getSet(ctx, "achievementUnlocked"))
-    }
-    val earnedNow = rows.flatMap { (label, totalMs, thresholds) ->
-        thresholds.mapIndexedNotNull { tier, need ->
-            if (totalMs >= need * 60000L) "$label-$tier" else null
-        }
-    }.toSet()
-    LaunchedEffect(earnedNow) {
-        val merged = persistedBadges + earnedNow
-        if (merged.size != persistedBadges.size) {
-            Prefs.setSet(ctx, "achievementUnlocked", merged)
-            persistedBadges = merged.toMutableSet()
-        }
-    }
-    val unlockedBadges = persistedBadges + earnedNow
-    val unlockedCount = unlockedBadges.size.coerceAtMost(12)
-    val periodIcons = listOf(Icons.Filled.Whatshot, Icons.Filled.DateRange,
-        Icons.Filled.CalendarMonth)
-    Column(Modifier.fillMaxSize()) {
-        Header("Achievement", onPage)
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Summary hero
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(CircleShape)
-                    .background(SolidColor(Ocean.Orange)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = Ocean.OnOrange,
-                        modifier = Modifier.size(30.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    T("$unlockedCount / 12 badges", 21, Ocean.Text, true)
-                    T(if (goalMin > 0) "From your daily goal · ${fmtMin(goalMin)}/day"
-                      else "Set a daily goal in Settings · showing ${fmtMin(targetMin)}/day",
-                        12, Ocean.Muted)
-                    Spacer(Modifier.height(7.dp))
-                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Text.copy(alpha = .12f))) {
-                        Box(Modifier.fillMaxWidth(unlockedCount / 12f).fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Ocean.DeepOrange))
-                    }
-                }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T("Support BlockOn", 15, Ocean.Text, true)
+                T("Free for everyone. No ads.", 12, Ocean.Muted)
             }
-            // One compact card per period: label + progress left, medals right.
-            rows.forEachIndexed { index, (label, totalMs, thresholds) ->
-                val nextNeed = thresholds.withIndex()
-                    .firstOrNull { (tier, need) ->
-                        totalMs < need * 60000L && "$label-$tier" !in unlockedBadges
-                    }?.value
-                val progress = if (nextNeed == null) 1f
-                    else (totalMs.toFloat() / (nextNeed * 60000f)).coerceIn(0f, 1f)
-                Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
-                    .background(Ocean.Card)
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(84.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(periodIcons[index], null, tint = Ocean.Orange,
-                                modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(5.dp))
-                            T(label, 15, Ocean.Text, true)
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        T(fmtMs(totalMs), 12, Ocean.Orange, true)
-                        Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
-                            .background(Ocean.Text.copy(alpha = .1f))) {
-                            Box(Modifier.fillMaxWidth(progress).fillMaxHeight()
-                                .clip(RoundedCornerShape(999.dp)).background(Ocean.DeepOrange))
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        T(if (nextNeed == null) "All unlocked 🎉" else "Next ${badgeLabel(nextNeed)}",
-                            10, Ocean.Muted, true)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        thresholds.forEachIndexed { tier, needMin ->
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                AchievementBadge(label, needMin,
-                                    "$label-$tier" in unlockedBadges, tier)
-                            }
-                        }
-                    }
-                }
-            }
-            // Meet the creator is the focus card; Support below it,
-            // same page. Together with the three period cards
-            // (weight-filled) the page is full, no scroll, no gap.
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                .background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { onPage("About") }.padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    DeveloperPhoto(64, 3)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        T("Meet the creator", 19, Ocean.Text, true)
-                        Spacer(Modifier.height(2.dp))
-                        T("Miskatul Islam Miskat", 14, Ocean.Orange, true)
-                        T("Student · Learner · Tech Enthusiast", 12, Ocean.Muted)
-                    }
-                    Box(Modifier.size(34.dp).clip(CircleShape)
-                        .background(Ocean.Card)
-                        .border(1.dp, Ocean.Border, CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
-                            modifier = Modifier.size(22.dp))
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Card))
-                Row(Modifier.fillMaxWidth().clickable { onPage("Support") }.padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape)
-                        .background(Ocean.Card),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(24.dp))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        T("Support BlockOn ❤️", 16, Ocean.Text, true)
-                        T("Free for everyone. No ads.", 12, Ocean.Muted)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
-                }
-            }
+            Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -287,7 +133,7 @@ private fun badgeLabel(min: Int): String = when {
                 Column(Modifier.weight(1f)) {
                     T("Why donate?", 16, Ocean.Text, true)
                     Text("BlockOn is free for everyone — no ads, no locked features. " +
-                        "A small donation helps keep it free and updated ❤️",
+                        "A small donation helps keep it free and updated.",
                         color = Ocean.Muted, fontSize = 13.sp, fontFamily = SpaceGrotesk, lineHeight = 18.sp)
                 }
             }
@@ -431,7 +277,7 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.Favorite, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    T("Support BlockOn ❤️", 15, Ocean.Text, true)
+                    T("Support BlockOn", 15, Ocean.Text, true)
                     T("Free for everyone. No ads.", 12, Ocean.Muted)
                 }
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
@@ -446,9 +292,8 @@ private fun badgeLabel(min: Int): String = when {
     val steps = listOf(
         "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus session; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the floating back-to-focus pill over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during focus.",
-        "Shield" to "Routines, app limits with unlimited Cycle hour+minute, websites, Reels/Shorts with its own Cycle, and the 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency: 1 key/day = 15 min fully free; Sleeping keys 2/week = 1h with Reels/Website still blocked. Routines, websites and Reels/Shorts block even outside a focus session.",
-        "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
-        "Achievement" to "Daily, weekly and monthly study badges from your daily goal — the top daily badge is your daily target. Meet the creator and Support live here.",
+        "Shield" to "Routines, app limits with unlimited Cycle hour+minute, websites, Reels/Shorts with its own Cycle, and the 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency key: press and hold on a block screen. 1/day = 15 min free; Sleeping keys 2/week = 1h, Reels/Website still blocked. BlockOn cannot be uninstalled during a lock or emergency. Routines, websites and Reels/Shorts block even outside a focus session.",
+        "Stats" to "Study, screen time, goal chart and calendar. Preview, then download or share your weekly report. Meet the creator and Support are at the bottom.",
         "Study Table" to "Landscape flip timer for study and focus. Tap to show Stop & Save; it hides again.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -531,7 +376,7 @@ private fun badgeLabel(min: Int): String = when {
                 val states = Perms.all(ctx)
                 val missingCritical = names.take(3).filterIndexed { i, _ -> !states[i] }
                 if (missingCritical.isNotEmpty()) {
-                    T("⚠ Blocking is off — allow: ${missingCritical.joinToString(", ")}",
+                    T("Blocking is off — allow: ${missingCritical.joinToString(", ")}",
                         14, Ocean.DeepOrange, true)
                     Spacer(Modifier.height(6.dp))
                 }
@@ -645,7 +490,7 @@ private fun badgeLabel(min: Int): String = when {
                 T("Everything in one file — save it to Google Drive free, import anytime.", 14, Ocean.Muted)
                 Spacer(Modifier.height(10.dp))
                 if (settingsLocked) {
-                    T("🔒 Import and reset are locked while routine / focus is running.",
+                    T("Import and reset are locked while routine / focus is running.",
                         13, Ocean.Orange, true)
                     Spacer(Modifier.height(10.dp))
                 }

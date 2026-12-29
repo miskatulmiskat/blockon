@@ -23,6 +23,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 data class AppInfo(val pkg: String, val label: String)
+data class ScreenApp(val pkg: String, val label: String, val ms: Long)
 /**
  * [sleep] is the explicit Sleep toggle: true = Sleep routine (no Bag,
  * no Home), false = explicitly not Sleep, null = never toggled (legacy
@@ -413,8 +414,8 @@ object Prefs {
             !dailyEmergencyUnlocked(c)
 
     // Emergency keys (final, 2026-12-30):
-    //  - Daily key: 1 per day, 15 minutes, phone fully free — Home
-    //    and every app open, no block anywhere (all blockers combined).
+    //  - Daily key: 1 per day, 15 minutes, apps free — Home and
+    //    every app open; uninstalling BlockOn stays blocked.
     //  - Sleeping key: 2 per week (Mon-Sun), 1 hour each. Apps open,
     //    but Reels/Shorts block and Website block STAY ON.
     private fun emergencyWeekKey(): String {
@@ -458,8 +459,13 @@ object Prefs {
                 System.currentTimeMillis() + 15 * 60000L)
             .commit()
     }
-    /** Fully-free emergency (daily key) — the only state with no
-     *  block anywhere. Sleeping key is NOT this: Reels/Website stay. */
+    /** Uninstall protection is armed: any lock, routine, or an
+     *  emergency free window. Emergency frees apps, never uninstall. */
+    fun protectionActive(c: Context): Boolean =
+        sessionBlockingNow(c) || sleepLocked(c) ||
+            routineActiveNow(c) != null || dailyEmergencyUnlocked(c) ||
+            sleepEmergencyUnlocked(c)
+    /** Daily emergency free window (apps free, uninstall blocked). */
     fun emergencyUnlocked(c: Context) = dailyEmergencyUnlocked(c)
     fun emergencyUntil(c: Context) = dailyEmergencyUntil(c)
     @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 60): Boolean =
@@ -1092,12 +1098,6 @@ object Prefs {
         FocusService.stop(c); FloatingTimerService.sync(c)
         if (actualMin > 0 && getBool(c, "remindDone", true))
             Notify.show(c, 42, "Focus complete", "$actualMin min added. Well done!", high = true)
-        if (studyMode && actualMin > 0) {
-            val newly = newlyUnlockedAchievements(c)
-            if (newly.isNotEmpty())
-                Notify.show(c, 45, "Achievement unlocked",
-                    "New badge unlocked. Well done!", high = true)
-        }
         return actualMin
     }
 
@@ -1428,49 +1428,6 @@ object Prefs {
         .filter { it.startsWith("daily_") }
         .sumOf { dailyMs(c, it.removePrefix("daily_"), true) }
 
-    // ---- Achievement persistence (audit #24) ----
-    // Badge ids "Daily-0".."Monthly-3" in the "achievementUnlocked"
-    // set, shared with the Achievement UI. Once unlocked, a badge
-    // stays unlocked even when the rolling window drops.
-    fun unlockedAchievements(c: Context): Set<String> =
-        getSet(c, "achievementUnlocked")
-    fun achievementUnlocked(c: Context, id: String): Boolean =
-        id in unlockedAchievements(c)
-    /** Persist [ids]; returns only the ones that were NEW. */
-    @Synchronized fun markAchievementsUnlocked(c: Context,
-                                                ids: Collection<String>): List<String> {
-        val cur = getSet(c, "achievementUnlocked")
-        val newly = ids.filter { it.isNotBlank() && it !in cur }
-        if (newly.isNotEmpty()) {
-            cur.addAll(newly)
-            p(c).edit().putStringSet("achievementUnlocked", cur).commit()
-        }
-        return newly
-    }
-    /**
-     * Recompute Daily/Weekly/Monthly badges from study totals (same
-     * thresholds as the Achievement page), persist any newly earned,
-     * and return the NEW badge ids only — so "unlocked" is announced
-     * once, not after every session.
-     */
-    @Synchronized fun newlyUnlockedAchievements(c: Context): List<String> {
-        val goalMin = getInt(c, "dailyGoalMin", 0)
-        val targetMin = if (goalMin > 0) goalMin else 120
-        fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
-            val cal = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
-            dailyMs(c, dayKey(cal.timeInMillis), true)
-        }
-        val earned = listOf("Daily" to 1, "Weekly" to 7, "Monthly" to 30)
-            .flatMap { (label, days) ->
-                val totalMs = studySum(days)
-                listOf(0.25, 0.5, 0.75, 1.0).mapIndexedNotNull { tier, f ->
-                    val need = Math.round(targetMin * days * f).toInt().coerceAtLeast(1)
-                    if (totalMs >= need * 60000L) "$label-$tier" else null
-                }
-            }
-        return markAchievementsUnlocked(c, earned)
-    }
-
     // ---- Exam countdown: one shared calculation (audit #19) ----
     fun examDateMs(c: Context): Long =
         try { study(c).getLong("examDateMs", 0) } catch (_: Exception) { 0L }
@@ -1666,7 +1623,7 @@ object Prefs {
                 "sessionStrict", "studyStrict", "websiteBlock"
             )
             val setKeys = setOf(
-                "achievementUnlocked", "bagApps", "nonSleepRoutineIds",
+                "bagApps", "nonSleepRoutineIds",
                 "pauseApps", "sleepRoutineIds", "websites"
             )
             val jsonKeys = setOf(
@@ -1928,6 +1885,72 @@ object Apps {
             usageCache[pkg] = nowMs to v
         }
         return v
+    }
+    // ---- Screen time (Stats) ----
+    // Real foreground time from UsageEvents pairs, cached for a
+    // minute per period. Call off the main thread for Week/Month.
+    // Returns null when Usage access is off (never fake numbers).
+    private val screenCache = mutableMapOf<String, Pair<Long, List<ScreenApp>>>()
+    fun screenTime(c: Context, days: Int): List<ScreenApp>? {
+        if (!Perms.usage(c)) return null
+        val key = "d$days"
+        val now = System.currentTimeMillis()
+        synchronized(screenCache) {
+            screenCache[key]?.let { (at, v) -> if (now - at < 60000) return v }
+        }
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.DATE, -(days - 1).coerceAtLeast(0))
+        }.timeInMillis
+        val v = screenTimeRange(c, start, now) ?: return null
+        synchronized(screenCache) {
+            if (screenCache.size > 8) screenCache.clear()
+            screenCache[key] = now to v
+        }
+        return v
+    }
+    /** Foreground ms per app in [fromMs, toMs], top first. */
+    fun screenTimeRange(c: Context, fromMs: Long, toMs: Long): List<ScreenApp>? {
+        if (!Perms.usage(c)) return null
+        val usm = try { c.getSystemService(UsageStatsManager::class.java) }
+            catch (_: Exception) { null } ?: return null
+        val totals = mutableMapOf<String, Long>()
+        var current = ""
+        var since = 0L
+        fun close(at: Long) {
+            if (current.isNotEmpty() && at > since)
+                totals[current] = (totals[current] ?: 0L) + (at - since)
+            current = ""; since = 0L
+        }
+        try {
+            val events = usm.queryEvents(fromMs, toMs)
+            val e = UsageEvents.Event()
+            var guard = 0
+            while (events.hasNextEvent() && guard++ < 300000) {
+                events.getNextEvent(e)
+                val pkg = e.packageName ?: continue
+                if (pkg.isEmpty()) continue
+                when (e.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND,
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        if (pkg != current) { close(e.timeStamp); current = pkg; since = e.timeStamp }
+                    }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND,
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED ->
+                        if (pkg == current) close(e.timeStamp)
+                }
+            }
+        } catch (_: Exception) { return null }
+        close(toMs)
+        return totals.entries
+            .filter { (pkg, ms) -> ms >= 30000 && pkg != c.packageName &&
+                !pkg.startsWith("com.android.systemui") &&
+                !isLauncher(c, pkg) && !isKeyboard(c, pkg) }
+            .sortedByDescending { it.value }
+            .take(50)
+            .map { (pkg, ms) -> ScreenApp(pkg, label(c, pkg), ms) }
     }
     // Cached package roles: accessibility events arrive far too often to
     // query PackageManager on every one. Known OEM packages are checked

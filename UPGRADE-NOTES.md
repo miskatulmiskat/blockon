@@ -1,3 +1,13 @@
+# BlockOn 4.30.0 (versionCode 434)
+
+Boss notes 2026-12-30, professional premium, no extra text / no emoji in changed UI:
+- Achievement section/tab deleted entirely (UI, badge persistence, unlock notification, onboarding/guide/site/README). Bottom nav: Focus / Shield / Stats floating pill, selected orange. Meet the creator + Support card at the bottom of Stats.
+- Stats: one small streak chip + Settings gear + bell top-right; duplicate streak removed from Study card; opens on Day. Compact Screen time card under Study (Day/Week/Month, total + top 3 apps with icon/bar/duration, See all apps sheet; real UsageEvents data, cached, computed off main thread; Usage access off shows Allow, never fake numbers). Calendar compact. Weekly report Download/Share show preview first; preview card has study/streak/best day, real screen-time change vs last week when available, and "by Miskatul Islam Miskat".
+- Shield: Emergency key card removed from top; minimal helper text, no emoji; all controls kept (routines, Cycle Apps/Reels unlimited wheels, websites, 10-second pause, 5-minute off-wait, Sleeping editor).
+- Emergency key is press-and-hold 2 seconds with fill animation + haptic; releasing early cancels without consuming. Daily 15 min / Sleeping 1h rules unchanged.
+- Uninstall protection: escape surfaces (Settings, uninstaller, permission controllers, app-info) blocked during lock, routine, Bag use and emergency free windows; launcher long-press / Uninstall / App info taps hit the block; backup blocker and window guard enforce the same. Calls/keyboard/shade untouched.
+- Restart: boot/quickboot/package-replaced re-arms guard and relaunches the lock screen at once; ended-while-off sessions reconcile to Congratulations as before.
+
 # BlockOn 4.28.0 (versionCode 432)
 
 - Full audit-fix round (Boss approved fixing every audit item + extra bug hunt). This entry covers the Shield/Stats/Settings/Table/site/build scope; core blocker fixes are in the same release.

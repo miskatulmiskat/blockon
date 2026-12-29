@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,21 +43,20 @@ private fun routineDuration(r: Routine): Int {
     val d = r.endMin - r.startMin
     return if (d > 0) d else d + 1440
 }
-private fun routineEmoji(name: String): String {
+private fun routineIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
     val n = name.lowercase()
     return when {
-        listOf("sleep", "night", "ঘুম", "রাত").any { it in n } -> "🌙"
-        listOf("study", "read", "book", "পড়া", "exam").any { it in n } -> "📚"
-        listOf("work", "office", "কাজ").any { it in n } -> "💼"
-        listOf("gym", "exercise", "run", "walk", "sport").any { it in n } -> "🏃"
-        listOf("pray", "namaz", "নামাজ", "fajr").any { it in n } -> "🤲"
-        listOf("family", "পরিবার").any { it in n } -> "❤️"
-        else -> "🛡️"
+        listOf("sleep", "night", "ঘুম", "রাত").any { it in n } -> Icons.Filled.Bedtime
+        listOf("study", "read", "book", "পড়া", "exam").any { it in n } -> Icons.Filled.MenuBook
+        listOf("work", "office", "কাজ").any { it in n } -> Icons.Filled.Work
+        listOf("gym", "exercise", "run", "walk", "sport").any { it in n } -> Icons.Filled.DirectionsRun
+        listOf("family", "পরিবার").any { it in n } -> Icons.Filled.Favorite
+        else -> Icons.Filled.Shield
     }
 }
 
 /** Floating animated badge (routine / content block). */
-@Composable private fun AnimatedBadge(emoji: String) {
+@Composable private fun AnimatedBadge(icon: androidx.compose.ui.graphics.vector.ImageVector) {
     val transition = rememberInfiniteTransition(label = "badge")
     val t by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
         infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "badgeT")
@@ -76,7 +77,7 @@ private fun routineEmoji(name: String): String {
             .clip(CircleShape).background(Ocean.Card)
             .border(1.dp, Ocean.Border, CircleShape),
             contentAlignment = Alignment.Center) {
-            Text(emoji, fontSize = 48.sp)
+            Icon(icon, null, tint = Ocean.Orange, modifier = Modifier.size(52.dp))
         }
     }
 }
@@ -262,7 +263,7 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge("🎉")
+                                    AnimatedBadge(Icons.Filled.CheckCircle)
                                     Spacer(Modifier.height(10.dp))
                                     Text("Congratulations!", color = Ocean.Text, fontSize = 30.sp,
                                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
@@ -322,7 +323,7 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 26.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge(routineEmoji(r.name))
+                                    AnimatedBadge(routineIcon(r.name))
                                     Spacer(Modifier.height(12.dp))
                                     BlockPill("Routine")
                                     Spacer(Modifier.height(12.dp))
@@ -351,22 +352,20 @@ class BlockActivity : ComponentActivity() {
                                     !Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
                                     !Prefs.dailyEmergencyUnlocked(this@BlockActivity)) {
                                     val keys = Prefs.emergencyKeysLeft(this@BlockActivity)
-                                    T("Sleep mode · Bag and Home are locked", 14, Ocean.Muted)
-                                    Spacer(Modifier.height(10.dp))
-                                    PrimaryBtn(
-                                        if (keys > 0) "🔑 Emergency key · $keys left this week"
-                                        else "No emergency keys left this week",
-                                        Modifier.fillMaxWidth(), enabled = keys > 0) {
-                                        if (Prefs.useSleepEmergencyKey(this@BlockActivity)) {
-                                            val home = Intent(Intent.ACTION_MAIN)
-                                                .addCategory(Intent.CATEGORY_HOME)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            try { startActivity(home) } catch (_: Exception) {}
-                                            finish()
+                                    if (keys > 0) {
+                                        HoldButton("Hold · Emergency key · $keys left",
+                                            seconds = 2, modifier = Modifier.fillMaxWidth(),
+                                            heightDp = 56) {
+                                            if (Prefs.useSleepEmergencyKey(this@BlockActivity)) {
+                                                val home = Intent(Intent.ACTION_MAIN)
+                                                    .addCategory(Intent.CATEGORY_HOME)
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                try { startActivity(home) } catch (_: Exception) {}
+                                                finish()
+                                            }
                                         }
+                                        Spacer(Modifier.height(8.dp))
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    T("One key: 1 hour, apps open · Reels/Website stay blocked", 12, Ocean.Muted)
                                 }
                                 DailyEmergencyBtn { closeToHome() }
                             }
@@ -391,7 +390,7 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge("⏳")
+                                    AnimatedBadge(Icons.Filled.HourglassEmpty)
                                     Spacer(Modifier.height(12.dp))
                                     BlockPill(if (blockKey.value == "reels") "Reels / Shorts"
                                               else "App limit")
@@ -436,7 +435,7 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge(if (isReels) "🎬" else "🌐")
+                                    AnimatedBadge(if (isReels) Icons.Filled.PlayCircle else Icons.Filled.Language)
                                     Spacer(Modifier.height(12.dp))
                                     BlockPill(if (isReels) "Reels / Shorts" else "Website")
                                     Spacer(Modifier.height(14.dp))
@@ -523,7 +522,7 @@ class BlockActivity : ComponentActivity() {
                                             .putExtra("mode", "study"))
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    PrimaryBtn(if (Prefs.getBool(this@BlockActivity, "tablePomoRunning")) "⏸  Pause study · Focus stays on" else "■  Stop studying", Modifier.fillMaxWidth()) {
+                                    PrimaryBtn(if (Prefs.getBool(this@BlockActivity, "tablePomoRunning")) "Pause study" else "Stop studying", Modifier.fillMaxWidth()) {
                                         stopStudying(this@BlockActivity)
                                         exitToMain()
                                     }
@@ -554,17 +553,18 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
-/** Daily emergency key on block screens: 1/day, 15 min fully free. */
+/** Daily emergency key: press and hold 2s, 1/day, 15 min free.
+ *  Releasing early cancels and does not consume the key. */
 @Composable fun DailyEmergencyBtn(onUsed: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     if (Prefs.dailyEmergencyUnlocked(ctx)) return
-    val left = Prefs.dailyEmergencyLeft(ctx)
+    if (Prefs.dailyEmergencyLeft(ctx) <= 0) return
     Spacer(Modifier.height(8.dp))
-    GhostBtn(if (left > 0) "🔑 Emergency key · 15 min free (1 today)"
-             else "Emergency key used today",
-        Modifier.fillMaxWidth()) {
-        if (left > 0 && Prefs.useDailyEmergencyKey(ctx)) onUsed()
+    HoldButton("Hold · Emergency key · 15 min", seconds = 2,
+        modifier = Modifier.fillMaxWidth(), heightDp = 52) {
+        if (Prefs.useDailyEmergencyKey(ctx)) onUsed()
     }
+    Spacer(Modifier.height(8.dp))
 }
 
 class PauseActivity : ComponentActivity() {

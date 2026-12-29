@@ -275,7 +275,7 @@ internal fun openStudyFocus(ctx: Context) {
                 .padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 LogoImage(84); Spacer(Modifier.height(16.dp))
-                T("Congratulations! 🎉", 30, Ocean.Text, true)
+                T("Congratulations", 30, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
                 T("${completed} min Pomodoro complete. Study time saved.",
                     16, Ocean.Orange, true)
@@ -340,7 +340,7 @@ internal fun openStudyFocus(ctx: Context) {
                 .putExtra("mode", "study"))
         }
         Spacer(Modifier.height(10.dp))
-        PrimaryBtn(if (pomoRunning) "⏸  Pause study · Focus stays on" else "■  Stop studying", Modifier.fillMaxWidth()) {
+        PrimaryBtn(if (pomoRunning) "Pause study" else "Stop studying", Modifier.fillMaxWidth()) {
             val saved = stopStudying(ctx)
             toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
             onStop()
@@ -618,7 +618,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                              modifier: Modifier = Modifier, fillHeight: Boolean = false,
                              onAddManual: (() -> Unit)? = null,
                              studyActive: Boolean = false,
-                             studyActionLabel: String = "▶  Start Study",
+                             studyActionLabel: String = "Start Study",
                              onStudyPause: (() -> Unit)? = null,
                              onStudyTable: (() -> Unit)? = null,
                              footer: @Composable () -> Unit = {}) {
@@ -1141,14 +1141,14 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
     val studyActive = studyRunning || (pomoRunning && !pomoPaused)
     val stopwatchLabel = when {
-        studyActive -> "■  Stop studying"
-        studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "▶  Resume Study"
-        else -> "▶  Start Study"
+        studyActive -> "Stop studying"
+        studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "Resume Study"
+        else -> "Start Study"
     }
     val pomoLabel = when {
-        studyActive -> "■  Stop studying"
-        pomoRunning && pomoPaused -> "▶  Resume Study"
-        else -> "▶  Start Study"
+        studyActive -> "Stop studying"
+        pomoRunning && pomoPaused -> "Resume Study"
+        else -> "Start Study"
     }
     fun pauseStudy() {
         val saved = pauseStudyAndLocalPomodoro(ctx)
@@ -1274,7 +1274,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     }
     if (completedPomo != null) {
         AlertDialog(onDismissRequest = { completedPomo = null }, containerColor = Ocean.Card,
-            title = { T("Congratulations! 🎉", 22, Ocean.Text, true) },
+            title = { T("Congratulations", 22, Ocean.Text, true) },
             text = { T("${completedPomo} min Pomodoro complete. Study time saved.", 15, Ocean.Muted) },
             confirmButton = {
                 PrimaryBtn("Exit") { completedPomo = null; resumeTick++ }
@@ -1429,7 +1429,7 @@ private fun recordLockedStudy(ctx: Context): Int {
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 LogoImage(84)
                 Spacer(Modifier.height(16.dp))
-                T("Congratulations! 🎉", 30, Ocean.Text, true)
+                T("Congratulations", 30, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
                 T("${finished} min added.", 17, Ocean.DeepOrange, true)
                 if (finishedStudy > 0) {
@@ -1439,16 +1439,6 @@ private fun recordLockedStudy(ctx: Context): Int {
                 Spacer(Modifier.height(4.dp))
                 T("Streak: ${Prefs.streak(ctx)} ${if (Prefs.streak(ctx) == 1) "day" else "days"}",
                     15, Ocean.Muted)
-                // Achievement badges: core recomputes Daily/Weekly/
-                // Monthly tiers, persists new ids ("Daily-0".."Monthly-3")
-                // and returns only the NEW ones — announced once.
-                var showUnlock by remember {
-                    mutableStateOf(Prefs.newlyUnlockedAchievements(ctx).isNotEmpty())
-                }
-                if (showUnlock) {
-                    Spacer(Modifier.height(4.dp))
-                    T("Achievement unlocked 🏆", 15, Ocean.DeepOrange)
-                }
             }
             Spacer(Modifier.weight(1f))
             PrimaryBtn("Exit", Modifier.fillMaxWidth()) {
@@ -1462,7 +1452,7 @@ private fun recordLockedStudy(ctx: Context): Int {
             if (System.currentTimeMillis() - lastSupport > 7 * 86400000L) {
                 Spacer(Modifier.height(14.dp))
                 OceanCard {
-                    T("BlockOn is free. A small support keeps it free ❤️", 14, Ocean.Muted)
+                    T("BlockOn is free. A small support keeps it free.", 14, Ocean.Muted)
                     Row { GhostBtn("Support") { Prefs.setLong(ctx, "supportCardAt", System.currentTimeMillis()); onSupport() }
                         Spacer(Modifier.width(10.dp)); GhostBtn("Dismiss") { Prefs.setLong(ctx, "supportCardAt", System.currentTimeMillis()) } }
                 }
@@ -1489,9 +1479,9 @@ private fun recordLockedStudy(ctx: Context): Int {
     val pomoPaused = Prefs.getBool(ctx, "tablePomoPaused")
     val studyActive = studyRunning || (pomoRunning && !pomoPaused)
     val studyLabel = when {
-        Prefs.studyFocusOn(ctx) || studyActive -> "■  Stop studying"
-        studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "▶  Resume Study"
-        else -> "▶  Start Study"
+        Prefs.studyFocusOn(ctx) || studyActive -> "Stop studying"
+        studyElapsedMs > 0 || (pomoRunning && pomoPaused) -> "Resume Study"
+        else -> "Start Study"
     }
     val s = leftMs / 1000
 

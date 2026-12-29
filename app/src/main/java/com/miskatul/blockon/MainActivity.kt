@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                         val slides = listOf(
                             Triple(Icons.Filled.Shield, "Block distractions", "Start a focus session and distracting apps stay blocked until it ends. Calls and your bag apps always work."),
                             Triple(Icons.Filled.MenuBook, "Track your study", "Streaks, an exam countdown and a flip table timer for study sessions."),
-                            Triple(Icons.Filled.EmojiEvents, "Earn achievements", "Every study hour builds your streak and unlocks new achievements."))
+                            Triple(Icons.Filled.BarChart, "See your progress", "Study, streak and screen time in Stats."))
                         val s = slides[step - 1]
                         Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
                             .border(1.dp, Ocean.Border, CircleShape), contentAlignment = Alignment.Center) {
@@ -391,10 +391,10 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 LogoImage(84); Spacer(Modifier.height(16.dp))
-                T("🌙 ${sleepNow.name}", 26, Ocean.Text, true)
+                T(sleepNow.name, 26, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
-                T("Sleep mode · Bag and Home are locked", 15, Ocean.Muted)
-                T("Emergency keys: ${Prefs.emergencyKeysLeft(ctx)}/2 this week", 14, Ocean.Orange, true)
+                T("Sleep mode", 15, Ocean.Muted)
+                T("Emergency keys ${Prefs.emergencyKeysLeft(ctx)}/2", 14, Ocean.Orange, true)
             }
         }
         return
@@ -424,7 +424,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
-                    else -> OceanTab(onPage = { page = it })
+                    else -> StatsTab(refresh, onPage = { page = it }, bump = bump)
                 }
             }
             // Hide bottom bar while keyboard is up: no jump, field stays visible
@@ -434,18 +434,18 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
     if (pendingCongrats != null && !sessionRunning && !studyLock) {
         AlertDialog(onDismissRequest = { dismissCongrats() }, containerColor = Ocean.Card,
-            title = { T("Congratulations! 🎉", 22, Ocean.Text, true) },
+            title = { T("Congratulations", 22, Ocean.Text, true) },
             text = { T(pendingCongrats!!.first, 15, Ocean.Muted) },
             confirmButton = { PrimaryBtn("Exit") { dismissCongrats(); bump() } })
     }
 }
 
 /**
- * Bottom nav: four equal tabs (Focus = merged Dive + Study, Shield,
- * Stats, Achievement), one shared height, icon and label sizes.
+ * Bottom nav: three tabs only (Focus, Shield, Stats) in a floating
+ * pill; the selected tab is a filled orange pill.
  */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart, "Achievement" to Icons.Filled.EmojiEvents)
+    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(5.dp),
@@ -459,7 +459,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, name, tint = if (sel) Ocean.OnOrange else Ocean.Muted, modifier = Modifier.size(22.dp))
-                    T(name, if (name.length > 7) 10 else 11, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    T(name, 11, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                 }
             }
         }
@@ -473,7 +473,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
  * streak lives in Stats, Settings opens from Stats. Tapping the Exam
  * pill opens animated exam details (name, date, days left, edit).
  */
-@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false) {
+@Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false,
+                       streak: Int? = null, settings: Boolean = false) {
     val ctx = LocalContext.current
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
@@ -523,13 +524,35 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 .semantics { contentDescription = "Exam countdown" }
                 .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                T("📅", 12); Spacer(Modifier.width(4.dp))
+                Icon(Icons.Filled.DateRange, null, tint = Ocean.Orange, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
                 T(if (examMs <= 0) "Exam" else {
                     val d = examDaysLeft(examMs)
                     when { d < 0 -> "Passed"; d == 0 -> "Today"; else -> "${d}d" }
                 }, 12, Ocean.Orange, true)
             }
             Spacer(Modifier.width(5.dp))
+        }
+        if (streak != null) {
+            Row(Modifier.height(36.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Whatshot, "Streak", tint = Ocean.Orange,
+                    modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                T("$streak", 14, Ocean.Text, true)
+            }
+            Spacer(Modifier.width(7.dp))
+        }
+        if (settings) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, CircleShape)
+                .clickable { onPage("Settings") }
+                .semantics { contentDescription = "Settings" },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Settings, "Settings", tint = Ocean.Orange,
+                    modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(2.dp))
         }
         Box(Modifier.size(48.dp).clickable {
             // Preview first: opening shows previews, nothing is marked
@@ -561,7 +584,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         val dLeft = if (dateMs <= 0) 0 else examDaysLeft(dateMs)
-                        T(when { dateMs <= 0 -> "📅"; dLeft < 0 -> "—"; else -> "$dLeft" },
+                        T(when { dateMs <= 0 -> "—"; dLeft < 0 -> "—"; else -> "$dLeft" },
                             if (dateMs <= 0) 34 else 38, Ocean.Orange, true)
                         T(when {
                             dateMs <= 0 -> "set date"

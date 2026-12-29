@@ -164,9 +164,11 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun HoldButton(text: String, seconds: Int = 1, modifier: Modifier = Modifier, onShortTap: () -> Unit = {}, danger: Boolean = false, heightDp: Int = 64, onComplete: () -> Unit) {
     val complete by rememberUpdatedState(onComplete)
     val shortTap by rememberUpdatedState(onShortTap)
+    val haptic = LocalHapticFeedback.current
     var progress by remember { mutableStateOf(0f) }
+    val holdScale by animateFloatAsState(if (progress > 0f) .98f else 1f, label = "hold")
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxWidth().height(heightDp.dp).clip(RoundedCornerShape(999.dp))
+    Box(modifier.fillMaxWidth().height(heightDp.dp).scale(holdScale).clip(RoundedCornerShape(999.dp))
         .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f))
                     else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
@@ -182,7 +184,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                 }
                 val released = tryAwaitRelease()
                 job.cancel()
-                if (progress >= 1f) { progress = 0f; complete() }
+                if (progress >= 1f) { progress = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress); complete() }
                 else { progress = 0f; if (released) shortTap() }
             })
         }, contentAlignment = Alignment.Center) {
