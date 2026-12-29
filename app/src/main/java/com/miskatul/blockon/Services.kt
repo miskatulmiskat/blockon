@@ -385,8 +385,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (BlockerHeartbeat.guardNeeded(this@BlockOnAccessibilityService))
                     FocusService.syncGuard(this@BlockOnAccessibilityService)
                 if (Prefs.routinesActiveNow(this@BlockOnAccessibilityService)
-                        .isNotEmpty() && now - lastFocusVerifyAt >= 1000) {
-                    lastFocusVerifyAt = now; checkWindows()
+                        .isNotEmpty() && System.currentTimeMillis() - lastFocusVerifyAt >= 1000) {
+                    lastFocusVerifyAt = System.currentTimeMillis(); checkWindows()
                 }
             }
             if (watchdogOn) handler.postDelayed(this, delay)
