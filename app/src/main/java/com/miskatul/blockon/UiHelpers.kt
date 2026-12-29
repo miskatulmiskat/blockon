@@ -29,6 +29,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -66,31 +70,30 @@ import kotlin.math.roundToInt
     val click by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) .96f else 1f, label = "press")
-    Box(modifier.scale(scale).clip(RoundedCornerShape(999.dp))
+    Box(modifier.heightIn(min = 48.dp).scale(scale).clip(RoundedCornerShape(999.dp))
         .background(if (enabled) SolidColor(Ocean.Orange) else SolidColor(Ocean.Border))
-        .pointerInput(enabled) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false; if (enabled) click() }) }
+        .semantics { contentDescription = text }
+        .pointerInput(enabled) { detectTapGestures(onPress = {
+            pressed = true
+            // A press cancelled by scrolling must not fire the click.
+            val released = tryAwaitRelease(); pressed = false
+            if (released && enabled) click()
+        }) }
         .padding(horizontal = 22.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
         T(text, 16, Ocean.OnOrange, true)
     }
 }
 @Composable fun GhostBtn(text: String, modifier: Modifier = Modifier, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
-        .clickable { onClick() }.padding(horizontal = 18.dp, vertical = 11.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp)).border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
+        .clickable(role = Role.Button) { onClick() }.padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
 }
 /** Small themed pill button (onboarding Skip / Back, header Support). */
-@Composable fun SmallBtn(text: String, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+@Composable fun SmallBtn(text: String, color: Color = Ocean.Orange, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
         .border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
-        .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-        T(text, 13, color, true)
-    }
-}
-@Composable fun Chip(text: String, selected: Boolean, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(999.dp))
-        .background(if (selected) color else Ocean.Card)
-        .border(1.dp, if (selected) color else Ocean.Border, RoundedCornerShape(999.dp))
-        .clickable { onClick() }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-        T(text, 14, if (selected) Ocean.OnOrange else Ocean.Text, selected)
+        .clickable(enabled = enabled, role = Role.Button) { onClick() }
+        .padding(horizontal = 14.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+        T(text, 13, if (enabled) color else Ocean.Muted, true)
     }
 }
 @Composable fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit) {
@@ -98,7 +101,7 @@ import kotlin.math.roundToInt
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
-                .clickable { onSelect(o) }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                .clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 T(o, 15, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
@@ -111,7 +114,7 @@ import kotlin.math.roundToInt
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
-                .clickable { onSelect(o) }.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                .heightIn(min = 40.dp).clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                 T(o, 14, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
@@ -121,12 +124,6 @@ import kotlin.math.roundToInt
     Switch(checked, onChange, colors = SwitchDefaults.colors(
         checkedThumbColor = Ocean.OnOrange, checkedTrackColor = Ocean.Orange,
         uncheckedThumbColor = Ocean.Muted, uncheckedTrackColor = Ocean.Card, uncheckedBorderColor = Ocean.Border))
-}
-@Composable fun SettingRow(title: String, sub: String = "", trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { T(title, 16); if (sub.isNotEmpty()) T(sub, 13, Ocean.Muted) }
-        trailing()
-    }
 }
 @Composable fun AppIcon(pkg: String, size: Int = 44) {
     val ctx = LocalContext.current
@@ -238,69 +235,6 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         modifier = Modifier.fillMaxWidth())
 }
 
-/* ---------------- Hours / minutes picker (reusable) ---------------- */
-
-@Composable private fun StepperColumn(value: Int, label: String, onStep: (Int) -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(12.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(12.dp))
-            .clickable { onStep(1) }, contentAlignment = Alignment.Center) { T("+", 20, Ocean.Orange, true) }
-        T(value.toString().padStart(2, '0'), 40, Ocean.Text, true)
-        T(label, 12, Ocean.Muted)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.size(44.dp, 34.dp).clip(RoundedCornerShape(12.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(12.dp))
-            .clickable { onStep(-1) }, contentAlignment = Alignment.Center) { T("−", 20, Ocean.Muted, true) }
-    }
-}
-
-/**
- * Inline wheel-like hours/minutes fields: +/− steppers with the label under
- * each number. [totalMinutes] is the single source of truth; minutes step by
- * [minuteStep] (wrapping into hours), hours step by 1. Total is clamped to
- * [minMinutes]..[maxMinutes].
- */
-@Composable fun HourMinuteFields(totalMinutes: Int, maxMinutes: Int = 720, minMinutes: Int = 1,
-                             minuteStep: Int = 5, onChange: (Int) -> Unit) {
-    fun emit(next: Int) = onChange(next.coerceIn(minMinutes, maxMinutes))
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.Center) {
-        StepperColumn(totalMinutes / 60, "hours") { d -> emit(totalMinutes + d * 60) }
-        T(":", 34, Ocean.Muted, true, Modifier.padding(horizontal = 8.dp, vertical = 34.dp))
-        StepperColumn(totalMinutes % 60, "minutes") { d -> emit(totalMinutes + d * minuteStep) }
-    }
-}
-
-/**
- * Bottom-sheet hours/minutes picker used when the dial is tapped.
- * Steppers plus quick chips; confirm returns total minutes.
- */
-@Composable fun HourMinutePicker(title: String = "Set time", initialMinutes: Int, maxMinutes: Int = 720,
-                             minMinutes: Int = 1, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
-    var total by remember(initialMinutes, minMinutes, maxMinutes) { mutableStateOf(initialMinutes.coerceIn(minMinutes, maxMinutes)) }
-    Sheet(title, onDismiss) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            HourMinuteFields(total, maxMinutes, minMinutes) { total = it }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0, 5, 10, 15, 25, 30, 45).forEach { m ->
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
-                    .background(if (total % 60 == m) Ocean.Orange else Ocean.Bg)
-                    .border(1.dp, if (total % 60 == m) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
-                    .clickable { total = ((total / 60) * 60 + m).coerceIn(minMinutes, maxMinutes) }
-                    .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    T("$m", 13, if (total % 60 == m) Ocean.OnOrange else Ocean.Text, total % 60 == m)
-                }
-            }
-        }
-        T("minutes", 12, Ocean.Muted, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        T("Total: ${fmtMin(total)}", 15, Ocean.Orange, true, Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(14.dp))
-        PrimaryBtn("Set time", Modifier.fillMaxWidth()) { onConfirm(total); onDismiss() }
-    }
-}
-
 /* ---------------- Scroll wheel picker (reusable) ---------------- */
 
 /**
@@ -323,6 +257,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         val density = LocalDensity.current
         val itemPx = with(density) { itemH.toPx() }.coerceAtLeast(1f)
         val haptic = LocalHapticFeedback.current
+        val wheelCtx = LocalContext.current
+        val hapticsOn = remember { Prefs.getBool(wheelCtx, "haptics", true) }
         val scope = rememberCoroutineScope()
         val select by rememberUpdatedState(onSelect)
         val selected by rememberUpdatedState(selectedIndex)
@@ -349,7 +285,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             snapshotFlow { centerIndex() }.collect { i ->
                 if (programmaticTarget == null && i != lastReported) {
                     lastReported = i
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     select(i)
                 }
             }
@@ -482,52 +418,6 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     }
 }
 
-/* ---------------- Compact bag row (Home + session) ---------------- */
-
-/**
- * One compact row: custom dialer icon (always allowed) + up to 4 bag apps +
- * dashed empty slots. Tapping phone/bag launches them; tapping a dashed
- * slot (or the row when [onEdit] is set and [launch] is false) edits the bag.
- */
-@Composable fun BagRow(launch: Boolean = true, onEdit: (() -> Unit)? = null) {
-    val ctx = LocalContext.current
-    val bag = Prefs.bag(ctx).toList()
-    Row(Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp,
-            if (onEdit == null) Alignment.CenterHorizontally else Alignment.Start),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
-            .clickable {
-                if (launch) try { ctx.startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {}
-                else onEdit?.invoke()
-            }, contentAlignment = Alignment.Center) {
-            DialerIcon(Modifier.size(48.dp))
-        }
-        bag.forEach { pkg ->
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Ocean.Bg)
-                .clickable {
-                    if (launch) ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it) }
-                    else onEdit?.invoke()
-                }, contentAlignment = Alignment.Center) { AppIcon(pkg, 38) }
-        }
-        repeat((4 - bag.size).coerceAtLeast(0)) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
-                .drawBehind {
-                    drawRoundRect(Ocean.Muted.copy(alpha = .55f), Offset(1f, 1f),
-                        Size(size.width - 2f, size.height - 2f), CornerRadius(15.dp.toPx()),
-                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
-                }
-                .clickable { onEdit?.invoke() }, contentAlignment = Alignment.Center) {
-                T("+", 22, Ocean.Orange, true)
-            }
-        }
-        if (onEdit != null) {
-            Spacer(Modifier.weight(1f))
-            SmallBtn("Edit") { onEdit() }
-        }
-    }
-}
-
 /* ---------------- Local inbox (bell) ---------------- */
 
 data class InboxItem(val id: String, val title: String, val body: String, val at: Long, val read: Boolean,
@@ -575,4 +465,37 @@ object InboxStore {
     fun unread(c: Context): Int = items(c).count { !it.read }
     fun markAllRead(c: Context) { save(c, load(c).map { it.copy(read = true) }) }
     fun markRead(c: Context, id: String) { save(c, load(c).map { if (it.id == id) it.copy(read = true) else it }) }
+}
+
+/**
+ * Calendar days from today to the exam date (day-start to day-start),
+ * so Settings and the header pill always agree: exam tomorrow = 1,
+ * today = 0, yesterday = -1, whatever the time of day. The header
+ * should use this same function.
+ */
+fun examDaysLeft(examMs: Long, nowMs: Long = System.currentTimeMillis()): Int =
+    BlockOnLogic.examDaysLeft(examMs, nowMs)
+
+/** True while a routine / focus / study lock is running: Shield and
+ *  Settings data edits (reset, import, Bag) stay locked until it ends. */
+fun lockRunning(c: Context): Boolean =
+    Prefs.routineActiveNow(c) != null || Prefs.sessionBlockingNow(c)
+
+/** Runs [action] every time the screen resumes, so permission and
+ *  lock states never go stale after returning from system Settings. */
+@Composable fun OnResumeEffect(action: () -> Unit) {
+    val ctx = LocalContext.current
+    val latest by rememberUpdatedState(action)
+    DisposableEffect(ctx) {
+        val activity = ctx as? androidx.activity.ComponentActivity
+        if (activity == null) {
+            onDispose { }
+        } else {
+            val observer = object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onResume(owner: androidx.lifecycle.LifecycleOwner) { latest() }
+            }
+            activity.lifecycle.addObserver(observer)
+            onDispose { activity.lifecycle.removeObserver(observer) }
+        }
+    }
 }

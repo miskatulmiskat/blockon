@@ -1,3 +1,17 @@
+# BlockOn 4.28.0 (versionCode 432)
+
+- Full audit-fix round (Boss approved fixing every audit item + extra bug hunt). This entry covers the Shield/Stats/Settings/Table/site/build scope; core blocker fixes are in the same release.
+- Shield/Settings lock: Reset and Import now lock during routine/focus/study (not only timed sessions), Pause-app edits, website field, limit Undo and sheet saves are guarded too; locked minute fields are not typable and show why.
+- Routines: explicit 🌙 Sleep toggle in the editor (stored per routine id in `sleepRoutineIds` / `nonSleepRoutineIds`, legacy name check only until first toggle), overlap warning with Save anyway, start = end rejected inline, `rangesOverlap` is half-open (touching ends do not overlap) and now actually used.
+- Typed values clamp with a hint instead of being silently ignored (Cycle Use max 30, Pause max 10, Reels/app limits, open-count). Reels Daily limit row shows whenever Reels blocking is on, not only with Cycle.
+- PIN set/change now asks twice and rejects a mismatch. Exam days in Settings use the same calendar-day calc as the header pill (`examDaysLeft` in UiHelpers). Manual study time cannot be added to a future date (picker capped at today).
+- Achievement badges persist once earned (`achievementUnlocked` ids), so rolling Daily/Weekly/Monthly windows cannot un-unlock them.
+- Study Table: only Stop & Save remains — Pause/Save/Reset/Clock/Dim and the in-table Pomodoro panel are gone; flip face, fitted digits and 60-tick seconds line unchanged. Back still returns to the app with study counting.
+- Donate: USSD codes are real Dial buttons; Rocket gets an Open app button (DBBL package). Calendar next-month is really disabled at the current month. Settings has no competing orange primary buttons. Shield/Settings/Achievement refresh on resume; missing Accessibility/Usage/Overlay warn in Shield and Settings, Device Admin row kept with plain explanations.
+- Wheel haptics respect the Haptics setting; bigger touch targets (buttons, back arrows, day circles, table pill); PrimaryBtn no longer fires when a press is cancelled by scrolling; dead code removed (BagRow, Chip, SettingRow, hour/minute stepper picker, TableChip).
+- Build: versionCode 432 / 4.28.0 single-sourced via BuildConfig; release minify + shrinkResources on (extended icons kept, R8 strips unused); APK always signed (real key from CI secrets, debug-key fallback, never unsigned); workflow reads the version from Gradle, decodes the keystore secret, verifies the APK signature, and publishes the correct v4.28.0 release instead of stale v4.2.0. `allowBackup` off (in-app Export is the backup route). Accessibility description now says what it does. Dead `site/notifications.json` deleted; site/README current (Focus merged, Rocket, direct APK link, Android 8+).
+- Not locally compiled (no Java/Android SDK); first compile GitHub Actions, phone test pending.
+
 # BlockOn 4.27.0 (versionCode 431)
 
 - All-blockers audit fix ("app block kortece nh" during focus): watchdog no longer trusts the tracked foreground. If EMUI dropped the window-state event, tracked fg stayed "BlockOn/Bag" and the old watchdog verified only every 5s (window list only, which Huawei can return rootless) — a non-Bag app could stay open. Now every 500ms tick verifies against UsageStats + windows even when tracked fg looks safe; Bag UI is never scanned, so Bag stays smooth.

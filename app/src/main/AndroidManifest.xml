@@ -17,7 +17,7 @@
   <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
   <package android:name="com.bKash.customerapp"/><package android:name="com.konasl.nagad"/><package android:name="com.dbbl.mbs.apps.main"/>
  </queries>
- <application android:allowBackup="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="BlockOn" android:supportsRtl="true" android:theme="@style/Theme.BlockOn">
+ <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="BlockOn" android:supportsRtl="true" android:theme="@style/Theme.BlockOn">
   <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize|stateHidden">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>

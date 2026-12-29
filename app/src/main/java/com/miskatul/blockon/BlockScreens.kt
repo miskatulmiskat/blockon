@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,12 +58,12 @@ private fun routineEmoji(name: String): String {
 @Composable private fun AnimatedBadge(emoji: String) {
     val transition = rememberInfiniteTransition(label = "badge")
     val t by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
-        infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "badgeT")
+        infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "badgeT")
     val floatY = (sin(t) * 8f).roundToInt()
     val pulse = 1f + 0.05f * sin(t * 2f)
-    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(132.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            for (i in 0 until 14) {
+            for (i in 0 until 8) {
                 val a = i * 2.399f + t * 0.25f
                 val rad = size.minDimension * (0.38f + (i % 3) * 0.05f)
                 drawCircle(Ocean.DeepOrange.copy(alpha = .35f + (i % 4) * .12f),
@@ -111,12 +112,22 @@ private fun routineEmoji(name: String): String {
 class BlockActivity : ComponentActivity() {
     private val blockReason = mutableStateOf("session")
     private val blockKey = mutableStateOf("")
+    private val intentTick = mutableStateOf(0)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         blockReason.value = intent.getStringExtra("reason") ?: "session"
         blockKey.value = intent.getStringExtra("key") ?: ""
+        intentTick.value++
+    }
+
+    /** Close a non-permanent block card back to Home (no Bag row). */
+    fun closeToHome() {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { startActivity(home) } catch (_: Exception) {}
+        finish()
     }
 
     override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true) }
@@ -132,7 +143,7 @@ class BlockActivity : ComponentActivity() {
         val initialStudyMode = Prefs.getBool(this, "sessionStudy")
         val plannedTotal = if (initialPomodoro)
             Prefs.getInt(this, "pomoFocus", initialPlanned).coerceIn(1, 240) *
-                Prefs.getInt(this, "pomoCycles", 4).coerceIn(1, 12)
+                Prefs.getInt(this, "pomoCycles", 4).coerceIn(1, BlockOnLogic.POMODORO_MAX_CYCLES)
         else initialPlanned
         val savedStudyBefore = sessionStudySavedTotal(this)
         // Routine that is blocking right now (captured before any
@@ -143,7 +154,8 @@ class BlockActivity : ComponentActivity() {
         // was never shown: show it here instead of a dead 00:00:00.
         val pendingMinutes = if (initialEnd <= 0 && Prefs.sessionFinishedPending(this))
             Prefs.lastSessionFinishedMinutes(this).coerceAtLeast(1) else null
-        if (pendingMinutes != null) Prefs.clearSessionFinishedPending(this)
+        // Pending flag is cleared on Exit, after it has been shown —
+        // clearing here would lose it if the user leaves via Home.
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
                 var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -154,23 +166,41 @@ class BlockActivity : ComponentActivity() {
                 var finishedStudy by remember { mutableStateOf(0) }
                 var finishHandled by remember { mutableStateOf(pendingMinutes != null) }
                 var finishedRoutine by remember { mutableStateOf<Routine?>(null) }
+                var finishedRoutineName by remember { mutableStateOf<String?>(null) }
                 var routineSeen by remember { mutableStateOf(initialRoutine) }
-                fun exitToMain() {
-                    Prefs.clearSessionFinishedPending(this@BlockActivity)
+                LaunchedEffect(intentTick.value) {
+                    if (intentTick.value > 0) {
+                        val endNow = Prefs.sessionEnd(this@BlockActivity)
+                        if (endNow > 0) {
+                            finished = null; finishHandled = false; trackedEnd = endNow
+                        }
+                        finishedRoutine = null; finishedRoutineName = null
+                        routineSeen = Prefs.routineActiveNow(this@BlockActivity)
+                    }
+                }
+                fun exitToMain(clearCongrats: Boolean = false) {
+                    if (clearCongrats) {
+                        Prefs.clearSessionFinishedPending(this@BlockActivity)
+                        Prefs.clearRoutineFinishedPending(this@BlockActivity)
+                    }
                     startActivity(Intent(this@BlockActivity, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     finish()
                 }
                 fun showSessionCongrats() {
                     finishHandled = true
-                    val finalStudy = if (initialStudyMode) {
+                    val finalStudy = if (Prefs.getBool(this@BlockActivity, "sessionStudy")) {
                         Prefs.clearStudyTimer(this@BlockActivity); 0
                     } else if (Prefs.getBool(this@BlockActivity, "tablePomoRunning"))
                         autoSaveStudyKeepingRunning(this@BlockActivity, now)
                     else saveStudyFinal(this@BlockActivity, now)
                     finishedStudy = savedStudyBefore + finalStudy
                     Prefs.setBool(this@BlockActivity, "suppressNextSessionCongrats", true)
-                    finished = plannedTotal
+                    finished = if (Prefs.getBool(this@BlockActivity, "sessionPomodoro"))
+                        Prefs.getInt(this@BlockActivity, "pomoFocus", plannedTotal)
+                            .coerceIn(1, 240) *
+                            Prefs.getInt(this@BlockActivity, "pomoCycles", 4).coerceIn(1, BlockOnLogic.POMODORO_MAX_CYCLES)
+                    else Prefs.getInt(this@BlockActivity, "sessionMinutes", plannedTotal)
                 }
                 LaunchedEffect(Unit) {
                     while (true) { delay(500); now = System.currentTimeMillis() }
@@ -191,18 +221,19 @@ class BlockActivity : ComponentActivity() {
                     // Routine end: the routine that was blocking is
                     // no longer active -> Congratulations + Exit.
                     if (blockReason.value == "routine" && finished == null &&
-                        finishedRoutine == null) {
+                        finishedRoutine == null && finishedRoutineName == null) {
                         val active = Prefs.routineActiveNow(this@BlockActivity)
                         when {
                             active != null -> routineSeen = active
                             routineSeen != null -> finishedRoutine = routineSeen
-                        else -> {
-                                // Opened just after the routine ended:
-                                // celebrate the matching routine.
-                                val key = blockKey.value
-                                finishedRoutine = Prefs.routines(this@BlockActivity)
-                                    .firstOrNull { it.on && (it.apps.isEmpty() || key in it.apps) }
-                            }
+                            Prefs.routineFinishedPending(this@BlockActivity) ->
+                                finishedRoutineName =
+                                    Prefs.routineFinishedName(this@BlockActivity).trim()
+                                        .ifEmpty { "Routine" }
+                            // Nothing is blocking and no finish is pending:
+                            // leave instead of inventing a routine name.
+                            // MainShell shows any pending Congratulations.
+                            else -> exitToMain()
                         }
                     }
                 }
@@ -221,7 +252,7 @@ class BlockActivity : ComponentActivity() {
                             finished == null -> {
                             StudyFocusScreen(onStop = { exitToMain() })
                         }
-                        finished != null || finishedRoutine != null -> {
+                        finished != null || finishedRoutine != null || finishedRoutineName != null -> {
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -238,7 +269,14 @@ class BlockActivity : ComponentActivity() {
                                         textAlign = TextAlign.Center)
                                     Spacer(Modifier.height(8.dp))
                                     val r = finishedRoutine
-                                    if (r != null && finished == null) {
+                                    if (finished == null && r == null &&
+                                        finishedRoutineName != null) {
+                                        Text("$finishedRoutineName complete",
+                                            color = Ocean.Orange, fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = SpaceGrotesk,
+                                            textAlign = TextAlign.Center)
+                                    } else if (r != null && finished == null) {
                                         Text("${r.name} complete", color = Ocean.Orange,
                                             fontSize = 18.sp, fontWeight = FontWeight.Bold,
                                             fontFamily = SpaceGrotesk, textAlign = TextAlign.Center)
@@ -254,12 +292,13 @@ class BlockActivity : ComponentActivity() {
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    T("Streak: ${Prefs.streak(this@BlockActivity)} " +
-                                        (if (Prefs.streak(this@BlockActivity) == 1) "day" else "days"),
+                                    val streakDays = Prefs.streak(this@BlockActivity)
+                                    T("Streak: $streakDays " +
+                                        if (streakDays == 1) "day" else "days",
                                         15, Ocean.Muted)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                PrimaryBtn("Exit", Modifier.fillMaxWidth()) { exitToMain() }
+                                PrimaryBtn("Exit", Modifier.fillMaxWidth()) { exitToMain(clearCongrats = true) }
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
@@ -308,7 +347,7 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 15, Ocean.Muted)
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (Prefs.isSleepRoutine(r) &&
+                                if (Prefs.isSleepRoutine(this@BlockActivity, r) &&
                                     !Prefs.emergencyUnlocked(this@BlockActivity)) {
                                     val keys = Prefs.emergencyKeysLeft(this@BlockActivity)
                                     T("Sleep mode · Bag and Home are locked", 14, Ocean.Muted)
@@ -336,9 +375,10 @@ class BlockActivity : ComponentActivity() {
                                 else "app:" + blockKey.value
                             val until = if (isCycle)
                                 Prefs.cycleBlockedUntil(this@BlockActivity, cycleKey) else 0L
-                            val full = isCycle && (until <= now ||
+                            val full = isCycle &&
                                 Prefs.cycleTotalMinToday(this@BlockActivity, cycleKey) >=
-                                    Prefs.cycleCapMinFor(this@BlockActivity, cycleKey))
+                                    Prefs.cycleCapMinFor(this@BlockActivity, cycleKey)
+                            val pauseOver = isCycle && !full && until <= now
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -356,6 +396,7 @@ class BlockActivity : ComponentActivity() {
                                     Spacer(Modifier.height(14.dp))
                                     Text(when {
                                             full -> "Done for today"
+                                            pauseOver -> "Break over"
                                             isCycle -> "Take a break"
                                             else -> "Daily limit reached"
                                         }, color = Ocean.Text, fontSize = 29.sp,
@@ -365,6 +406,7 @@ class BlockActivity : ComponentActivity() {
                                     Spacer(Modifier.height(10.dp))
                                     T(when {
                                             full -> "${Prefs.cycleCapMinFor(this@BlockActivity, cycleKey)} min total reached · fully off till tomorrow"
+                                            pauseOver -> "You can open it again now"
                                             isCycle -> "Opens again at ${clock(until)} · " +
                                                 "${Prefs.cycleUseMinFor(this@BlockActivity, cycleKey)} min use / " +
                                                 "${Prefs.cyclePauseMinFor(this@BlockActivity, cycleKey)} min pause"
@@ -375,6 +417,8 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
+                                GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
                         blockReason.value == "reels" || blockReason.value == "website" -> {
@@ -406,6 +450,8 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
+                                GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
                         else -> {
@@ -422,9 +468,14 @@ class BlockActivity : ComponentActivity() {
                                             14, Ocean.Orange, true)
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    if (initialPomodoro && end > 0) BlockPill(
-                                        "Cycle ${Prefs.getInt(this@BlockActivity, "pomoCycle", 1)} of " +
-                                            "${Prefs.getInt(this@BlockActivity, "pomoCycles", 4)}")
+                                    if (Prefs.getBool(this@BlockActivity, "sessionPomodoro") &&
+                                        end > 0) {
+                                        val cyclesTotal = Prefs.getInt(
+                                            this@BlockActivity, "pomoCycles", 4).coerceIn(1, BlockOnLogic.POMODORO_MAX_CYCLES)
+                                        BlockPill("Cycle " +
+                                            "${minOf(Prefs.getInt(this@BlockActivity, "pomoCycle", 1), cyclesTotal)} " +
+                                            "of $cyclesTotal")
+                                    }
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
@@ -434,7 +485,7 @@ class BlockActivity : ComponentActivity() {
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     LogoImage(68)
                                     Spacer(Modifier.height(10.dp))
-                                    BlockPill(if (onBreak) "Break · apps open" else "Focus mode on")
+                                    BlockPill(if (onBreak) "Break · bag apps only" else "Focus mode on")
                                     Spacer(Modifier.height(14.dp))
                                     val studyFocus = end <= 0 &&
                                         Prefs.studyTimerRunning(this@BlockActivity)
@@ -446,6 +497,8 @@ class BlockActivity : ComponentActivity() {
                                     Spacer(Modifier.height(6.dp))
                                     T(when {
                                             studyFocus -> "Study focus · Bag apps only"
+                                            end > now && onBreak ->
+                                                "Break until ${clock(end)} · bag apps only"
                                             end > now -> "Locked until ${clock(end)}"
                                             else -> "Stay focused"
                                         }, 16, Ocean.Orange, true)
@@ -486,8 +539,11 @@ class BlockActivity : ComponentActivity() {
     override fun onBackPressed() {
         // Permanent focus / sleep / routine: Back does nothing. The
         // focus page stays until the session ends or Stop studying.
-        if (Prefs.sessionBlockingNow(this) ||
+        if (Prefs.sessionEnd(this) > 0 || Prefs.studyFocusBlocking(this) ||
             Prefs.routineActiveNow(this) != null) return
+        if (blockReason.value in listOf("limit", "cycle", "reels", "website")) {
+            closeToHome(); return
+        }
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
@@ -495,6 +551,15 @@ class BlockActivity : ComponentActivity() {
 }
 
 class PauseActivity : ComponentActivity() {
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val pkg = intent.getStringExtra("pkg") ?: ""
+        Prefs.setLong(this, "pauseCooldown_$pkg", System.currentTimeMillis() + 60000)
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra("pkg") ?: ""

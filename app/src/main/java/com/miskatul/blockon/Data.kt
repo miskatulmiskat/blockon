@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -17,25 +18,114 @@ import com.miskatul.blockon.ui.Ocean
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
 
 data class AppInfo(val pkg: String, val label: String)
-data class Routine(val id: Long, val name: String, val startMin: Int, val endMin: Int, val days: Set<Int>, val on: Boolean, val apps: Set<String>)
+/**
+ * [sleep] is the explicit Sleep toggle: true = Sleep routine (no Bag,
+ * no Home), false = explicitly not Sleep, null = never toggled (legacy
+ * routines fall back to the old name check, and the UI's
+ * "sleepRoutineIds"/"nonSleepRoutineIds" sets win over all of these —
+ * see [Prefs.isSleepRoutine]). Default null keeps every existing
+ * positional constructor call compiling unchanged.
+ */
+data class Routine(val id: Long, val name: String, val startMin: Int, val endMin: Int, val days: Set<Int>, val on: Boolean, val apps: Set<String>, val sleep: Boolean? = null)
 data class SessionRec(val start: Long, val end: Long, val minutes: Int, val type: String, val subject: String, val manual: Boolean = false)
+
+/**
+ * Pure, unit-testable logic (no Android calls): session/Pomodoro caps,
+ * routine ranges, exam-day counting, site matching, day splitting.
+ * UI and engine both delegate here so they can never disagree again
+ * (audit #1 picker vs cap, #11 cycles, #13 overlap, #19 exam days).
+ */
+object BlockOnLogic {
+    /** One session cap everywhere: picker, dial, engine, confirm text. */
+    const val SESSION_MAX_MINUTES = 240
+    /** One Pomodoro cycle cap everywhere: UI, engine, congrats credit. */
+    const val POMODORO_MAX_CYCLES = 12
+    fun clampSessionMinutes(minutes: Int): Int = minutes.coerceIn(1, SESSION_MAX_MINUTES)
+    fun clampPomodoroCycles(cycles: Int): Int = cycles.coerceIn(1, POMODORO_MAX_CYCLES)
+
+    /** Half-open [start, end) minute ranges; end <= start wraps past
+     *  midnight; start == end is empty and never overlaps/activates. */
+    fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean {
+        fun norm(s: Int, e: Int): List<IntRange> = when {
+            s == e -> emptyList()
+            s < e -> listOf(s until e)
+            else -> listOf(s until 1440, 0 until e)
+        }
+        return norm(a1, a2).any { x -> norm(b1, b2).any { y ->
+            x.first <= y.last && y.first <= x.last } }
+    }
+
+    /** Is a routine active at [mins] (minute of day) on weekday [dow]
+     *  (1 = Sunday .. 7 = Saturday, Calendar.DAY_OF_WEEK)? Overnight
+     *  routines belong to the day they started. */
+    fun routineActiveAt(startMin: Int, endMin: Int, days: Set<Int>, dow: Int, mins: Int): Boolean {
+        if (startMin == endMin || days.isEmpty()) return false
+        val prevDow = if (dow == 1) 7 else dow - 1
+        return if (startMin < endMin) dow in days && mins in startMin until endMin
+        else (dow in days && mins >= startMin) || (prevDow in days && mins < endMin)
+    }
+
+    /** Calendar days from [nowMs]'s date to [examMs]'s date (the one
+     *  shared exam countdown: header pill, Settings and exam sheet). */
+    fun examDaysLeft(examMs: Long, nowMs: Long): Int {
+        fun dayStart(v: Long) = Calendar.getInstance().apply {
+            timeInMillis = v; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        // Round, not truncate: DST makes some calendar days 23/25h.
+        return Math.round((dayStart(examMs) - dayStart(nowMs)) / 86400000.0).toInt()
+    }
+
+    fun normalizeSite(s: String): String {
+        var h = s.trim().lowercase()
+        h = h.substringAfter("://", h).substringAfterLast("@")
+        h = h.substringBefore("/").substringBefore("?").substringBefore("#")
+        h = h.substringBefore(":").trimEnd('.')
+        return h.removePrefix("www.").removePrefix("m.")
+    }
+    /** Exact host or any subdomain of a listed site. */
+    fun siteMatches(host: String, site: String): Boolean {
+        val h = normalizeSite(host); val s = normalizeSite(site)
+        return h.contains(".") && s.contains(".") && (h == s || h.endsWith(".$s"))
+    }
+
+    /** Legacy Sleep-by-name check, kept only as migration fallback for
+     *  routines that were never explicitly toggled. Whole-word tokens
+     *  only, so "Sleepless" no longer counts. */
+    fun legacySleepName(name: String): Boolean {
+        val tokens = name.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+        return tokens.any { it == "sleep" || it == "night" || it == "ঘুম" || it == "রাত" }
+    }
+}
 
 object Prefs {
     const val DONATION = "01788576615"
+    const val SESSION_MAX_MINUTES = BlockOnLogic.SESSION_MAX_MINUTES
+    const val POMODORO_MAX_CYCLES = BlockOnLogic.POMODORO_MAX_CYCLES
+    fun clampSessionMinutes(minutes: Int) = BlockOnLogic.clampSessionMinutes(minutes)
+    fun clampPomodoroCycles(cycles: Int) = BlockOnLogic.clampPomodoroCycles(cycles)
+    /** The one Pomodoro cycle count the engine, UI and congrats share. */
+    fun pomodoroCycles(c: Context) = clampPomodoroCycles(getInt(c, "pomoCycles", 4))
     fun p(c: Context) = c.getSharedPreferences("blockon", Context.MODE_PRIVATE)
     fun study(c: Context) = c.getSharedPreferences("blockon_study", Context.MODE_PRIVATE)
+    // Type-safe reads: a crafted backup or an old version writing the
+    // wrong type under a key must return the default, never crash the
+    // accessibility service with ClassCastException (audit #7).
+    private fun rawBool(c: Context, k: String, d: Boolean): Boolean =
+        try { p(c).getBoolean(k, d) } catch (_: Exception) { d }
     fun getBool(c: Context, k: String, d: Boolean = false): Boolean = when (k) {
         // Sessions are always strict and cannot be paused, whatever older
         // versions stored under these keys. Keys are kept for compatibility.
         "sessionStrict", "diveStrict", "studyStrict" -> true
         "sessionPaused" -> false
         "pomodoroBreak", "pomoBreak" ->
-            p(c).getBoolean("pomodoroBreak", false) || p(c).getBoolean("pomoBreak", false)
-        else -> p(c).getBoolean(k, d)
+            rawBool(c, "pomodoroBreak", false) || rawBool(c, "pomoBreak", false)
+        else -> rawBool(c, k, d)
     }
     fun isPomodoroBreak(c: Context) = getBool(c, "pomodoroBreak")
     fun setPomodoroBreak(c: Context, v: Boolean) =
@@ -51,14 +141,62 @@ object Prefs {
         }
         e.apply()
     }
-    fun getInt(c: Context, k: String, d: Int = 0) = p(c).getInt(k, d)
+    fun getInt(c: Context, k: String, d: Int = 0): Int = try {
+        p(c).getInt(k, d)
+    } catch (_: ClassCastException) {
+        // Stored as Long/Float by an old version or crafted backup.
+        try { p(c).getLong(k, d.toLong())
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt() }
+        catch (_: Exception) { d }
+    } catch (_: Exception) { d }
     fun setInt(c: Context, k: String, v: Int) = p(c).edit().putInt(k, v).apply()
-    fun getLong(c: Context, k: String, d: Long = 0) = p(c).getLong(k, d)
+    fun getLong(c: Context, k: String, d: Long = 0): Long = try {
+        p(c).getLong(k, d)
+    } catch (_: ClassCastException) {
+        try { p(c).getInt(k, d.coerceIn(
+            Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()).toLong() }
+        catch (_: Exception) { d }
+    } catch (_: Exception) { d }
     fun setLong(c: Context, k: String, v: Long) = p(c).edit().putLong(k, v).apply()
-    fun getStr(c: Context, k: String, d: String = "") = p(c).getString(k, d) ?: d
+    fun getStr(c: Context, k: String, d: String = ""): String =
+        try { p(c).getString(k, d) ?: d } catch (_: Exception) { d }
     fun setStr(c: Context, k: String, v: String) = p(c).edit().putString(k, v).apply()
-    fun getSet(c: Context, k: String): MutableSet<String> = (p(c).getStringSet(k, emptySet()) ?: emptySet()).toMutableSet()
+    fun getSet(c: Context, k: String): MutableSet<String> = try {
+        (p(c).getStringSet(k, emptySet()) ?: emptySet()).toMutableSet()
+    } catch (_: Exception) { mutableSetOf() }
     fun setSet(c: Context, k: String, v: Collection<String>) = p(c).edit().putStringSet(k, v.toSet()).apply()
+
+    /**
+     * Corrupt JSON is quarantined, never silently erased (audit #44):
+     * the raw value is copied once to "<key>.corrupt" for recovery and
+     * the original key is left untouched until the user saves new data.
+     */
+    fun quarantine(c: Context, k: String, raw: String) {
+        if (raw.isEmpty() || raw == "[]" || raw == "{}") return
+        try {
+            if (getStr(c, "$k.corrupt") != raw)
+                p(c).edit().putString("$k.corrupt", raw).apply()
+        } catch (_: Exception) {}
+    }
+
+    // ---- Edit locks (audit #6): while a focus/study session or ANY
+    // routine is running, the Bag, routines, Reset and Import are
+    // locked, so a blocked app cannot be added to the Bag and the
+    // routine cannot be deleted from Settings mid-lock. ----
+    fun anyRoutineActive(c: Context): Boolean = routinesActiveNow(c).isNotEmpty()
+    fun editLocked(c: Context): Boolean =
+        sessionBlockingNow(c) || studyFocusBlocking(c) || anyRoutineActive(c)
+    fun bagEditLocked(c: Context): Boolean = editLocked(c)
+    fun settingsLocked(c: Context): Boolean = editLocked(c)
+    /** Save the Bag (max 4). Returns false, changing nothing, while locked. */
+    fun setBag(c: Context, apps: Collection<String>): Boolean {
+        if (bagEditLocked(c)) return false
+        val next = apps.filter { it.isNotBlank() && it != c.packageName }
+            .distinct().take(4).toSet()
+        val ok = p(c).edit().putStringSet("bagApps", next).commit()
+        if (ok) synchronized(this) { bagCacheRaw = null }
+        return ok
+    }
 
     // Hot-path caches: the accessibility service calls these on (nearly)
     // every event. Re-parsing JSON / re-mapping sets each time flooded
@@ -68,66 +206,86 @@ object Prefs {
     @Volatile private var bagCache: Set<String> = emptySet()
     fun bag(c: Context): MutableSet<String> {
         val raw = getSet(c, "bagApps")
-        if (raw != bagCacheRaw) { bagCacheRaw = raw; bagCache = raw.take(4).toSet() }
+        if (raw != bagCacheRaw) synchronized(this) {
+            if (raw != bagCacheRaw) { bagCacheRaw = raw; bagCache = raw.take(4).toSet() }
+        }
         return bagCache.toMutableSet()
     }
     @Volatile private var sitesCacheRaw: Set<String>? = null
     @Volatile private var sitesCache: List<String> = emptyList()
     fun websites(c: Context): List<String> {
         val raw = getSet(c, "websites")
-        if (raw != sitesCacheRaw) {
-            sitesCacheRaw = raw
-            sitesCache = raw.map { normalizeSite(it) }
-                .filter { it.contains(".") }.distinct().sorted()
+        if (raw != sitesCacheRaw) synchronized(this) {
+            if (raw != sitesCacheRaw) {
+                sitesCacheRaw = raw
+                sitesCache = raw.map { normalizeSite(it) }
+                    .filter { it.contains(".") }.distinct().sorted()
+            }
         }
         return sitesCache
     }
-    fun normalizeSite(s: String): String {
-        var h = s.trim().lowercase()
-        h = h.substringAfter("://", h).substringAfterLast("@")
-        h = h.substringBefore("/").substringBefore("?").substringBefore("#")
-        h = h.substringBefore(":").trimEnd('.')
-        return h.removePrefix("www.").removePrefix("m.")
-    }
-    fun siteBlocked(c: Context, host: String): Boolean {
-        val h = normalizeSite(host); if (!h.contains(".")) return false
-        // Exact host or any subdomain of a listed site (m., www., …).
-        return websites(c).any { h == it || h.endsWith(".$it") }
+    fun normalizeSite(s: String): String = BlockOnLogic.normalizeSite(s)
+    fun siteBlocked(c: Context, host: String): Boolean =
+        websites(c).any { BlockOnLogic.siteMatches(host, it) }
+    private fun parseIntMap(c: Context, k: String, maxV: Int): Map<String, Int> {
+        val raw = getStr(c, k, "{}")
+        val m = mutableMapOf<String, Int>()
+        try {
+            val o = JSONObject(raw)
+            o.keys().forEach { key ->
+                val v = o.opt(key)
+                val n = when (v) {
+                    is Number -> v.toInt()
+                    is String -> v.toIntOrNull()
+                    else -> null
+                }
+                if (n != null && key.isNotBlank()) m[key] = n.coerceIn(0, maxV)
+            }
+        } catch (_: Exception) { quarantine(c, k, raw) }
+        return m
     }
     @Volatile private var limitsCacheRaw: String? = null
     @Volatile private var limitsCache: Map<String, Int> = emptyMap()
     fun limits(c: Context): MutableMap<String, Int> {
         val raw = getStr(c, "limitsJson", "{}")
-        if (raw != limitsCacheRaw) {
-            limitsCacheRaw = raw
-            val m = mutableMapOf<String, Int>()
-            try { val o = JSONObject(raw); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
-            limitsCache = m
+        if (raw != limitsCacheRaw) synchronized(this) {
+            if (raw != limitsCacheRaw) {
+                limitsCacheRaw = raw; limitsCache = parseIntMap(c, "limitsJson", 1440)
+            }
         }
         return limitsCache.toMutableMap()
     }
-    fun setLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "limitsJson", o.toString()) }
+    fun setLimits(c: Context, m: Map<String, Int>) {
+        val o = JSONObject()
+        m.forEach { if (it.key.isNotBlank()) o.put(it.key, it.value.coerceIn(0, 1440)) }
+        setStr(c, "limitsJson", o.toString())
+    }
     @Volatile private var openLimitsCacheRaw: String? = null
     @Volatile private var openLimitsCache: Map<String, Int> = emptyMap()
     fun openLimits(c: Context): MutableMap<String, Int> {
         val raw = getStr(c, "openLimitsJson", "{}")
-        if (raw != openLimitsCacheRaw) {
-            openLimitsCacheRaw = raw
-            val m = mutableMapOf<String, Int>()
-            try { val o = JSONObject(raw); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
-            openLimitsCache = m
+        if (raw != openLimitsCacheRaw) synchronized(this) {
+            if (raw != openLimitsCacheRaw) {
+                openLimitsCacheRaw = raw
+                openLimitsCache = parseIntMap(c, "openLimitsJson", 10000)
+            }
         }
         return openLimitsCache.toMutableMap()
     }
-    fun setOpenLimits(c: Context, m: Map<String, Int>) { val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "openLimitsJson", o.toString()) }
+    fun setOpenLimits(c: Context, m: Map<String, Int>) {
+        val o = JSONObject()
+        m.forEach { if (it.key.isNotBlank()) o.put(it.key, it.value.coerceIn(0, 10000)) }
+        setStr(c, "openLimitsJson", o.toString())
+    }
     fun opensToday(c: Context, pkg: String): Int {
         val key = "opens_" + dayKey(System.currentTimeMillis())
-        return try { JSONObject(getStr(c, key, "{}")).optInt(pkg, 0) } catch (_: Exception) { 0 }
+        return try { JSONObject(getStr(c, key, "{}")).optInt(pkg, 0).coerceAtLeast(0) }
+        catch (_: Exception) { 0 }
     }
-    fun countOpen(c: Context, pkg: String) {
+    @Synchronized fun countOpen(c: Context, pkg: String) {
         val key = "opens_" + dayKey(System.currentTimeMillis())
         val o = try { JSONObject(getStr(c, key, "{}")) } catch (_: Exception) { JSONObject() }
-        o.put(pkg, o.optInt(pkg, 0) + 1); setStr(c, key, o.toString())
+        o.put(pkg, o.optInt(pkg, 0).coerceAtLeast(0) + 1); setStr(c, key, o.toString())
     }
     @Volatile private var routinesCacheRaw: String? = null
     @Volatile private var routinesCache: List<Routine> = emptyList()
@@ -137,52 +295,125 @@ object Prefs {
         val out = mutableListOf<Routine>()
         try {
             val a = JSONArray(raw)
-            for (i in 0 until a.length()) { val o = a.getJSONObject(i)
-                val days = mutableSetOf<Int>(); val da = o.optJSONArray("days") ?: JSONArray(); for (j in 0 until da.length()) days.add(da.getInt(j))
-                val apps = mutableSetOf<String>(); val aa = o.optJSONArray("apps") ?: JSONArray(); for (j in 0 until aa.length()) apps.add(aa.getString(j))
-                out.add(Routine(o.optLong("id", i.toLong()), o.optString("name", "Routine"), o.optInt("start", 0), o.optInt("end", 0), days, o.optBoolean("on", true), apps))
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val days = mutableSetOf<Int>()
+                val da = o.optJSONArray("days") ?: JSONArray()
+                for (j in 0 until da.length()) {
+                    val d = da.optInt(j, 0); if (d in 1..7) days.add(d)
+                }
+                val apps = mutableSetOf<String>()
+                val aa = o.optJSONArray("apps") ?: JSONArray()
+                for (j in 0 until aa.length()) {
+                    val pkg = aa.optString(j); if (pkg.isNotBlank()) apps.add(pkg)
+                }
+                out.add(Routine(
+                    o.optLong("id", i.toLong()),
+                    o.optString("name", "Routine").ifBlank { "Routine" },
+                    o.optInt("start", 0).coerceIn(0, 1439),
+                    o.optInt("end", 0).coerceIn(0, 1439),
+                    days, o.optBoolean("on", true), apps,
+                    // Explicit Sleep toggle; absent = legacy (name check).
+                    if (o.has("sleep")) o.optBoolean("sleep") else null))
             }
-        } catch (_: Exception) {}
-        routinesCacheRaw = raw; routinesCache = out.toList()
+        } catch (_: Exception) { quarantine(c, "routinesJson", raw) }
+        synchronized(this) { routinesCacheRaw = raw; routinesCache = out.toList() }
         return out
     }
-    fun setRoutines(c: Context, list: List<Routine>) {
+    /**
+     * Save routines. Returns false, changing nothing, if the edit would
+     * remove, switch off or change a routine that is running right now
+     * (audit #6: no deleting/editing a live routine to escape it).
+     * Adding a new routine while another runs is allowed.
+     */
+    fun setRoutines(c: Context, list: List<Routine>): Boolean {
+        val active = routinesActiveNow(c)
+        if (active.isNotEmpty()) {
+            val byId = list.associateBy { it.id }
+            val escapes = active.any { cur ->
+                val next = byId[cur.id]
+                next == null || !next.on || next.startMin != cur.startMin ||
+                    next.endMin != cur.endMin || next.days != cur.days ||
+                    next.apps != cur.apps || next.name != cur.name ||
+                    (next.sleep != null && next.sleep != cur.sleep)
+            }
+            if (escapes) return false
+        }
         val a = JSONArray()
-        list.forEach { r -> val o = JSONObject(); o.put("id", r.id); o.put("name", r.name); o.put("start", r.startMin); o.put("end", r.endMin); o.put("on", r.on)
-            o.put("days", JSONArray(r.days.toList())); o.put("apps", JSONArray(r.apps.toList())); a.put(o) }
+        list.take(64).forEach { r ->
+            val o = JSONObject()
+            o.put("id", r.id); o.put("name", r.name.take(80))
+            o.put("start", r.startMin.coerceIn(0, 1439))
+            o.put("end", r.endMin.coerceIn(0, 1439)); o.put("on", r.on)
+            o.put("days", JSONArray(r.days.filter { it in 1..7 }.sorted()))
+            o.put("apps", JSONArray(r.apps.filter { it.isNotBlank() }.toList()))
+            r.sleep?.let { o.put("sleep", it) }
+            a.put(o)
+        }
         setStr(c, "routinesJson", a.toString()); scheduleRoutines(c)
+        return true
     }
-    fun routineActiveNow(c: Context): Routine? {
-        val cal = Calendar.getInstance(); val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun
+    /** Half-open routine-range overlap (audit #13); usable by UI too. */
+    fun rangesOverlap(a1: Int, a2: Int, b1: Int, b2: Int): Boolean =
+        BlockOnLogic.rangesOverlap(a1, a2, b1, b2)
+    fun routinesOverlap(a: Routine, b: Routine): Boolean =
+        a.days.intersect(b.days).isNotEmpty() &&
+            rangesOverlap(a.startMin, a.endMin, b.startMin, b.endMin)
+    /**
+     * ALL routines active at [atMs] (audit #13: overlapping routines
+     * are all enforced, not just the first). Sleep routines first, so
+     * display code shows the strictest one.
+     */
+    fun routinesActiveNow(c: Context, atMs: Long = System.currentTimeMillis()): List<Routine> {
+        val cal = Calendar.getInstance().apply { timeInMillis = atMs }
+        val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun
         val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return routines(c).firstOrNull { r ->
-            if (!r.on) false else {
-                val prevDow = if (dow == 1) 7 else dow - 1
-                if (r.startMin <= r.endMin) dow in r.days && mins in r.startMin until r.endMin
-                else (dow in r.days && mins >= r.startMin) || (prevDow in r.days && mins < r.endMin)
-            }
-        }
+        return routines(c)
+            .filter { it.on && BlockOnLogic.routineActiveAt(it.startMin, it.endMin, it.days, dow, mins) }
+            .sortedByDescending { isSleepRoutine(c, it) }
     }
+    fun routineActiveNow(c: Context): Routine? = routinesActiveNow(c).firstOrNull()
+    /** Does any active routine block [pkg]? Empty app scope = all apps.
+     *  Bag apps are exempt except in Sleep (handled by callers). */
+    fun routineBlocking(c: Context, pkg: String): Routine? =
+        routinesActiveNow(c).firstOrNull { it.apps.isEmpty() || pkg in it.apps }
 
-    fun isSleepRoutine(r: Routine): Boolean {
-        val n = r.name.lowercase()
-        return listOf("sleep", "night", "ঘুম", "রাত").any { it in n }
+    /**
+     * Sleep check without Context: explicit toggle on the routine,
+     * else the legacy name check (migration only, audit #29).
+     */
+    fun isSleepRoutine(r: Routine): Boolean =
+        r.sleep ?: BlockOnLogic.legacySleepName(r.name)
+    /**
+     * Sleep check with Context (the one blocking must use): the UI's
+     * explicit toggle sets win, then the routine's own flag, then the
+     * legacy name check for routines never toggled. "Night study"
+     * toggled off stays off; "Bedtime" toggled on is Sleep.
+     */
+    fun isSleepRoutine(c: Context, r: Routine): Boolean = when {
+        r.id.toString() in getSet(c, "sleepRoutineIds") -> true
+        r.id.toString() in getSet(c, "nonSleepRoutineIds") -> false
+        else -> isSleepRoutine(r)
     }
-    fun routinesActiveNow(c: Context): List<Routine> {
-        val cal = Calendar.getInstance(); val dow = cal.get(Calendar.DAY_OF_WEEK)
-        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return routines(c).filter { r ->
-            if (!r.on) false else {
-                val prevDow = if (dow == 1) 7 else dow - 1
-                if (r.startMin <= r.endMin) dow in r.days && mins in r.startMin until r.endMin
-                else (dow in r.days && mins >= r.startMin) || (prevDow in r.days && mins < r.endMin)
-            }
-        }
+    /** Persist the explicit Sleep toggle for [r] (both stores). */
+    fun setSleepRoutine(c: Context, r: Routine, sleep: Boolean) {
+        val onIds = getSet(c, "sleepRoutineIds")
+        val offIds = getSet(c, "nonSleepRoutineIds")
+        if (sleep) { onIds.add(r.id.toString()); offIds.remove(r.id.toString()) }
+        else { onIds.remove(r.id.toString()); offIds.add(r.id.toString()) }
+        p(c).edit().putStringSet("sleepRoutineIds", onIds)
+            .putStringSet("nonSleepRoutineIds", offIds).commit()
     }
     fun sleepRoutineActiveNow(c: Context): Routine? =
-        routinesActiveNow(c).firstOrNull { isSleepRoutine(it) }
-    // Emergency keys: 2 per week (Mon-Sun). One key unlocks a sleep
-    // routine for 15 minutes; Bag/Home stay locked otherwise.
+        routinesActiveNow(c).firstOrNull { isSleepRoutine(c, it) }
+    /** Sleep lock in force: Sleep routine active, no emergency unlock. */
+    fun sleepLocked(c: Context): Boolean =
+        sleepRoutineActiveNow(c) != null && !emergencyUnlocked(c)
+
+    // Emergency keys: 2 per week (Mon-Sun). One key FULLY unlocks a
+    // sleep routine for 15 minutes — every app, Bag and Home included
+    // (audit #2); enforcement checks emergencyUnlocked() before any
+    // routine block, not only before the Bag/Home lock.
     private fun emergencyWeekKey(): String {
         val cal = Calendar.getInstance()
         val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun .. 7 Sat
@@ -196,26 +427,102 @@ object Prefs {
     }
     fun emergencyUntil(c: Context) = getLong(c, "emergencyUntilMs")
     fun emergencyUnlocked(c: Context) = emergencyUntil(c) > System.currentTimeMillis()
-    fun useEmergencyKey(c: Context, minutes: Int = 15): Boolean {
+    @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 15): Boolean {
         if (emergencyUnlocked(c)) return true
         val left = emergencyKeysLeft(c)
         if (left <= 0) return false
-        p(c).edit().putString("emergencyWeek", emergencyWeekKey())
+        return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
-            .putLong("emergencyUntilMs", System.currentTimeMillis() + minutes * 60000L)
+            .putLong("emergencyUntilMs",
+                System.currentTimeMillis() + minutes.coerceIn(1, 60) * 60000L)
             .commit()
-        return true
     }
-    // Routine-end Congratulations pending (shown on next BlockOn open
-    // even if the user left via Bag/Back before the routine ended).
-    fun routineFinishedPending(c: Context) = getBool(c, "routineFinishedPending")
-    fun routineFinishedName(c: Context) = getStr(c, "routineFinishedName")
-    fun markRoutineFinished(c: Context, name: String) {
-        p(c).edit().putBoolean("routineFinishedPending", true)
-            .putString("routineFinishedName", name).apply()
+
+    // Routine-end Congratulations: a small persistent QUEUE, so a
+    // finish is never lost or overwritten by another routine, and the
+    // name/id shown is the routine that actually ended (audit #9).
+    // Shown on next BlockOn open even if the user left via Bag/Back.
+    private fun routineCongratsQueue(c: Context): MutableList<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        try {
+            val a = JSONArray(getStr(c, "routineCongratsJson", "[]"))
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { out.add(it) }
+        } catch (_: Exception) {}
+        if (out.isEmpty() && getBool(c, "routineFinishedPending")) {
+            // Legacy single pending entry from older versions.
+            out.add(JSONObject().put("id", 0L)
+                .put("name", getStr(c, "routineFinishedName").ifBlank { "Routine" })
+                .put("at", 0L))
+        }
+        return out
     }
-    fun clearRoutineFinishedPending(c: Context) =
-        p(c).edit().putBoolean("routineFinishedPending", false).apply()
+    private fun saveRoutineCongratsQueue(c: Context, q: List<JSONObject>) {
+        val a = JSONArray(); q.take(8).forEach { a.put(it) }
+        p(c).edit().putString("routineCongratsJson", a.toString())
+            .putBoolean("routineFinishedPending", q.isNotEmpty())
+            .putString("routineFinishedName",
+                q.firstOrNull()?.optString("name") ?: "")
+            .commit()
+    }
+    fun routineFinishedPending(c: Context) = routineCongratsQueue(c).isNotEmpty()
+    fun routineFinishedName(c: Context): String =
+        routineCongratsQueue(c).firstOrNull()?.optString("name")?.ifBlank { "Routine" }
+            ?: getStr(c, "routineFinishedName")
+    fun routineFinishedId(c: Context): Long =
+        routineCongratsQueue(c).firstOrNull()?.optLong("id", 0L) ?: 0L
+    @Synchronized fun markRoutineFinished(c: Context, name: String, id: Long = 0L) {
+        val q = routineCongratsQueue(c)
+        val safeName = name.ifBlank { "Routine" }
+        if (q.any { it.optLong("id") == id && id != 0L }) return
+        if (q.any { it.optString("name") == safeName && id == 0L }) return
+        q.add(JSONObject().put("id", id).put("name", safeName)
+            .put("at", System.currentTimeMillis()))
+        saveRoutineCongratsQueue(c, q)
+    }
+    /** Pop the oldest pending routine Congratulations (one per clear,
+     *  so a second finished routine is shown next, never dropped). */
+    @Synchronized fun clearRoutineFinishedPending(c: Context) {
+        val q = routineCongratsQueue(c)
+        if (q.isNotEmpty()) q.removeAt(0)
+        saveRoutineCongratsQueue(c, q)
+    }
+    /**
+     * Track which routines are active; any that just ended get their
+     * Congratulations queued with the correct name/id. Call from the
+     * watchdog, routine alarm and boot/user-present. Returns the
+     * routines that just ended. Overlapping routines are tracked
+     * independently, so one ending while another runs still counts.
+     */
+    @Synchronized fun trackRoutines(c: Context): List<Routine> {
+        val active = routinesActiveNow(c)
+        val activeIds = active.map { it.id }.toSet()
+        val prev = try {
+            val o = JSONObject(getStr(c, "activeRoutinesJson", "{}"))
+            o.keys().asSequence().mapNotNull { k ->
+                k.toLongOrNull()?.let { it to o.optString(k) }
+            }.toMap()
+        } catch (_: Exception) { emptyMap() }
+        if (prev.keys == activeIds &&
+            active.all { prev[it.id] == it.name }) return emptyList()
+        val ended = prev.filterKeys { it !in activeIds }
+        // Only celebrate a routine that still exists and is switched on
+        // (a deleted/switched-off routine ending is not a finish).
+        val all = routines(c).associateBy { it.id }
+        val finished = ended.mapNotNull { (id, name) ->
+            val r = all[id]
+            if (r != null && r.on) { markRoutineFinished(c, r.name, id); r }
+            else if (r == null && name.isNotBlank()) {
+                markRoutineFinished(c, name, id); null
+            } else null
+        }
+        val o = JSONObject(); active.forEach { o.put(it.id.toString(), it.name) }
+        val e = p(c).edit().putString("activeRoutinesJson", o.toString())
+        // Legacy single-name key kept in sync for older readers.
+        if (active.isEmpty()) e.putString("lastRoutineName", "")
+        else e.putString("lastRoutineName", active.first().name)
+        e.apply()
+        return finished
+    }
 
     // ---- Cycle limit, joined to Apps and to Reels separately:
     // use X min, pause Y min, repeat; once today's total reaches the
@@ -273,14 +580,21 @@ object Prefs {
             o.put("segLeft", segLeft); o.put("blockedUntil", blockedUntil)
             o.put("lastTick", now); setStr(c, pk, o.toString())
         }
-        if (total >= capMs) { save(); return -1L }
-        if (blockedUntil > now) { save(); return blockedUntil }
+        // Blocked/capped ticks change nothing: never rewrite prefs
+        // every second while the block screen is up (audit #47).
+        if (total >= capMs) return -1L
+        if (blockedUntil > now) return blockedUntil
         if (blockedUntil in 1..now) { // pause over: fresh segment
             blockedUntil = 0; segLeft = allowMs; lastTick = now
         }
         // Typed Use may have been lowered since the segment started.
         if (segLeft > allowMs) segLeft = allowMs
-        val elapsed = (now - lastTick).coerceIn(0L, 10000L)
+        // A long gap means the app was not on screen (or the service
+        // was dead): count none of it instead of a flat 10s penalty
+        // on reopen (audit #22). Normal ticks arrive well under 3s.
+        val gap = now - lastTick
+        if (gap !in 0..3000L) { save(); return 0L } // re-anchor, count nothing
+        val elapsed = gap
         // Sub-second ticks (content scan can fire every 70ms) must not
         // rewrite prefs each time; elapsed keeps accumulating from the
         // stored lastTick until a whole second has passed.
@@ -294,47 +608,155 @@ object Prefs {
         }
         save(); return 0L
     }
+    /** Future pause end, or 0 when not in a pause (a past timestamp
+     *  is never returned: "pause over" is not "done for today"). */
     fun cycleBlockedUntil(c: Context, key: String): Long {
         return try {
             val o = JSONObject(getStr(c, cyclePrefKey(key), "{}"))
-            if (o.optString("day") == dayKey(System.currentTimeMillis()))
+            val until = if (o.optString("day") == dayKey(System.currentTimeMillis()))
                 o.optLong("blockedUntil") else 0L
+            if (until > System.currentTimeMillis()) until else 0L
         } catch (_: Exception) { 0L }
     }
-    fun cycleTotalMinToday(c: Context, key: String): Int {
+    fun cycleTotalMsToday(c: Context, key: String): Long {
         return try {
             val o = JSONObject(getStr(c, cyclePrefKey(key), "{}"))
             if (o.optString("day") == dayKey(System.currentTimeMillis()))
-                (o.optLong("total") / 60000L).toInt() else 0
-        } catch (_: Exception) { 0 }
+                o.optLong("total").coerceAtLeast(0) else 0L
+        } catch (_: Exception) { 0L }
     }
+    fun cycleTotalMinToday(c: Context, key: String): Int =
+        (cycleTotalMsToday(c, key) / 60000L).toInt()
+    /** True only when today's total cap is reached (full off till
+     *  tomorrow) — never merely because a pause ended (audit #12). */
+    fun cycleFullToday(c: Context, key: String): Boolean =
+        cycleTotalMsToday(c, key) >= cycleCapMinFor(c, key) * 60000L
+    /** 0 = allowed, 1 = in pause, 2 = full for today. Block screens
+     *  must use this (or cycleFullToday), not blockedUntil <= now. */
+    fun cycleState(c: Context, key: String): Int = when {
+        cycleFullToday(c, key) -> 2
+        cycleBlockedUntil(c, key) > 0 -> 1
+        else -> 0
+    }
+    /**
+     * Routine start/end alarms that respect the routine's days
+     * (audit #14): the next start on a selected day, and the matching
+     * end (next morning for overnight routines). Stale alarms from
+     * deleted/shrunk routine lists are cancelled, off routines and
+     * start == end routines get no alarm.
+     */
     fun scheduleRoutines(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java) ?: return
-        routines(c).forEachIndexed { idx, r ->
-            listOf(r.startMin, r.endMin).forEachIndexed { j, mins ->
-                val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, mins / 60); set(Calendar.MINUTE, mins % 60); set(Calendar.SECOND, 0); if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DATE, 1) }
-                val pi = PendingIntent.getBroadcast(c, 5000 + idx * 2 + j, Intent(c, BlockOnReceiver::class.java).setAction("routine"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        fun pending(idx: Int, j: Int, r: Routine?): PendingIntent =
+            PendingIntent.getBroadcast(c, 5000 + idx * 2 + j,
+                Intent(c, BlockOnReceiver::class.java).setAction("routine")
+                    .putExtra("routineId", r?.id ?: 0L)
+                    .putExtra("routineName", r?.name ?: "")
+                    .putExtra("routineEdge", if (j == 0) "start" else "end"),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Cancel every slot a previous, longer list may have armed.
+        val prevSlots = getInt(c, "routineAlarmSlots").coerceIn(0, 128)
+        val list = routines(c).take(64)
+        for (idx in list.size until maxOf(prevSlots, list.size)) {
+            for (j in 0..1) try { am.cancel(pending(idx, j, null)) } catch (_: Exception) {}
+        }
+        val now = System.currentTimeMillis()
+        list.forEachIndexed { idx, r ->
+            for (j in 0..1) {
+                val pi = pending(idx, j, r)
+                if (!r.on || r.days.isEmpty() || r.startMin == r.endMin) {
+                    try { am.cancel(pi) } catch (_: Exception) {}
+                    continue
+                }
+                val at = nextRoutineEdge(r, startEdge = j == 0, nowMs = now)
+                if (at <= now) { try { am.cancel(pi) } catch (_: Exception) {}; continue }
                 try {
-                    if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
-                    else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+                    if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                    else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                } catch (_: SecurityException) {
+                    try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
+                    catch (_: Exception) {}
                 } catch (_: Exception) {}
             }
         }
+        setInt(c, "routineAlarmSlots", list.size)
+    }
+    /** Next start (or matching end) instant for [r] after [nowMs]. */
+    fun nextRoutineEdge(r: Routine, startEdge: Boolean, nowMs: Long): Long {
+        if (r.days.isEmpty() || r.startMin == r.endMin) return 0L
+        val overnight = r.endMin < r.startMin
+        for (addDays in 0..8) {
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMs; add(Calendar.DATE, addDays)
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            // For an end edge, the routine's start day is today, or
+            // yesterday when the end falls after midnight.
+            val startDay = Calendar.getInstance().apply {
+                timeInMillis = cal.timeInMillis
+                if (!startEdge && overnight) add(Calendar.DATE, -1)
+            }
+            if (startDay.get(Calendar.DAY_OF_WEEK) !in r.days) continue
+            val mins = if (startEdge) r.startMin else r.endMin
+            cal.add(Calendar.MINUTE, mins)
+            if (cal.timeInMillis > nowMs) return cal.timeInMillis
+        }
+        return 0L
+    }
+    /** Milliseconds until the next routine starts, or -1 if none. */
+    fun nextRoutineStartInMs(c: Context): Long {
+        val now = System.currentTimeMillis()
+        return routines(c).filter { it.on }
+            .map { nextRoutineEdge(it, true, now) }
+            .filter { it > now }.minOrNull()?.minus(now) ?: -1L
     }
     // Session. Wall-clock start/end timestamps are the source of truth, so a
     // session survives process death, reboot and the phone being off; an
     // expired session is finished by reconcileSession() at its scheduled end.
-    fun sessionEnd(c: Context) = getLong(c, "sessionEndMs")
+    // An elapsed-realtime anchor rides along (audit #45): if the wall
+    // clock is moved mid-session, the monotonic anchor decides how much
+    // time is really left. After a reboot the anchor is meaningless
+    // (elapsed resets) and wall-clock takes over again, so a session
+    // that expired while the phone was off still finishes on boot.
+    fun sessionEndStored(c: Context) = getLong(c, "sessionEndMs")
+    fun sessionEnd(c: Context): Long {
+        val stored = sessionEndStored(c)
+        if (stored <= 0) return stored
+        val startElapsed = getLong(c, "sessionStartElapsedMs", -1L)
+        val durationMs = getLong(c, "sessionDurationMs")
+        if (startElapsed < 0 || durationMs <= 0) return stored
+        val elapsedNow = SystemClock.elapsedRealtime()
+        if (elapsedNow < startElapsed) return stored // rebooted since start
+        val remainingByElapsed = durationMs - (elapsedNow - startElapsed)
+        val adjusted = System.currentTimeMillis() + remainingByElapsed
+        // Only override when the wall clock clearly jumped (>2 min);
+        // small drift keeps the scheduled wall end (finish at 00).
+        return if (kotlin.math.abs(adjusted - stored) > 120000L) adjusted else stored
+    }
     fun sessionActive(c: Context) = sessionEnd(c) > System.currentTimeMillis()
-    fun sessionRunning(c: Context) = sessionEnd(c) > 0
-    fun startSession(c: Context, minutes: Int, studyMode: Boolean, subject: String, strict: Boolean, pomodoro: Boolean) {
+    fun sessionRunning(c: Context) = sessionEndStored(c) > 0
+    /**
+     * Start a strict session (cap [SESSION_MAX_MINUTES] everywhere).
+     * Returns false, changing nothing, if a blocking session is already
+     * running and this would shorten it (no escape by restarting).
+     * A pending Congratulations from an earlier finish is preserved.
+     */
+    @Synchronized fun startSession(c: Context, minutes: Int, studyMode: Boolean, subject: String, strict: Boolean, pomodoro: Boolean): Boolean {
         // Always strict (the strict argument is kept for call-site
-        // compatibility and ignored); strict sessions cap at 4 hours.
-        val mins = minutes.coerceIn(1, 240)
+        // compatibility and ignored).
+        val mins = clampSessionMinutes(minutes)
         val now = System.currentTimeMillis()
+        if (sessionBlockingNow(c) && sessionEnd(c) > now + mins * 60000L) return false
+        recoverPendingCredits(c)
+        val keepCongrats = sessionFinishedPending(c)
         // commit(), not apply(): the end timestamp must survive an immediate
         // process kill / reboot so the session still finishes at 00.
-        p(c).edit().putLong("sessionStartMs", now).putLong("sessionEndMs", now + mins * 60000L)
+        val ok = p(c).edit().putLong("sessionStartMs", now)
+            .putLong("sessionEndMs", now + mins * 60000L)
+            .putLong("sessionStartElapsedMs", SystemClock.elapsedRealtime())
+            .putLong("sessionDurationMs", mins * 60000L)
             .putInt("sessionMinutes", mins).putBoolean("sessionStudy", studyMode)
             // Focus is never study: no subject is recorded for focus sessions.
             .putString("sessionSubject", "")
@@ -342,9 +764,14 @@ object Prefs {
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
             .putInt("pomoCycle", 1).putBoolean("pomoBreak", false)
             .putBoolean("pomodoroBreak", false)
-            .putBoolean("sessionFinishedPending", false)
-            .putInt("lastSessionFinishedMinutes", 0).commit()
-        FocusService.start(c); scheduleSessionEnd(c); FloatingTimerService.sync(c)
+            .apply {
+                if (!keepCongrats) {
+                    putBoolean("sessionFinishedPending", false)
+                    putInt("lastSessionFinishedMinutes", 0)
+                }
+            }.commit()
+        if (ok) { FocusService.start(c); scheduleSessionEnd(c); FloatingTimerService.sync(c) }
+        return ok
     }
     fun scheduleSessionEnd(c: Context) {
         val end = sessionEnd(c)
@@ -398,22 +825,82 @@ object Prefs {
         val end = sessionEnd(c)
         if (end <= 0) return studyFocusBlocking(c)
         if (end <= System.currentTimeMillis()) {
-            if (!reconcileSession(c)) return false
+            // Session over: a study lock underneath still blocks.
+            if (!reconcileSession(c)) return studyFocusBlocking(c)
         }
-        if (!(isPomodoroBreak(c) && getBool(c, "pomoAppsOpenBreak", true))) return true
+        // Pomodoro break is Bag-only by default (audit #27): apps open
+        // on break only if the user explicitly turned that on.
+        if (!(isPomodoroBreak(c) && pomodoroBreakOpen(c))) return true
         return studyFocusBlocking(c)
     }
     /** Minutes of the just-finished session, for the Congratulations UI. */
     fun lastSessionFinishedMinutes(c: Context) = getInt(c, "lastSessionFinishedMinutes")
     fun sessionFinishedPending(c: Context) = getBool(c, "sessionFinishedPending")
     fun clearSessionFinishedPending(c: Context) =
-        p(c).edit().putBoolean("sessionFinishedPending", false).apply()
+        p(c).edit().putBoolean("sessionFinishedPending", false).commit()
+    /** Break opens all apps only when explicitly enabled (default off). */
+    fun pomodoroBreakOpen(c: Context) = getBool(c, "pomoAppsOpenBreak", false)
+    fun setPomodoroBreakOpen(c: Context, open: Boolean) =
+        setBool(c, "pomoAppsOpenBreak", open)
     // No pausing a strict session. Kept as no-ops for existing call sites;
     // resume only clears a legacy paused flag without shifting timestamps.
     fun pauseSession(c: Context) {}
     fun resumeSession(c: Context) {
         p(c).edit().putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0).apply()
     }
+    // ---- Idempotent credit claims (audit #16) ----
+    // Finishing a session first CLAIMS the credit and clears the
+    // session in one commit, then credits daily totals + history.
+    // A kill anywhere in between is recovered by
+    // recoverPendingCredits(), and daily/history writes dedupe by
+    // credit id, so minutes can never be counted twice.
+    private fun pendingCredits(c: Context): MutableList<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        try {
+            val a = JSONArray(getStr(c, "pendingCreditsJson", "[]"))
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { out.add(it) }
+        } catch (_: Exception) {}
+        return out
+    }
+    private fun creditClaim(id: String, start: Long, end: Long, minutes: Int,
+                            studyMode: Boolean, type: String, manual: Boolean): JSONObject =
+        JSONObject().put("id", id).put("s", start).put("e", end)
+            .put("m", minutes).put("study", studyMode).put("t", type)
+            .put("man", manual)
+    /** Append a claim to an editor that is already being committed
+     *  (session clear / phase advance), making claim+state atomic. */
+    private fun putCreditClaim(c: Context, e: SharedPreferences.Editor,
+                               claim: JSONObject) {
+        val q = pendingCredits(c)
+        if (q.none { it.optString("id") == claim.optString("id") }) q.add(claim)
+        val a = JSONArray(); q.forEach { a.put(it) }
+        e.putString("pendingCreditsJson", a.toString())
+    }
+    @Synchronized fun recoverPendingCredits(c: Context) {
+        var q = pendingCredits(c)
+        while (q.isNotEmpty()) {
+            val claim = q.first()
+            val id = claim.optString("id")
+            val start = claim.optLong("s"); val end = claim.optLong("e")
+            val minutes = claim.optInt("m").coerceAtLeast(0)
+            val studyMode = claim.optBoolean("study")
+            if (end > start) {
+                // Daily totals credit exact ms (a sub-minute piece
+                // across midnight still counts); history records
+                // whole minutes only.
+                addDaily(c, start, end, studyMode, id)
+                if (minutes > 0) addHistory(c, SessionRec(start, end, minutes,
+                    claim.optString("t", if (studyMode) "Study" else "Focus"),
+                    "", claim.optBoolean("man")), id)
+                if (studyMode) bumpStreak(c)
+            }
+            q = pendingCredits(c).filter { it.optString("id") != id }
+                .toMutableList()
+            val a = JSONArray(); q.forEach { a.put(it) }
+            p(c).edit().putString("pendingCreditsJson", a.toString()).commit()
+        }
+    }
+
     @Volatile private var reconciling = false
     /**
      * Advance/finish a session whose stored end time has passed. Pomodoro
@@ -425,50 +912,67 @@ object Prefs {
         if (reconciling) return sessionEnd(c) > System.currentTimeMillis()
         reconciling = true
         try {
+            recoverPendingCredits(c)
             var guard = 0
-            while (guard++ < 40) {
+            while (guard++ < 60) {
+                val storedEnd = sessionEndStored(c)
+                if (storedEnd <= 0) return false
                 val end = sessionEnd(c)
-                if (end <= 0) return false
                 val now = System.currentTimeMillis()
                 if (end > now) return true
                 if (!getBool(c, "sessionPomodoro")) { finishSession(c, true); return false }
                 val cycle = getInt(c, "pomoCycle", 1).coerceAtLeast(1)
-                val cycles = getInt(c, "pomoCycles", 4).coerceIn(1, 8)
+                val cycles = pomodoroCycles(c)
+                val oldStartElapsed = getLong(c, "sessionStartElapsedMs", -1L)
+                val oldDurationMs = getLong(c, "sessionDurationMs")
+                fun phaseAnchor(phaseStartWall: Long): Long {
+                    val elapsedNow = SystemClock.elapsedRealtime()
+                    if (oldStartElapsed >= 0 && oldDurationMs > 0 &&
+                        elapsedNow >= oldStartElapsed)
+                        return oldStartElapsed + oldDurationMs
+                    val candidate = elapsedNow - (now - phaseStartWall)
+                    return if (candidate >= 0) candidate else -1L
+                }
                 if (!isPomodoroBreak(c)) {
                     if (cycle >= cycles) { finishSession(c, true); return false }
-                    // Record the finished focus/study cycle, then start the
-                    // break at its scheduled time (not "now").
                     val start = getLong(c, "sessionStartMs")
                     val studyMode = getBool(c, "sessionStudy")
-                    val segMin = if (start > 0) ((end - start) / 60000).toInt().coerceAtLeast(0) else 0
-                    if (segMin > 0 && start > 0) {
-                        addDaily(c, start, end, studyMode)
-                        val sub = ""
-                        addHistory(c, SessionRec(start, end, segMin, if (studyMode) "Study" else "Focus", sub))
-                        if (studyMode && sub.isNotBlank()) addSubjectMinutes(c, sub, segMin)
-                        if (studyMode) bumpStreak(c)
-                    }
+                    val segMin = getInt(c, "sessionMinutes").coerceAtLeast(0)
                     val longEvery = getInt(c, "pomoLongEvery", 4).coerceAtLeast(1)
-                    val breakMin = if (cycle % longEvery == 0) getInt(c, "pomoLong", 15).coerceIn(1, 120)
-                        else getInt(c, "pomoShort", 5).coerceIn(1, 60)
-                    p(c).edit().putBoolean("pomoBreak", true).putBoolean("pomodoroBreak", true)
+                    val breakMin = if (cycle % longEvery == 0)
+                        getInt(c, "pomoLong", 15).coerceIn(1, 120)
+                    else getInt(c, "pomoShort", 5).coerceIn(1, 60)
+                    val e = p(c).edit().putBoolean("pomoBreak", true)
+                        .putBoolean("pomodoroBreak", true)
                         .putBoolean("sessionPaused", false)
-                        .putLong("sessionStartMs", end)
-                        .putLong("sessionEndMs", end + breakMin * 60000L)
-                        .putInt("sessionMinutes", breakMin).commit()
-                    if (System.currentTimeMillis() < end + breakMin * 60000L)
-                        Notify.show(c, 43, "Break time", "$breakMin min break. Cycle $cycle of $cycles done.", high = true)
+                        .putLong("sessionStartMs", storedEnd)
+                        .putLong("sessionEndMs", storedEnd + breakMin * 60000L)
+                        .putLong("sessionStartElapsedMs", phaseAnchor(storedEnd))
+                        .putLong("sessionDurationMs", breakMin * 60000L)
+                        .putInt("sessionMinutes", breakMin)
+                    if (segMin > 0 && start > 0) putCreditClaim(c, e, creditClaim(
+                        "pomo:$start:$storedEnd", start, storedEnd, segMin,
+                        studyMode, if (studyMode) "Study" else "Focus", false))
+                    e.commit()
+                    recoverPendingCredits(c)
+                    if (System.currentTimeMillis() < storedEnd + breakMin * 60000L)
+                        Notify.show(c, 43, "Break time",
+                            "$breakMin min break. Cycle $cycle of $cycles done.", high = true)
                     scheduleSessionEnd(c)
                 } else {
-                    val focusMin = getInt(c, "pomoFocus", 25).coerceIn(1, 240)
-                    p(c).edit().putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false)
+                    val focusMin = clampSessionMinutes(getInt(c, "pomoFocus", 25))
+                    p(c).edit().putBoolean("pomoBreak", false)
+                        .putBoolean("pomodoroBreak", false)
                         .putBoolean("sessionPaused", false)
                         .putInt("pomoCycle", cycle + 1)
-                        .putLong("sessionStartMs", end)
-                        .putLong("sessionEndMs", end + focusMin * 60000L)
+                        .putLong("sessionStartMs", storedEnd)
+                        .putLong("sessionEndMs", storedEnd + focusMin * 60000L)
+                        .putLong("sessionStartElapsedMs", phaseAnchor(storedEnd))
+                        .putLong("sessionDurationMs", focusMin * 60000L)
                         .putInt("sessionMinutes", focusMin).commit()
-                    if (System.currentTimeMillis() < end + focusMin * 60000L)
-                        Notify.show(c, 44, "Back to focus", "Cycle ${cycle + 1} of $cycles started.", high = true)
+                    if (System.currentTimeMillis() < storedEnd + focusMin * 60000L)
+                        Notify.show(c, 44, "Back to focus",
+                            "Cycle ${cycle + 1} of $cycles started.", high = true)
                     scheduleSessionEnd(c)
                 }
             }
@@ -487,47 +991,63 @@ object Prefs {
      */
     @Synchronized fun finishSession(c: Context, completed: Boolean): Int {
         val start = getLong(c, "sessionStartMs"); val planned = getInt(c, "sessionMinutes")
+        val storedEnd = sessionEndStored(c)
         val scheduledEnd = sessionEnd(c)
-        if (start <= 0 && scheduledEnd <= 0)
+        if (start <= 0 && storedEnd <= 0) {
+            recoverPendingCredits(c)
             return if (sessionFinishedPending(c)) lastSessionFinishedMinutes(c) else 0
+        }
         val now = System.currentTimeMillis()
         if (completed && scheduledEnd > now + 200) return -1
         // A break segment is never recorded as focus/study time.
         val onBreak = isPomodoroBreak(c)
-        // Completed: credit the full scheduled segment, anchored to its
-        // end, however late this runs (phone off past 00 included).
-        val end = if (completed && scheduledEnd > 0) scheduledEnd else now
+        val studyMode = getBool(c, "sessionStudy")
         val actualMin = when {
-            onBreak || start <= 0 || end <= start -> 0
-            completed -> (((end - start) + 30000) / 60000).toInt()
-                .coerceIn(0, planned.coerceAtLeast(0))
-            else -> ((end - start) / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0))
+            onBreak -> 0
+            completed -> planned.coerceAtLeast(0)
+            else -> {
+                val startElapsed = getLong(c, "sessionStartElapsedMs", -1L)
+                val elapsedNow = SystemClock.elapsedRealtime()
+                val ranMs = if (startElapsed >= 0 && elapsedNow >= startElapsed)
+                    elapsedNow - startElapsed
+                else (now - start).coerceAtLeast(0)
+                (ranMs / 60000).toInt().coerceIn(0, planned.coerceAtLeast(0))
+            }
         }
-        if (actualMin > 0) {
-            val studyMode = getBool(c, "sessionStudy")
-            val subject = ""
-            addDaily(c, start, end, studyMode)
-            addHistory(c, SessionRec(start, end, actualMin, if (studyMode) "Study" else "Focus", subject))
-            if (studyMode && subject.isNotBlank()) addSubjectMinutes(c, subject, actualMin)
-            if (studyMode) bumpStreak(c)
-        }
-        // commit(): a kill right after 00 must not resurrect the session
-        // or lose the pending Congratulations minutes.
-        p(c).edit().remove("sessionEndMs").remove("sessionStartMs")
+        val creditEnd = if (completed && storedEnd > start) storedEnd
+            else start + actualMin * 60000L
+        val congratsMin = if (completed && !onBreak) {
+            if (getBool(c, "sessionPomodoro"))
+                clampSessionMinutes(getInt(c, "pomoFocus", actualMin)) *
+                    pomodoroCycles(c)
+            else actualMin
+        } else 0
+        // Claim + clear in ONE commit: a kill after this cannot
+        // resurrect the session, lose the Congratulations, or lose
+        // the credit (recoverPendingCredits replays it idempotently).
+        val e = p(c).edit().remove("sessionEndMs").remove("sessionStartMs")
+            .remove("sessionStartElapsedMs").remove("sessionDurationMs")
             .putBoolean("sessionPaused", false).putLong("sessionPausedAt", 0)
             .putBoolean("pomoBreak", false).putBoolean("pomodoroBreak", false)
             .putBoolean("sessionFinishedPending", completed && !onBreak)
-            .putInt("lastSessionFinishedMinutes", if (completed && !onBreak)
-                if (getBool(c, "sessionPomodoro"))
-                    getInt(c, "pomoFocus", actualMin).coerceIn(1, 240) *
-                        getInt(c, "pomoCycles", 1).coerceIn(1, 12)
-                else actualMin else 0)
-            .putLong("lastSessionFinishedEndMs", if (completed) scheduledEnd else 0)
-            .putLong("lastSessionFinishedAtMs", now).commit()
+            .putInt("lastSessionFinishedMinutes", congratsMin)
+            .putLong("lastSessionFinishedEndMs", if (completed) storedEnd else 0)
+            .putLong("lastSessionFinishedAtMs", now)
+        if (actualMin > 0 && creditEnd > start) putCreditClaim(c, e, creditClaim(
+            "session:$start:$storedEnd", start, creditEnd, actualMin,
+            studyMode, if (studyMode) "Study" else "Focus", false))
+        e.commit()
+        recoverPendingCredits(c)
         cancelSessionAlarm(c)
         FocusService.stop(c); FloatingTimerService.sync(c)
         if (actualMin > 0 && getBool(c, "remindDone", true))
-            Notify.show(c, 42, "Dive complete", "$actualMin min added. Well done!", high = true)
+            Notify.show(c, 42, "Focus complete", "$actualMin min added. Well done!", high = true)
+        if (studyMode && actualMin > 0) {
+            val newly = newlyUnlockedAchievements(c)
+            if (newly.isNotEmpty())
+                Notify.show(c, 45, "Achievement unlocked",
+                    "New badge unlocked. Well done!", high = true)
+        }
         return actualMin
     }
 
@@ -535,57 +1055,150 @@ object Prefs {
     // Wall-clock timestamps are the source of truth: a running study timer
     // keeps counting after leaving the app, process death or reboot, and
     // the elapsed time is rebuilt from the stored start on return.
-    // Keys: studyTimerRunning, studyTimerStartedAtMs, studyTimerAccumulatedMs.
+    // Completed running SEGMENTS are stored ("studyTimerSegmentsJson":
+    // [[startMs, endMs], ...]) so Save credits each minute to the day
+    // it was actually studied, across midnight and pauses (audit #15),
+    // instead of dumping everything into the save moment. An elapsed
+    // anchor guards the running segment against clock changes (#45).
+    // Keys: studyTimerRunning, studyTimerStartedAtMs,
+    // studyTimerStartedElapsedMs, studyTimerAccumulatedMs (kept in sync).
+    private fun studySegments(c: Context): MutableList<Pair<Long, Long>> {
+        val out = mutableListOf<Pair<Long, Long>>()
+        try {
+            val a = JSONArray(getStr(c, "studyTimerSegmentsJson", "[]"))
+            for (i in 0 until a.length()) {
+                val seg = a.optJSONArray(i) ?: continue
+                val s0 = seg.optLong(0); val e0 = seg.optLong(1)
+                if (e0 > s0) out.add(s0 to e0)
+            }
+        } catch (_: Exception) {}
+        if (out.isEmpty()) {
+            // Legacy accumulated-only timer: approximate as one segment
+            // ending at the last start/save moment we know.
+            val acc = getLong(c, "studyTimerAccumulatedMs").coerceAtLeast(0)
+            val started = getLong(c, "studyTimerStartedAtMs")
+            if (acc > 0 && started > acc) out.add((started - acc) to started)
+            else if (acc > 0 && !getBool(c, "studyTimerRunning")) {
+                val now = System.currentTimeMillis()
+                out.add((now - acc) to now)
+            }
+        }
+        return out
+    }
+    private fun putStudySegments(e: SharedPreferences.Editor,
+                                 segs: List<Pair<Long, Long>>) {
+        val a = JSONArray()
+        segs.takeLast(200).forEach { a.put(JSONArray().put(it.first).put(it.second)) }
+        e.putString("studyTimerSegmentsJson", a.toString())
+        e.putLong("studyTimerAccumulatedMs", segs.sumOf { it.second - it.first })
+    }
     fun studyTimerRunning(c: Context) = getBool(c, "studyTimerRunning") &&
         getLong(c, "studyTimerStartedAtMs") > 0
-    fun studyTimerElapsedMs(c: Context, now: Long = System.currentTimeMillis()): Long {
-        val acc = getLong(c, "studyTimerAccumulatedMs").coerceAtLeast(0)
+    private fun runningSegmentMs(c: Context, now: Long): Long {
+        if (!getBool(c, "studyTimerRunning")) return 0L
         val started = getLong(c, "studyTimerStartedAtMs")
-        return acc + if (getBool(c, "studyTimerRunning") && started > 0)
-            (now - started).coerceAtLeast(0) else 0
+        if (started <= 0) return 0L
+        val startElapsed = getLong(c, "studyTimerStartedElapsedMs", -1L)
+        val elapsedNow = SystemClock.elapsedRealtime()
+        val wallMs = (now - started).coerceAtLeast(0)
+        if (startElapsed < 0 || elapsedNow < startElapsed) return wallMs
+        val monoMs = elapsedNow - startElapsed
+        // Trust the monotonic anchor only on a clear clock jump.
+        return if (kotlin.math.abs(monoMs - wallMs) > 120000L) monoMs else wallMs
     }
-    fun startStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
+    fun studyTimerElapsedMs(c: Context, now: Long = System.currentTimeMillis()): Long {
+        val segsMs = studySegments(c).sumOf { it.second - it.first }
+        val acc = getLong(c, "studyTimerAccumulatedMs").coerceAtLeast(0)
+        // Segments are authoritative once present; accumulated is the
+        // legacy fallback (and is kept equal to the segment sum).
+        return maxOf(segsMs, if (segsMs == 0L) acc else 0L) +
+            runningSegmentMs(c, now)
+    }
+    @Synchronized fun startStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
         if (!studyTimerRunning(c)) {
-            p(c).edit().putBoolean("studyTimerRunning", true)
+            val e = p(c).edit().putBoolean("studyTimerRunning", true)
                 .putLong("studyTimerStartedAtMs", at)
-                .putBoolean("studyFocusOn", true).commit()
+                .putLong("studyTimerStartedElapsedMs",
+                    SystemClock.elapsedRealtime() - (System.currentTimeMillis() - at))
+                .putBoolean("studyFocusOn", true)
+            putStudySegments(e, studySegments(c))
+            e.commit()
         } else if (!studyFocusOn(c)) setStudyFocusOn(c, true)
         FloatingTimerService.sync(c)
     }
-    fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
+    @Synchronized fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
         if (!getBool(c, "studyTimerRunning")) return
-        p(c).edit().putBoolean("studyTimerRunning", false)
+        val started = getLong(c, "studyTimerStartedAtMs")
+        val segs = studySegments(c)
+        if (started > 0 && at > started) segs.add(started to at)
+        val e = p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
-            .putLong("studyTimerAccumulatedMs", studyTimerElapsedMs(c, at)).apply()
+            .putLong("studyTimerStartedElapsedMs", -1L)
+        putStudySegments(e, segs)
+        e.commit()
         FloatingTimerService.sync(c)
     }
     /**
-     * Save whole study minutes (no subject). Save pauses the timer and
-     * keeps the leftover seconds as the new accumulated time, so nothing
-     * is lost and Start resumes from there. With [stop] (Exit) the timer
-     * is fully cleared. Returns the minutes saved.
+     * Save whole study minutes (no subject), credited segment by
+     * segment to the days they were studied. Save pauses the timer
+     * and keeps leftover seconds (as the tail segment) so nothing is
+     * lost and Start resumes from there. With [stop] (Exit) the timer
+     * is fully cleared. The claim + timer state commit atomically, so
+     * a kill mid-save cannot double-count (audit #15/#16).
+     * Returns the minutes saved.
      */
-    fun saveStudyTimer(c: Context, stop: Boolean = false,
+    @Synchronized fun saveStudyTimer(c: Context, stop: Boolean = false,
                        at: Long = System.currentTimeMillis()): Int {
-        val elapsed = studyTimerElapsedMs(c, at)
-        val minutes = (elapsed / 60000).toInt()
-        if (minutes >= 1) {
-            addManual(c, at - minutes * 60000L, minutes, "")
-            bumpStreak(c)
+        val segs = studySegments(c)
+        val started = getLong(c, "studyTimerStartedAtMs")
+        if (getBool(c, "studyTimerRunning") && started > 0 && at > started)
+            segs.add(started to at)
+        val totalMs = segs.sumOf { it.second - it.first }
+        val minutes = (totalMs / 60000).toInt()
+        var remainingToCredit = minutes * 60000L
+        val leftover = mutableListOf<Pair<Long, Long>>()
+        val claims = mutableListOf<JSONObject>()
+        for ((segStart, segEnd) in segs) {
+            var from = segStart
+            while (from < segEnd && remainingToCredit > 0) {
+                val take = minOf(segEnd - from, remainingToCredit)
+                val to = from + take
+                // Split at midnight so each day gets its own minutes.
+                for ((day, dayMs) in splitByDay(from, to)) {
+                    val dayStart = maxOf(from, dayStartMs(day))
+                    claims.add(creditClaim(
+                        "study:$dayStart:${dayStart + dayMs}",
+                        dayStart, dayStart + dayMs,
+                        (dayMs / 60000).toInt(), true, "Study", false))
+                }
+                remainingToCredit -= take
+                from = to
+            }
+            if (from < segEnd) leftover.add(from to segEnd)
         }
         val e = p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
-        if (stop) e.putLong("studyTimerAccumulatedMs", 0)
-            .putBoolean("studyFocusOn", false)
-        else e.putLong("studyTimerAccumulatedMs", elapsed - minutes * 60000L)
-        e.apply()
+            .putLong("studyTimerStartedElapsedMs", -1L)
+        if (stop) {
+            e.putLong("studyTimerAccumulatedMs", 0)
+                .putString("studyTimerSegmentsJson", "[]")
+                .putBoolean("studyFocusOn", false)
+        } else putStudySegments(e, leftover)
+        claims.forEach { putCreditClaim(c, e, it) }
+        e.commit()
+        recoverPendingCredits(c)
         FloatingTimerService.sync(c)
         return minutes
     }
-    fun clearStudyTimer(c: Context) {
+    private fun dayStartMs(dayKey: String): Long = try {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dayKey)?.time ?: 0L
+    } catch (_: Exception) { 0L }
+    @Synchronized fun clearStudyTimer(c: Context) {
         p(c).edit().putBoolean("studyTimerRunning", false)
             .putLong("studyTimerStartedAtMs", 0)
-            .putLong("studyTimerAccumulatedMs", 0).apply()
+            .putLong("studyTimerStartedElapsedMs", -1L)
+            .putLong("studyTimerAccumulatedMs", 0)
+            .putString("studyTimerSegmentsJson", "[]").commit()
         FloatingTimerService.sync(c)
     }
     /** BlockOn itself is on screen: hide the floating timer there
@@ -609,60 +1222,150 @@ object Prefs {
     fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
     fun splitByDay(start: Long, end: Long): Map<String, Long> {
         val days = linkedMapOf<String, Long>(); var from = start
-        while (from < end) {
+        var guard = 0
+        while (from < end && guard++ < 4000) {
             val mid = Calendar.getInstance().apply { timeInMillis = from; add(Calendar.DATE, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-            val to = minOf(mid, end); val k = dayKey(from); days[k] = (days[k] ?: 0) + (to - from); from = to
+            val to = minOf(mid, end); val k = dayKey(from)
+            days[k] = (days[k] ?: 0) + (to - from)
+            from = if (to > from) to else from + 60000L
         }
         return days
     }
-    fun addDaily(c: Context, start: Long, end: Long, studyMode: Boolean) {
-        val pref = if (studyMode) study(c) else p(c); val prefix = if (studyMode) "daily_" else "focusDaily_"
+    /**
+     * Credit [start]..[end] to daily totals, split at midnight.
+     * With a [creditId], the id is stored inside each day's value in
+     * the same commit, so replaying the same credit (kill recovery)
+     * never double-counts (audit #16).
+     */
+    @Synchronized fun addDaily(c: Context, start: Long, end: Long,
+                                studyMode: Boolean, creditId: String = "") {
+        if (end <= start) return
+        val pref = if (studyMode) study(c) else p(c)
+        val prefix = if (studyMode) "daily_" else "focusDaily_"
         val e = pref.edit()
         splitByDay(start, end).forEach { (k, ms) ->
-            val cur = pref.getString(prefix + k, null)
-            val curMs = try { if (cur != null && cur.startsWith("{")) JSONObject(cur).optLong("total", 0) else (cur?.toLongOrNull() ?: 0) } catch (_: Exception) { 0 }
-            e.putString(prefix + k, (curMs + ms).toString())
+            val cur = try { pref.getString(prefix + k, null) } catch (_: Exception) { null }
+            var curMs = 0L
+            val credits = mutableListOf<String>()
+            try {
+                if (cur != null && cur.startsWith("{")) {
+                    val o = JSONObject(cur)
+                    curMs = if (o.has("total")) o.optLong("total")
+                    else o.keys().asSequence()
+                        .filter { it != "credits" }.sumOf { o.optLong(it) }
+                    val ca = o.optJSONArray("credits")
+                    if (ca != null) for (i in 0 until ca.length())
+                        credits.add(ca.optString(i))
+                } else curMs = cur?.toLongOrNull() ?: 0L
+            } catch (_: Exception) { curMs = 0L }
+            if (creditId.isNotEmpty() && creditId in credits) return@forEach
+            if (creditId.isNotEmpty()) credits.add(creditId)
+            val o = JSONObject().put("total", curMs + ms)
+            if (credits.isNotEmpty())
+                o.put("credits", JSONArray(credits.takeLast(60)))
+            e.putString(prefix + k, o.toString())
         }
         e.commit() // session-end credit must survive an immediate kill
     }
     fun dailyMs(c: Context, key: String, studyMode: Boolean): Long {
-        val pref = if (studyMode) study(c) else p(c); val prefix = if (studyMode) "daily_" else "focusDaily_"
-        val v = pref.getString(prefix + key, null) ?: return 0
-        return try { if (v.startsWith("{")) { val o = JSONObject(v); if (o.has("total")) o.optLong("total") else o.keys().asSequence().sumOf { o.optLong(it) } } else v.toLongOrNull() ?: 0 } catch (_: Exception) { 0 }
+        val pref = if (studyMode) study(c) else p(c)
+        val prefix = if (studyMode) "daily_" else "focusDaily_"
+        val v = try { pref.getString(prefix + key, null) } catch (_: Exception) { null }
+            ?: return 0
+        return try {
+            if (v.startsWith("{")) {
+                val o = JSONObject(v)
+                if (o.has("total")) o.optLong("total")
+                else o.keys().asSequence().filter { it != "credits" }
+                    .sumOf { o.optLong(it) }
+            } else v.toLongOrNull() ?: 0L
+        } catch (_: Exception) { 0L }
     }
-    fun addManual(c: Context, dateMs: Long, minutes: Int, subject: String) {
-        addDaily(c, dateMs, dateMs + minutes * 60000L, true)
-        addHistory(c, SessionRec(dateMs, dateMs + minutes * 60000L, minutes, "Study", subject, true))
-        if (subject.isNotBlank()) addSubjectMinutes(c, subject, minutes)
+    /**
+     * Manual study entry. Future dates are rejected (audit #25) and
+     * minutes are clamped to one day. Returns false if rejected, so
+     * the UI can say so instead of toasting success.
+     */
+    @Synchronized fun addManual(c: Context, dateMs: Long, minutes: Int,
+                                 subject: String): Boolean {
+        val now = System.currentTimeMillis()
+        val mins = minutes.coerceIn(0, 1440)
+        if (mins <= 0 || dateMs > now) return false
+        val end = minOf(dateMs + mins * 60000L, now)
+        if (end <= dateMs) return false
+        val creditId = "manual:$dateMs:$mins:${System.nanoTime()}"
+        addDaily(c, dateMs, end, true, creditId)
+        addHistory(c, SessionRec(dateMs, end,
+            ((end - dateMs) / 60000).toInt(), "Study", subject, true), creditId)
+        if (subject.isNotBlank()) addSubjectMinutes(c, subject, mins)
+        bumpStreak(c)
+        return true
     }
     fun history(c: Context): MutableList<SessionRec> {
         val out = mutableListOf<SessionRec>()
-        try { val a = JSONArray(getStr(c, "historyJson", "[]"))
-            for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(SessionRec(o.optLong("s"), o.optLong("e"), o.optInt("m"), o.optString("t", "Focus"), o.optString("sub"), o.optBoolean("man"))) }
-        } catch (_: Exception) {}
+        val raw = getStr(c, "historyJson", "[]")
+        try {
+            val a = JSONArray(raw)
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                out.add(SessionRec(o.optLong("s"), o.optLong("e"),
+                    o.optInt("m").coerceAtLeast(0), o.optString("t", "Focus"),
+                    o.optString("sub"), o.optBoolean("man")))
+            }
+        } catch (_: Exception) { quarantine(c, "historyJson", raw) }
         return out
     }
-    fun addHistory(c: Context, r: SessionRec) {
-        val list = history(c); list.add(0, r)
-        val a = JSONArray(); list.take(500).forEach { val o = JSONObject(); o.put("s", it.start); o.put("e", it.end); o.put("m", it.minutes); o.put("t", it.type); o.put("sub", it.subject); o.put("man", it.manual); a.put(o) }
-        setStr(c, "historyJson", a.toString())
+    /** Add a history record; with [creditId] it is stored once only. */
+    @Synchronized fun addHistory(c: Context, r: SessionRec, creditId: String = "") {
+        val raw = getStr(c, "historyJson", "[]")
+        val entries = mutableListOf<JSONObject>()
+        try {
+            val a = JSONArray(raw)
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { entries.add(it) }
+        } catch (_: Exception) { quarantine(c, "historyJson", raw) }
+        if (creditId.isNotEmpty() &&
+            entries.any { it.optString("cid") == creditId }) return
+        val o = JSONObject().put("s", r.start).put("e", r.end)
+            .put("m", r.minutes.coerceAtLeast(0)).put("t", r.type)
+            .put("sub", r.subject).put("man", r.manual)
+        if (creditId.isNotEmpty()) o.put("cid", creditId)
+        entries.add(0, o)
+        val a = JSONArray(); entries.take(500).forEach { a.put(it) }
+        p(c).edit().putString("historyJson", a.toString()).commit()
     }
     fun subjects(c: Context): MutableList<Pair<String, Int>> {
         val out = mutableListOf<Pair<String, Int>>()
-        try { val a = JSONArray(getStr(c, "subjectsJson", "[]")); for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(o.optString("name") to o.optInt("color", 0)) } } catch (_: Exception) {}
+        val raw = getStr(c, "subjectsJson", "[]")
+        try {
+            val a = JSONArray(raw)
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                out.add(o.optString("name") to o.optInt("color", 0))
+            }
+        } catch (_: Exception) { quarantine(c, "subjectsJson", raw) }
         return out
     }
     fun setSubjects(c: Context, list: List<Pair<String, Int>>) {
-        val a = JSONArray(); list.forEach { val o = JSONObject(); o.put("name", it.first); o.put("color", it.second); a.put(o) }; setStr(c, "subjectsJson", a.toString())
+        val a = JSONArray()
+        list.forEach { val o = JSONObject(); o.put("name", it.first); o.put("color", it.second); a.put(o) }
+        setStr(c, "subjectsJson", a.toString())
     }
     fun subjectMinutes(c: Context): Map<String, Int> {
         val m = mutableMapOf<String, Int>()
-        try { val o = JSONObject(getStr(c, "subjectMinJson", "{}")); o.keys().forEach { m[it] = o.getInt(it) } } catch (_: Exception) {}
+        val raw = getStr(c, "subjectMinJson", "{}")
+        try {
+            val o = JSONObject(raw)
+            o.keys().forEach { k ->
+                if (!k.startsWith("_")) m[k] = o.optInt(k).coerceAtLeast(0)
+            }
+        } catch (_: Exception) { quarantine(c, "subjectMinJson", raw) }
         return m
     }
     fun addSubjectMinutes(c: Context, name: String, min: Int) {
-        val m = subjectMinutes(c).toMutableMap(); m[name] = (m[name] ?: 0) + min
-        val o = JSONObject(); m.forEach { o.put(it.key, it.value) }; setStr(c, "subjectMinJson", o.toString())
+        val m = subjectMinutes(c).toMutableMap()
+        m[name] = (m[name] ?: 0) + min.coerceAtLeast(0)
+        val o = JSONObject(); m.forEach { o.put(it.key, it.value) }
+        setStr(c, "subjectMinJson", o.toString())
     }
     fun streak(c: Context): Int {
         var s = 0; val cal = Calendar.getInstance()
@@ -671,53 +1374,386 @@ object Prefs {
         return s
     }
     fun bumpStreak(c: Context) { setInt(c, "streakCache", streak(c)) }
-    fun totalStudyMs(c: Context): Long = study(c).all.keys.filter { it.startsWith("daily_") }.sumOf { dailyMs(c, it.removePrefix("daily_"), true) }
-    // PIN
-    fun hashPin(pin: String): String = MessageDigest.getInstance("SHA-256").digest(("blockon4:$pin").toByteArray()).joinToString("") { "%02x".format(it) }
-    fun pinHash(c: Context) = getStr(c, "settingsPinHash")
-    fun setPin(c: Context, pin: String) = setStr(c, "settingsPinHash", if (pin.isEmpty()) "" else hashPin(pin))
-    fun checkPin(c: Context, pin: String) = pinHash(c).isNotEmpty() && pinHash(c) == hashPin(pin)
-    fun resetAll(c: Context) {
-        cancelSessionAlarm(c); FocusService.stop(c)
-        p(c).edit().clear().apply(); study(c).edit().clear().apply()
+    fun totalStudyMs(c: Context): Long = study(c).all.keys
+        .filter { it.startsWith("daily_") }
+        .sumOf { dailyMs(c, it.removePrefix("daily_"), true) }
+
+    // ---- Achievement persistence (audit #24) ----
+    // Badge ids "Daily-0".."Monthly-3" in the "achievementUnlocked"
+    // set, shared with the Achievement UI. Once unlocked, a badge
+    // stays unlocked even when the rolling window drops.
+    fun unlockedAchievements(c: Context): Set<String> =
+        getSet(c, "achievementUnlocked")
+    fun achievementUnlocked(c: Context, id: String): Boolean =
+        id in unlockedAchievements(c)
+    /** Persist [ids]; returns only the ones that were NEW. */
+    @Synchronized fun markAchievementsUnlocked(c: Context,
+                                                ids: Collection<String>): List<String> {
+        val cur = getSet(c, "achievementUnlocked")
+        val newly = ids.filter { it.isNotBlank() && it !in cur }
+        if (newly.isNotEmpty()) {
+            cur.addAll(newly)
+            p(c).edit().putStringSet("achievementUnlocked", cur).commit()
+        }
+        return newly
     }
+    /**
+     * Recompute Daily/Weekly/Monthly badges from study totals (same
+     * thresholds as the Achievement page), persist any newly earned,
+     * and return the NEW badge ids only — so "unlocked" is announced
+     * once, not after every session.
+     */
+    @Synchronized fun newlyUnlockedAchievements(c: Context): List<String> {
+        val goalMin = getInt(c, "dailyGoalMin", 0)
+        val targetMin = if (goalMin > 0) goalMin else 120
+        fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
+            val cal = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
+            dailyMs(c, dayKey(cal.timeInMillis), true)
+        }
+        val earned = listOf("Daily" to 1, "Weekly" to 7, "Monthly" to 30)
+            .flatMap { (label, days) ->
+                val totalMs = studySum(days)
+                listOf(0.25, 0.5, 0.75, 1.0).mapIndexedNotNull { tier, f ->
+                    val need = Math.round(targetMin * days * f).toInt().coerceAtLeast(1)
+                    if (totalMs >= need * 60000L) "$label-$tier" else null
+                }
+            }
+        return markAchievementsUnlocked(c, earned)
+    }
+
+    // ---- Exam countdown: one shared calculation (audit #19) ----
+    fun examDateMs(c: Context): Long =
+        try { study(c).getLong("examDateMs", 0) } catch (_: Exception) { 0L }
+    fun setExamDateMs(c: Context, ms: Long) {
+        if (ms > 0) study(c).edit().putLong("examDateMs", ms).apply()
+        else study(c).edit().remove("examDateMs").apply()
+    }
+    /** Calendar days left, or null when no exam date is set. */
+    fun examDaysLeft(c: Context, nowMs: Long = System.currentTimeMillis()): Int? {
+        val exam = examDateMs(c)
+        return if (exam <= 0) null else BlockOnLogic.examDaysLeft(exam, nowMs)
+    }
+    fun examDaysLeftFor(examMs: Long, nowMs: Long = System.currentTimeMillis()): Int =
+        BlockOnLogic.examDaysLeft(examMs, nowMs)
+
+    /**
+     * Prune stale prefs keys (audit #47), at most once a day: old
+     * open-counts, finished cycle states, pause cooldowns, very old
+     * daily totals and dead routine-alarm bookkeeping.
+     */
+    @Synchronized fun pruneOldPrefs(c: Context) {
+        val today = dayKey(System.currentTimeMillis())
+        if (getStr(c, "lastPruneDay") == today) return
+        try {
+            val cutoffDay = dayKey(System.currentTimeMillis() - 400L * 86400000L)
+            val e = p(c).edit()
+            val limited = limits(c).keys
+            for (k in p(c).all.keys.toList()) {
+                when {
+                    k.startsWith("opens_") && k.removePrefix("opens_") != today ->
+                        e.remove(k)
+                    k.startsWith("pauseCooldown_") -> {
+                        val until = getLong(c, k)
+                        if (until <= System.currentTimeMillis()) e.remove(k)
+                    }
+                    k.startsWith("cycle_app_") -> {
+                        val pkg = limited.firstOrNull {
+                            "cycle_app_" + it.replace(Regex("[^A-Za-z0-9]"), "_") == k
+                        }
+                        if (pkg == null) e.remove(k)
+                    }
+                    k.startsWith("focusDaily_") &&
+                        k.removePrefix("focusDaily_") < cutoffDay -> e.remove(k)
+                }
+            }
+            e.putString("lastPruneDay", today).apply()
+            val se = study(c).edit()
+            for (k in study(c).all.keys.toList()) {
+                if (k.startsWith("daily_") && k.removePrefix("daily_") < cutoffDay)
+                    se.remove(k)
+            }
+            se.apply()
+        } catch (_: Exception) {}
+    }
+    // ---- PIN: salted, iterated hash (audit #44) ----
+    // Stored as "v2$<saltHex>$<iterations>$<hashHex>". Legacy unsalted
+    // SHA-256 hashes still verify once and are migrated on success.
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+    private fun hexBytes(hex: String): ByteArray? = try {
+        ByteArray(hex.length / 2) { i ->
+            hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    } catch (_: Exception) { null }
+    private fun pinDigest(pin: String, salt: ByteArray, iterations: Int): String {
+        var digest = MessageDigest.getInstance("SHA-256")
+            .digest(salt + "blockon4:$pin".toByteArray(Charsets.UTF_8))
+        repeat((iterations - 1).coerceAtLeast(0)) {
+            digest = MessageDigest.getInstance("SHA-256").digest(digest + salt)
+        }
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+    /** Legacy hash, kept only to verify/migrate old PINs. */
+    fun hashPin(pin: String): String = sha256Hex("blockon4:$pin".toByteArray())
+    fun pinHash(c: Context) = getStr(c, "settingsPinHash")
+    fun hasPin(c: Context) = pinHash(c).isNotEmpty()
+    fun setPin(c: Context, pin: String) {
+        if (pin.isEmpty()) { setStr(c, "settingsPinHash", ""); return }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val iterations = 20000
+        val saltHex = salt.joinToString("") { "%02x".format(it) }
+        setStr(c, "settingsPinHash",
+            "v2\$$saltHex\$$iterations\$${pinDigest(pin, salt, iterations)}")
+    }
+    fun checkPin(c: Context, pin: String): Boolean {
+        val stored = pinHash(c)
+        if (stored.isEmpty() || pin.isEmpty()) return false
+        if (stored.startsWith("v2$")) {
+            val parts = stored.split("$")
+            if (parts.size != 4) return false
+            val salt = hexBytes(parts[1]) ?: return false
+            val iterations = parts[2].toIntOrNull()?.coerceIn(1, 200000) ?: return false
+            val candidate = pinDigest(pin, salt, iterations)
+            return MessageDigest.isEqual(
+                candidate.toByteArray(), parts[3].toByteArray())
+        }
+        // Legacy unsalted hash: verify, then migrate to salted v2.
+        val ok = MessageDigest.isEqual(
+            hashPin(pin).toByteArray(), stored.toByteArray())
+        if (ok) setPin(c, pin)
+        return ok
+    }
+
+    /**
+     * Full reset. Refused (returns false, changes nothing) while a
+     * session/routine lock is running (audit #6).
+     */
+    @Synchronized fun resetAll(c: Context): Boolean {
+        if (editLocked(c)) return false
+        cancelSessionAlarm(c)
+        p(c).edit().clear().commit(); study(c).edit().clear().commit()
+        synchronized(this) {
+            bagCacheRaw = null; sitesCacheRaw = null; limitsCacheRaw = null
+            openLimitsCacheRaw = null; routinesCacheRaw = null
+        }
+        FocusService.stop(c); FloatingTimerService.sync(c)
+        return true
+    }
+
+    // Keys that must never leave or enter via a backup: PIN, live
+    // session/lock state, emergency state, transient UI state and
+    // pending credits/congrats. A crafted backup cannot set a PIN,
+    // start a lock, or resurrect a session (audit #7).
+    private val backupExcludedKeys = setOf(
+        "settingsPinHash", "sessionStartMs", "sessionEndMs",
+        "sessionStartElapsedMs", "sessionDurationMs", "sessionMinutes",
+        "sessionStudy", "sessionSubject", "sessionPomodoro",
+        "sessionPaused", "sessionPausedAt", "pomoCycle", "pomoBreak",
+        "pomodoroBreak", "studyFocusOn", "studyTimerRunning",
+        "studyTimerStartedAtMs", "studyTimerStartedElapsedMs",
+        "studyTimerAccumulatedMs", "studyTimerSegmentsJson",
+        "emergencyWeek", "emergencyUsed", "emergencyUntilMs",
+        "sessionFinishedPending", "lastSessionFinishedMinutes",
+        "lastSessionFinishedEndMs", "lastSessionFinishedAtMs",
+        "routineFinishedPending", "routineFinishedName",
+        "routineCongratsJson", "activeRoutinesJson", "lastRoutineName",
+        "pendingCreditsJson", "ownForeground", "routineAlarmSlots",
+        "lastPruneDay", "tablePomoRunning", "tablePomoPaused",
+        "tablePomoEndsAtMs", "tablePomoRemainingMs", "tablePomoStudyHeld",
+        "lockedStudySessionEndMs", "lockedStudyStartMs",
+        "suppressNextSessionCongrats"
+    )
+    private fun backupKeyExcluded(k: String): Boolean =
+        k in backupExcludedKeys || k.startsWith("pauseCooldown_") ||
+            k.startsWith("opens_") || k.startsWith("cycle_") ||
+            k.endsWith(".corrupt")
     fun exportJson(c: Context): String {
         val root = JSONObject(); root.put("app", "BlockOn"); root.put("version", 4)
-        val o = JSONObject(); p(c).all.forEach { (k, v) -> if (k != "settingsPinHash") o.put(k, when (v) { is Set<*> -> JSONArray(v.toList()); else -> v }) }
+        val o = JSONObject()
+        p(c).all.forEach { (k, v) ->
+            if (!backupKeyExcluded(k)) o.put(k, when (v) {
+                is Set<*> -> JSONArray(v.toList()); else -> v
+            })
+        }
         root.put("prefs", o)
-        val s = JSONObject(); study(c).all.forEach { (k, v) -> s.put(k, v) }; root.put("study", s)
+        val s = JSONObject()
+        study(c).all.forEach { (k, v) -> if (!backupKeyExcluded(k)) s.put(k, v) }
+        root.put("study", s)
         return root.toString(2)
     }
-    fun importJson(c: Context, text: String): Boolean {
+    /**
+     * Import a backup: EVERYTHING is validated before anything is
+     * cleared (audit #7), types are coerced to each key's real type
+     * (a JSON Long for an Int key can no longer crash getInt), and
+     * PIN/session/lock keys are dropped. Refused while locked.
+     */
+    @Synchronized fun importJson(c: Context, text: String): Boolean {
+        if (editLocked(c)) return false
+        if (text.length > 5_000_000) return false
         return try {
-            val root = JSONObject(text); if (root.optString("app") != "BlockOn") return false
+            val root = JSONObject(text)
+            if (root.optString("app") != "BlockOn") return false
             val prefsObj = root.optJSONObject("prefs") ?: return false
             val studyObj = root.optJSONObject("study") ?: JSONObject()
-            fun restore(pref: SharedPreferences, o: JSONObject) {
-                val e = pref.edit(); o.keys().forEach { k ->
-                    when (val v = o.get(k)) {
-                        is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v)
-                        is Double -> if (v % 1.0 == 0.0) e.putLong(k, v.toLong()) else e.putFloat(k, v.toFloat())
-                        is String -> e.putString(k, v)
-                        is JSONArray -> { val set = mutableSetOf<String>(); for (i in 0 until v.length()) set.add(v.optString(i)); e.putStringSet(k, set) }
+            if (prefsObj.length() > 2000 || studyObj.length() > 5000) return false
+
+            val intKeys = setOf(
+                "dailyGoalMin", "examName", "floatingX", "floatingY",
+                "focusMinutes", "onboardStep", "pomoCycles", "pomoFocus",
+                "pomoLong", "pomoLongEvery", "pomoShort", "streakCache",
+                "cycleAllowMin", "cycleBlockMin", "cycleCapMin",
+                "appCycleUseMin", "appCyclePauseMin", "reelsCycleUseMin",
+                "reelsCyclePauseMin", "reelsCycleCapMin", "tablePomoCycle",
+                "sessionStudySavedMin", "tablePomoStudySavedMin"
+            ) - "examName"
+            val longKeys = setOf("examDateMs", "pinResetAt", "supportCardAt")
+            val boolKeys = setOf(
+                "appCycleOn", "cycleOn", "diveStrict", "haptics",
+                "inboxWelcome480", "onboardDone", "pauseOn", "pomoAppsOpenBreak",
+                "reelsBlock", "reelsCycleOn", "remindDone", "remindRoutine",
+                "sessionStrict", "studyStrict", "websiteBlock"
+            )
+            val setKeys = setOf(
+                "achievementUnlocked", "bagApps", "nonSleepRoutineIds",
+                "pauseApps", "sleepRoutineIds", "websites"
+            )
+            val jsonKeys = setOf(
+                "historyJson", "inboxJson", "limitsJson", "openLimitsJson",
+                "routinesJson", "subjectMinJson", "subjectsJson"
+            )
+            // Validate + coerce into (key, value) lists first.
+            fun validate(o: JSONObject, studyFile: Boolean):
+                    List<Pair<String, Any>>? {
+                val out = mutableListOf<Pair<String, Any>>()
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k.isBlank() || k.length > 128) return null
+                    if (backupKeyExcluded(k)) continue
+                    val v = o.get(k)
+                    when {
+                        k in setKeys -> {
+                            if (v !is JSONArray) return null
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until v.length()) {
+                                val item = v.opt(i)
+                                if (item !is String || item.length > 256) return null
+                                set.add(item)
+                            }
+                            out.add(k to if (k == "bagApps") set.take(4).toSet() else set)
+                        }
+                        k in boolKeys -> {
+                            if (v !is Boolean) return null
+                            out.add(k to v)
+                        }
+                        k in intKeys -> {
+                            val n = when (v) {
+                                is Number -> v.toLong()
+                                is String -> v.toLongOrNull() ?: return null
+                                else -> return null
+                            }
+                            out.add(k to n.coerceIn(
+                                Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt())
+                        }
+                        k in longKeys || k.startsWith("daily_") ||
+                            k.startsWith("focusDaily_") -> {
+                            // Daily totals are stored as strings.
+                            if (k.startsWith("daily_") || k.startsWith("focusDaily_")) {
+                                if (v !is String || v.length > 4096) return null
+                                out.add(k to v)
+                            } else {
+                                val n = when (v) {
+                                    is Number -> v.toLong()
+                                    is String -> v.toLongOrNull() ?: return null
+                                    else -> return null
+                                }
+                                out.add(k to n)
+                            }
+                        }
+                        k in jsonKeys -> {
+                            if (v !is String || v.length > 2_000_000) return null
+                            // Must parse as the right JSON shape.
+                            try {
+                                if (k.endsWith("Json") && (k == "limitsJson" ||
+                                        k == "openLimitsJson" ||
+                                        k == "subjectMinJson")) JSONObject(v)
+                                else JSONArray(v)
+                            } catch (_: Exception) { return null }
+                            out.add(k to v)
+                        }
+                        v is Boolean -> out.add(k to v)
+                        v is Int -> out.add(k to v)
+                        v is Long -> out.add(k to
+                            if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
+                                v.toInt() else v)
+                        v is Double -> {
+                            if (v.isNaN() || v.isInfinite()) return null
+                            out.add(k to if (v % 1.0 == 0.0 &&
+                                    v in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble())
+                                v.toInt() else v.toFloat())
+                        }
+                        v is String -> {
+                            if (v.length > 2_000_000) return null
+                            out.add(k to v)
+                        }
+                        v is JSONArray -> {
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until v.length()) {
+                                val item = v.opt(i)
+                                if (item !is String) return null
+                                set.add(item)
+                            }
+                            out.add(k to set)
+                        }
+                        else -> return null
                     }
-                }; e.commit()
+                }
+                return out
             }
-            // Full restore: clear first so deleted subjects/bag/routines don't linger.
-            // PIN hash is never in the backup; keep this phone's PIN.
+            val prefsEntries = validate(prefsObj, false) ?: return false
+            val studyEntries = validate(studyObj, true) ?: return false
+
+            // All valid: now swap. PIN on this phone is kept; live
+            // lock state was excluded above, so nothing is resurrected.
             val keepPin = pinHash(c)
-            p(c).edit().clear().commit(); study(c).edit().clear().commit()
-            restore(p(c), prefsObj); restore(study(c), studyObj)
-            if (keepPin.isNotEmpty()) p(c).edit().putString("settingsPinHash", keepPin).commit()
-            // Restored data obeys current rules and timestamps.
-            p(c).edit().putBoolean("sessionStrict", true).putBoolean("sessionPaused", false)
-                .putBoolean("sessionFinishedPending", false)
-                .putBoolean("pomodoroBreak", p(c).getBoolean("pomoBreak", false)).apply()
-            if (reconcileSession(c)) { FocusService.start(c); scheduleSessionEnd(c) }
+            fun restore(pref: SharedPreferences,
+                        entries: List<Pair<String, Any>>): Boolean {
+                val e = pref.edit().clear()
+                entries.forEach { (k, v) ->
+                    when (v) {
+                        is Boolean -> e.putBoolean(k, v)
+                        is Int -> e.putInt(k, v)
+                        is Long -> e.putLong(k, v)
+                        is Float -> e.putFloat(k, v)
+                        is String -> e.putString(k, v)
+                        is Set<*> -> e.putStringSet(k,
+                            v.filterIsInstance<String>().toSet())
+                    }
+                }
+                return e.commit()
+            }
+            if (!restore(p(c), prefsEntries)) return false
+            if (!restore(study(c), studyEntries)) return false
+            val e = p(c).edit()
+                .putBoolean("sessionStrict", true)
+                .putBoolean("sessionPaused", false)
+                .putBoolean("pomoBreak", false)
+                .putBoolean("pomodoroBreak", false)
+                .putBoolean("studyFocusOn", false)
+                .putBoolean("studyTimerRunning", false)
+            if (keepPin.isNotEmpty()) e.putString("settingsPinHash", keepPin)
+            e.commit()
+            synchronized(this) {
+                bagCacheRaw = null; sitesCacheRaw = null; limitsCacheRaw = null
+                openLimitsCacheRaw = null; routinesCacheRaw = null
+            }
             scheduleRoutines(c)
+            FocusService.stop(c); FloatingTimerService.sync(c)
             true
         } catch (_: Exception) { false }
     }
+
 }
 
 object Apps {
@@ -728,13 +1764,23 @@ object Apps {
         cachedDialer = v; return v
     }
     fun defaultSms(c: Context): String? = try { Telephony.Sms.getDefaultSmsPackage(c) } catch (_: Exception) { null }
-    fun label(c: Context, pkg: String): String = try { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+    private val labelCache = mutableMapOf<String, String>()
+    fun label(c: Context, pkg: String): String = synchronized(labelCache) {
+        labelCache[pkg]?.let { return@synchronized it }
+        val v = try {
+            c.packageManager.getApplicationLabel(
+                c.packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) { pkg }
+        if (labelCache.size > 256) labelCache.clear()
+        labelCache[pkg] = v; v
+    }
     private val iconCache = mutableMapOf<String, Drawable?>()
     fun icon(c: Context, pkg: String): Drawable? = synchronized(iconCache) {
         // Cache strictly by package, but never hand out the shared
         // cached Drawable itself: AndroidView/ImageView can keep or
         // mutate drawable state, which made one app show another
         // app's icon in shifting lists. Each caller gets its own copy.
+        if (iconCache.size > 64) iconCache.clear()
         if (pkg !in iconCache) iconCache[pkg] =
             try { c.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
         val cached = iconCache[pkg] ?: return@synchronized null
@@ -747,39 +1793,89 @@ object Apps {
             .map { it.activityInfo.packageName }.distinct().filter { it != c.packageName }
             .map { AppInfo(it, label(c, it)) }.sortedBy { it.label.lowercase() }
     }
-    /** Last app moved to foreground (Usage access). Independent of the
-     *  accessibility window list, which some OEMs return empty/rootless
-     *  for the launcher — that hole let Home stay open during a lock. */
+    /**
+     * Current foreground app from UsageStats. Independent of the
+     * accessibility window list, which some OEMs return empty/rootless
+     * for the launcher — that hole let Home stay open during a lock.
+     * Two tiers (audit #5): a recent-events window first; if that is
+     * empty (app already open long before the lock started), a wide
+     * window that tracks foreground/background pairs, throttled so
+     * the watchdog cannot hammer UsageStats on a 3GB phone.
+     */
+    @Volatile private var fgCachePkg = ""
+    @Volatile private var fgCacheAt = 0L
+    @Volatile private var fgWideAt = 0L
     fun foregroundByUsage(c: Context): String {
-        return try {
-            val usm = c.getSystemService(UsageStatsManager::class.java) ?: return ""
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 4000, now)
-            val e = UsageEvents.Event()
+        val now = System.currentTimeMillis()
+        if (now - fgCacheAt < 400) return fgCachePkg
+        val usm = try { c.getSystemService(UsageStatsManager::class.java) }
+            catch (_: Exception) { null } ?: return ""
+        fun scan(fromMs: Long): String {
             var pkg = ""
-            while (events.hasNextEvent()) {
-                events.getNextEvent(e)
-                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
-                    e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                    e.packageName?.let { if (it.isNotEmpty()) pkg = it }
+            try {
+                val events = usm.queryEvents(fromMs, now)
+                val e = UsageEvents.Event()
+                var guard = 0
+                while (events.hasNextEvent() && guard++ < 20000) {
+                    events.getNextEvent(e)
+                    val ep = e.packageName ?: continue
+                    if (ep.isEmpty()) continue
+                    when (e.eventType) {
+                        UsageEvents.Event.MOVE_TO_FOREGROUND,
+                        UsageEvents.Event.ACTIVITY_RESUMED -> pkg = ep
+                        UsageEvents.Event.MOVE_TO_BACKGROUND,
+                        UsageEvents.Event.ACTIVITY_PAUSED,
+                        UsageEvents.Event.ACTIVITY_STOPPED ->
+                            if (ep == pkg) pkg = ""
+                    }
                 }
+            } catch (_: Exception) {}
+            return pkg
+        }
+        var pkg = scan(now - 15000)
+        if (pkg.isEmpty() && now - fgWideAt >= 2000) {
+            fgWideAt = now
+            pkg = scan(now - 2 * 3600000L)
+            if (pkg.isEmpty()) {
+                // Last resort: most recently used app today.
+                try {
+                    val cal = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    }
+                    pkg = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY,
+                        cal.timeInMillis, now)
+                        .filter { it.packageName != c.packageName }
+                        .maxByOrNull { it.lastTimeUsed }?.packageName ?: ""
+                } catch (_: Exception) {}
             }
-            pkg
-        } catch (_: Exception) { "" }
+        }
+        fgCachePkg = pkg; fgCacheAt = now
+        return pkg
     }
-    @Volatile private var usageCachePkg = ""
-    @Volatile private var usageCacheAt = 0L
-    @Volatile private var usageCacheMs = 0L
+    private val usageCache = mutableMapOf<String, Pair<Long, Long>>()
+    /**
+     * Today's foreground ms for [pkg], or -1 when Usage access is off
+     * (unknown — callers must not treat that as "0 used", audit #22).
+     */
     fun usageTodayMs(c: Context, pkg: String): Long {
+        if (!Perms.usage(c)) return -1L
         val nowMs = System.currentTimeMillis()
-        if (pkg == usageCachePkg && nowMs - usageCacheAt < 4000) return usageCacheMs
+        synchronized(usageCache) {
+            usageCache[pkg]?.let { (at, v) ->
+                if (nowMs - at < 4000) return v
+            }
+        }
         val v = try {
-            val usm = c.getSystemService(UsageStatsManager::class.java) ?: return 0
+            val usm = c.getSystemService(UsageStatsManager::class.java) ?: return -1L
             val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
             usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
                 .filter { it.packageName == pkg }.sumOf { it.totalTimeInForeground }
-        } catch (_: Exception) { 0 }
-        usageCachePkg = pkg; usageCacheAt = nowMs; usageCacheMs = v
+        } catch (_: Exception) { -1L }
+        synchronized(usageCache) {
+            if (usageCache.size > 64) usageCache.clear()
+            usageCache[pkg] = nowMs to v
+        }
         return v
     }
     // Cached package roles: accessibility events arrive far too often to
@@ -838,6 +1934,80 @@ object Apps {
         if (pkg in knownBrowsers) return true
         refreshRoles(c); return pkg in browserPkgs
     }
+    /** TWA / PWA-wrapper package (e.g. app.pages.mcqix.twa): the app
+     *  itself runs inside a browser, so its foreground package may be
+     *  Chrome/a custom tab instead of the wrapper. */
+    fun isTwaLike(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p.endsWith(".twa") || ".twa." in p || p.endsWith(".pwa")
+    }
+    /**
+     * Is [pkg] allowed as a Bag app? Bag fully usable except Sleep
+     * (audit #28), including the MCQix-in-Bag case: a PWA/TWA in the
+     * Bag (or a browser in the Bag) makes the hosting browser exempt,
+     * because the PWA's foreground package IS the browser. Trade-off,
+     * documented: with a TWA/browser in the Bag, that browser is
+     * usable during a lock — that is what "Bag fully usable" means
+     * for a web app. Sleep never uses this exemption.
+     */
+    fun isBagExempt(c: Context, pkg: String, bag: Set<String> = Prefs.bag(c)): Boolean {
+        if (pkg in bag) return true
+        if (bag.isEmpty() || !isBrowser(c, pkg)) return false
+        return bag.any { it == pkg || isBrowser(c, it) || isTwaLike(it) }
+    }
+    /**
+     * A blocked host that belongs to a Bag web app is never
+     * website-blocked: host tokens matching a Bag package/label token
+     * (mcqix.pages.dev vs app.pages.mcqix.twa / label "MCQix").
+     */
+    fun bagHostExempt(c: Context, host: String,
+                      bag: Set<String> = Prefs.bag(c)): Boolean {
+        if (bag.isEmpty()) return false
+        val h = Prefs.normalizeSite(host)
+        val hostTokens = h.split(".").filter { it.length >= 3 }.toSet()
+        if (hostTokens.isEmpty()) return false
+        return bag.any { pkg ->
+            val pkgTokens = pkg.lowercase().split(".")
+                .filter { it.length >= 3 && it !in setOf("com", "app", "apps", "twa", "pwa", "android", "pages", "dev") }
+                .toSet()
+            val labelTokens = label(c, pkg).lowercase()
+                .split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }.toSet()
+            // A distinctive token (not a generic host word) in common.
+            (pkgTokens + labelTokens).any { it in hostTokens }
+        }
+    }
+    /**
+     * Surfaces that can delete BlockOn or switch its permissions off:
+     * Settings, uninstallers, permission screens, OEM security /
+     * phone managers and app stores (audit #10: Huawei Phone Manager
+     * com.huawei.systemmanager, AppGallery, Honor equivalents).
+     */
+    fun isEscapePackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p in escapePkgs || p.endsWith(".settings") ||
+            p.contains("packageinstaller") || p.contains("uninstall") ||
+            p.contains("permissioncontroller") || p.contains("securitycenter") ||
+            p.contains("systemmanager") || p.contains("appmanager") ||
+            p.contains("devicecare") || p.contains("phonemanager") ||
+            p.contains("safecenter") || p.contains("permissionmanager")
+    }
+    private val escapePkgs = setOf(
+        "com.android.settings", "com.google.android.settings",
+        "com.samsung.android.settings", "com.miui.securitycenter",
+        "com.huawei.systemmanager", "com.hihonor.systemmanager",
+        "com.honor.systemmanager", "com.huawei.appmarket",
+        "com.hihonor.appmarket", "com.honor.appmarket",
+        "com.huawei.securitycenter", "com.hihonor.securitycenter",
+        "com.android.vending", "com.sec.android.app.samsungapps",
+        "com.xiaomi.market", "com.oppo.market", "com.heytap.market",
+        "com.vivo.appstore", "com.bbk.appstore", "com.transsion.store",
+        "com.samsung.android.lool", "com.samsung.android.sm",
+        "com.coloros.safecenter", "com.oppo.safe",
+        "com.vivo.permissionmanager", "com.iqoo.secure",
+        "com.transsion.phonemanager", "com.transsion.security",
+        "com.motorola.ccc.devicemanagement", "com.asus.mobilemanager",
+        "com.oneplus.security", "com.realme.securitycenter"
+    )
     /**
      * Gallery / photo-picker / file-picker surfaces. During a strict
      * session these return to the session like any non-bag app (a bag
@@ -863,7 +2033,8 @@ object Apps {
         "com.google.android.apps.nexuslauncher", "com.android.launcher3",
         "com.android.launcher", "com.sec.android.app.launcher",
         "com.samsung.android.app.launcher", "com.miui.home",
-        "com.huawei.android.launcher", "com.oneplus.launcher",
+        "com.huawei.android.launcher", "com.hihonor.android.launcher",
+        "com.honor.android.launcher", "com.oneplus.launcher",
         "com.oppo.launcher", "com.coloros.launcher", "com.heytap.launcher",
         "com.vivo.launcher", "com.iqoo.launcher", "com.transsion.hilauncher",
         "com.transsion.XOSLauncher", "com.microsoft.launcher",
@@ -903,7 +2074,8 @@ object Apps {
         "org.waterfox.android.release", "io.github.forkmaintainers.iceraven",
         "org.mozilla.fennec_fdroid", "us.spotco.fennec_dos", "mark.via.gp",
         "com.mycompany.app.soulbrowser", "com.alohabrowser.alohalite",
-        "com.transsion.phoenix", "com.huawei.browser", "com.mi.globalbrowser",
+        "com.transsion.phoenix", "com.huawei.browser", "com.hihonor.browser",
+        "com.honor.browser", "com.mi.globalbrowser",
         "com.xiaomi.browser", "com.heytap.browser", "com.coloros.browser",
         "com.vivo.browser", "com.samsung.android.app.sbrowseredge",
         "com.qwant.liberty", "com.naver.whale", "jp.hazuki.yuzubrowser",
@@ -964,9 +2136,20 @@ object Apps {
 object Perms {
     fun accessibility(c: Context): Boolean {
         val enabled = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return enabled.split(":").any { it.contains(c.packageName) }
+        return enabled.split(":").any {
+            it.substringBefore("/").trim() == c.packageName
+        }
     }
+    @Volatile private var usageCacheAt = 0L
+    @Volatile private var usageCacheVal = false
     fun usage(c: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - usageCacheAt < 5000) return usageCacheVal
+        val v = usageUncached(c)
+        usageCacheAt = now; usageCacheVal = v
+        return v
+    }
+    private fun usageUncached(c: Context): Boolean {
         return try {
             val appOps = c.getSystemService(AppOpsManager::class.java) ?: return false
             val mode = if (Build.VERSION.SDK_INT >= 29) appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), c.packageName)
@@ -1027,8 +2210,8 @@ object Notify {
     fun sessionNotification(c: Context, text: String): Notification {
         channel(c)
         val pi = PendingIntent.getActivity(c, 7, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon).setColor(Ocean.Orange.toArgb()).setColor(Ocean.Orange.toArgb())
-            .setContentTitle("BlockOn dive").setContentText(text).setContentIntent(pi).setOngoing(true).build()
+        return NotificationCompat.Builder(c, "blockon").setSmallIcon(R.drawable.ic_stat_blockon).setColor(Ocean.Orange.toArgb())
+            .setContentTitle("BlockOn focus").setContentText(text).setContentIntent(pi).setOngoing(true).build()
     }
 }
 

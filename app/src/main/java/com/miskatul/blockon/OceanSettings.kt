@@ -111,9 +111,11 @@ private fun badgeLabel(min: Int): String = when {
     // and 30 for Monthly. No goal -> 2h/day fallback, said plainly.
     // Meet the creator is the focus card; Support stays below it.
     val ctx = LocalContext.current
+    var resumeTick by remember { mutableStateOf(0) }
+    OnResumeEffect { resumeTick++ }
     val goalMin = Prefs.getInt(ctx, "dailyGoalMin", 0)
     val targetMin = if (goalMin > 0) goalMin else 120
-    val rows = remember(targetMin) {
+    val rows = remember(targetMin, resumeTick) {
         fun studySum(days: Int): Long = (0 until days).sumOf { offset ->
             val c = Calendar.getInstance().apply { add(Calendar.DATE, -offset) }
             Prefs.dailyMs(ctx, Prefs.dayKey(c.timeInMillis), true)
@@ -125,9 +127,26 @@ private fun badgeLabel(min: Int): String = when {
                 })
         }
     }
-    val unlockedCount = rows.sumOf { (_, totalMs, thresholds) ->
-        thresholds.count { totalMs >= it * 60000L }
+    // Earned badges stay earned: Daily/Weekly/Monthly totals are
+    // rolling windows, so persist unlocked badge ids ("Daily-0"...)
+    // in "achievementUnlocked" and union with what totals earn now.
+    var persistedBadges by remember(resumeTick) {
+        mutableStateOf(Prefs.getSet(ctx, "achievementUnlocked"))
     }
+    val earnedNow = rows.flatMap { (label, totalMs, thresholds) ->
+        thresholds.mapIndexedNotNull { tier, need ->
+            if (totalMs >= need * 60000L) "$label-$tier" else null
+        }
+    }.toSet()
+    LaunchedEffect(earnedNow) {
+        val merged = persistedBadges + earnedNow
+        if (merged.size != persistedBadges.size) {
+            Prefs.setSet(ctx, "achievementUnlocked", merged)
+            persistedBadges = merged.toMutableSet()
+        }
+    }
+    val unlockedBadges = persistedBadges + earnedNow
+    val unlockedCount = unlockedBadges.size.coerceAtMost(12)
     val periodIcons = listOf(Icons.Filled.Whatshot, Icons.Filled.DateRange,
         Icons.Filled.CalendarMonth)
     Column(Modifier.fillMaxSize()) {
@@ -163,7 +182,10 @@ private fun badgeLabel(min: Int): String = when {
             }
             // One compact card per period: label + progress left, medals right.
             rows.forEachIndexed { index, (label, totalMs, thresholds) ->
-                val nextNeed = thresholds.firstOrNull { totalMs < it * 60000L }
+                val nextNeed = thresholds.withIndex()
+                    .firstOrNull { (tier, need) ->
+                        totalMs < need * 60000L && "$label-$tier" !in unlockedBadges
+                    }?.value
                 val progress = if (nextNeed == null) 1f
                     else (totalMs.toFloat() / (nextNeed * 60000f)).coerceIn(0f, 1f)
                 Row(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp))
@@ -194,7 +216,8 @@ private fun badgeLabel(min: Int): String = when {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         thresholds.forEachIndexed { tier, needMin ->
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                AchievementBadge(label, needMin, totalMs >= needMin * 60000L, tier)
+                                AchievementBadge(label, needMin,
+                                    "$label-$tier" in unlockedBadges, tier)
                             }
                         }
                     }
@@ -253,8 +276,9 @@ private fun badgeLabel(min: Int): String = when {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange,
-                modifier = Modifier.size(28.dp).clickable { onBack() })
+            Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(28.dp))
+            }
             Spacer(Modifier.width(12.dp)); T("Support BlockOn", 24, Ocean.Text, true)
         }
         CompactCardO {
@@ -268,12 +292,12 @@ private fun badgeLabel(min: Int): String = when {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            T("How: 1. Copy the number  2. Open Send Money  3. Paste, enter any amount, confirm.",
+            T("How: 1. Copy the number  2. Open the app or dial the code  3. Send Money, paste, enter any amount, confirm.",
                 13, Ocean.Orange, true)
         }
         SupportCard("bKash", "*247#", "com.bKash.customerapp")
         SupportCard("Nagad", "*167#", "com.konasl.nagad")
-        SupportCard("Rocket", "*322#", null)
+        SupportCard("Rocket", "*322#", "com.dbbl.mbs.apps.main")
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
@@ -304,6 +328,13 @@ private fun badgeLabel(min: Int): String = when {
             }
             val launch = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
             if (launch != null) SmallBtn("Open $method app", Ocean.Orange) { ctx.startActivity(launch) }
+            // USSD is a real control: opens the dialer with the code filled.
+            SmallBtn("Dial $code", Ocean.Orange) {
+                try {
+                    ctx.startActivity(Intent(Intent.ACTION_DIAL,
+                        Uri.parse("tel:" + Uri.encode(code))))
+                } catch (_: Exception) { toast(ctx, "No dialer app found") }
+            }
         }
     }
 }
@@ -316,8 +347,9 @@ private fun badgeLabel(min: Int): String = when {
         .padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange,
-                modifier = Modifier.size(26.dp).clickable { onBack() })
+            Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(26.dp))
+            }
             Spacer(Modifier.width(12.dp))
             Column {
                 T("About developer", 20, Ocean.Text, true)
@@ -405,25 +437,26 @@ private fun badgeLabel(min: Int): String = when {
                 Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange, modifier = Modifier.size(22.dp))
             }
         }
-        T("BlockOn 4.27.0 · Break your addiction", 12, Ocean.Muted,
+        T("BlockOn ${BuildConfig.VERSION_NAME} · Break your addiction", 12, Ocean.Muted,
             modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 @Composable fun GuidePage(onBack: () -> Unit) {
     val steps = listOf(
-        "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus dive; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the ◎ floating icon over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
-        "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during a dive.",
-        "Shield" to "Routines, app limits with Cycle (type Use up to 30 min, Pause up to 10 min; app limit reached = fully off till tomorrow), websites, Reels/Shorts with its own Cycle, and the 5-second pause. Routines, websites and Reels/Shorts block in Strict mode, even outside a dive.",
+        "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus session; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the floating back-to-focus pill over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
+        "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during focus.",
+        "Shield" to "Routines, app limits with Cycle (type Use up to 30 min, Pause up to 10 min; app limit reached = fully off till tomorrow), websites, Reels/Shorts with its own Cycle, and the 5-second pause. Routines, websites and Reels/Shorts block even outside a focus session.",
         "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
         "Achievement" to "Daily, weekly and monthly study badges from your daily goal — the top daily badge is your daily target. Meet the creator and Support live here.",
-        "Landscape timer" to "Flip clock for study and focus. Controls hide; tap to show them.")
+        "Study Table" to "Landscape flip timer for study and focus. Tap to show Stop & Save; it hides again.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange,
-                modifier = Modifier.size(26.dp).clickable { onBack() })
+            Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(26.dp))
+            }
             Spacer(Modifier.width(12.dp)); T("App guide", 22, Ocean.Text, true)
         }
         steps.forEach { (t, d) -> CompactCardO { T(t, 15, Ocean.Orange, true); T(d, 13, Ocean.Muted) } }
@@ -469,15 +502,21 @@ private fun badgeLabel(min: Int): String = when {
         } catch (_: Exception) { toast(ctx, "Export failed") }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) try {
+        if (uri != null && lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
+        else if (uri != null) try {
             val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: ""
             if (Prefs.importJson(ctx, text)) { toast(ctx, "Backup imported"); bump() } else toast(ctx, "Invalid backup file")
         } catch (_: Exception) { toast(ctx, "Import failed") }
     }
+    var resumeTick by remember { mutableStateOf(0) }
+    OnResumeEffect { resumeTick++ } // permission states refresh on return
+    val settingsLocked = lockRunning(ctx)
+    if (resumeTick < 0) T("", 1)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange,
-                modifier = Modifier.size(26.dp).clickable { onBack() })
+            Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(26.dp))
+            }
             Spacer(Modifier.width(12.dp)); T("Settings", 24, Ocean.Text, true)
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -485,9 +524,20 @@ private fun badgeLabel(min: Int): String = when {
             CompactCardO {
                 val names = listOf("Accessibility", "Usage access", "Display over other apps",
                     "Notifications", "Alarms and reminders", "Battery unrestricted")
+                val whys = listOf("Blocks apps, websites and Reels",
+                    "App limits and foreground check", "Lock cover over Home",
+                    "Session and routine alerts", "Routines start and end on time",
+                    "Stops the phone killing BlockOn")
                 val states = Perms.all(ctx)
+                val missingCritical = names.take(3).filterIndexed { i, _ -> !states[i] }
+                if (missingCritical.isNotEmpty()) {
+                    T("⚠ Blocking is off — allow: ${missingCritical.joinToString(", ")}",
+                        14, Ocean.DeepOrange, true)
+                    Spacer(Modifier.height(6.dp))
+                }
                 names.forEachIndexed { i, name ->
-                    CompactRow(name, if (states[i]) "Allowed ✓" else "Not allowed") {
+                    CompactRow(name, if (states[i]) "${whys[i]} · Allowed ✓"
+                                     else "${whys[i]} · Not allowed") {
                         if (!states[i]) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, i) }
                         else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
                     }
@@ -529,11 +579,17 @@ private fun badgeLabel(min: Int): String = when {
                     val cal = Calendar.getInstance(); if (examMs > 0) cal.timeInMillis = examMs
                     DatePickerDialog(ctx, { _, y, m, d ->
                         examMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
-                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
+                        datePicker.minDate = Calendar.getInstance().apply {
+                            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                    }.show()
                 }
                 if (examMs > 0) {
                     Spacer(Modifier.height(6.dp))
-                    val days = ((examMs - System.currentTimeMillis()) / 86400000).toInt()
+                    // Same calendar-day calc as the header pill.
+                    val days = examDaysLeft(examMs)
                     T(when {
                         days < 0 -> "Exam date passed"
                         days == 0 -> "${examName.ifBlank { "Exam" }} is today"
@@ -543,7 +599,7 @@ private fun badgeLabel(min: Int): String = when {
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PrimaryBtn("Save exam", Modifier.weight(1f)) {
+                    GhostBtn("Save exam", Modifier.weight(1f), Ocean.Orange) {
                         if (examMs <= 0) toast(ctx, "Pick the exam date first")
                         else {
                             Prefs.setStr(ctx, "examName", examName.trim())
@@ -561,9 +617,9 @@ private fun badgeLabel(min: Int): String = when {
             T("Security", 16, Ocean.Orange, true)
             CompactCardO {
                 if (Prefs.pinHash(ctx).isEmpty())
-                    PrimaryBtn("Set 4-digit PIN", Modifier.fillMaxWidth()) { showPin = "set" }
+                    GhostBtn("Set 4-digit PIN", Modifier.fillMaxWidth(), Ocean.Orange) { showPin = "set" }
                 else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PrimaryBtn("Change PIN", Modifier.weight(1f)) { showPin = "set" }
+                    GhostBtn("Change PIN", Modifier.weight(1f), Ocean.Orange) { showPin = "set" }
                     SmallBtn("Remove PIN", Ocean.Danger) { showPin = "remove" }
                 }
             }
@@ -588,17 +644,23 @@ private fun badgeLabel(min: Int): String = when {
             CompactCardO {
                 T("Everything in one file — save it to Google Drive free, import anytime.", 14, Ocean.Muted)
                 Spacer(Modifier.height(10.dp))
+                if (settingsLocked) {
+                    T("🔒 Import and reset are locked while routine / focus is running.",
+                        13, Ocean.Orange, true)
+                    Spacer(Modifier.height(10.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryBtn("Export backup", Modifier.weight(1f)) { exportLauncher.launch("blockon-backup.json") }
+                    GhostBtn("Export backup", Modifier.weight(1f), Ocean.Orange) { exportLauncher.launch("blockon-backup.json") }
                     GhostBtn("Import backup", Modifier.weight(1f), Ocean.Orange) {
-                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                        if (settingsLocked) toast(ctx, "Locked while routine / focus is running")
+                        else importLauncher.launch(arrayOf("application/json", "text/plain"))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                if (Prefs.sessionActive(ctx)) T("Reset is not available during a Strict dive.", 13, Ocean.Orange, true)
-                else {
-                    HoldButton("Hold to reset all data", 3, danger = true, heightDp = 46) {
-                        Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack()
+                if (!settingsLocked) {
+                    HoldButton("Hold to reset all data", 3, danger = true, heightDp = 48) {
+                        if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
+                        else { Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack() }
                     }
                 }
             }
@@ -608,7 +670,7 @@ private fun badgeLabel(min: Int): String = when {
                 CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
                 CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
                 CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", "4.27.0") {}
+                CompactRow("Version", BuildConfig.VERSION_NAME) {}
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -619,9 +681,18 @@ private fun badgeLabel(min: Int): String = when {
 @Composable fun PinSheet(mode: String, onDone: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var pin by remember { mutableStateOf("") }
+    var firstPin by remember { mutableStateOf("") } // set mode: enter twice
     var error by remember { mutableStateOf("") }
-    Sheet(when (mode) { "set" -> "Set 4-digit PIN"; "remove" -> "Enter PIN to remove"; else -> "Enter PIN" },
-        { onDone(false) }) {
+    Sheet(when {
+            mode == "set" && firstPin.isEmpty() -> "Set 4-digit PIN"
+            mode == "set" -> "Confirm PIN"
+            mode == "remove" -> "Enter PIN to remove"
+            else -> "Enter PIN"
+        }, { onDone(false) }) {
+        if (mode == "set") T(
+            if (firstPin.isEmpty()) "Enter a new PIN, then enter it again to confirm."
+            else "Enter the same PIN again.", 13, Ocean.Muted,
+            modifier = Modifier.align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             repeat(4) { i ->
                 Box(Modifier.size(16.dp).clip(CircleShape)
@@ -643,7 +714,16 @@ private fun badgeLabel(min: Int): String = when {
                                     pin += d
                                     if (pin.length == 4) {
                                         when (mode) {
-                                            "set" -> { Prefs.setPin(ctx, pin); toast(ctx, "PIN set"); onDone(true) }
+                                            "set" -> when {
+                                                firstPin.isEmpty() -> { firstPin = pin; pin = ""; error = "" }
+                                                pin == firstPin -> {
+                                                    Prefs.setPin(ctx, pin); toast(ctx, "PIN set"); onDone(true)
+                                                }
+                                                else -> {
+                                                    error = "PINs did not match — start again"
+                                                    firstPin = ""; pin = ""
+                                                }
+                                            }
                                             "remove" -> if (Prefs.checkPin(ctx, pin)) {
                                                 Prefs.setPin(ctx, ""); toast(ctx, "PIN removed"); onDone(true)
                                             } else { error = "Wrong PIN"; pin = "" }

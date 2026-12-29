@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -101,7 +103,7 @@ fun BellIcon(modifier: Modifier = Modifier, color: Color = Ocean.Text) {
 }
 
 /**
- * Porthole time dial. Drag around the ring to change minutes; a tap anywhere
+ * Focus time dial. Drag around the ring to change minutes; a tap anywhere
  * on the dial calls [onTap] (callers open the hours/minutes picker).
  * Centre shows hours and minutes with a label under each — no zone name,
  * no tap-to-type text.
@@ -117,8 +119,11 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
         val t by rememberInfiniteTransition(label = "wave").animateFloat(0f, 2f * PI.toFloat(),
             infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase"); t
     } else 0f
-    val level by animateFloatAsState((minutes / 180f).coerceIn(0.08f, 0.9f), label = "level")
+    val level by animateFloatAsState(
+        (minutes.toFloat() / maxMinutes.coerceAtLeast(1)).coerceIn(0.08f, 0.9f), label = "level")
     Box(modifier
+        .semantics { contentDescription =
+            "Focus time ${minutes / 60} hours ${minutes % 60} minutes. Drag to change, tap to type." }
         .pointerInput(maxMinutes) {
             var last = 0f; var value = 0f; var sent = 0
             fun angle(p: Offset) = atan2(p.y - size.height / 2f, p.x - size.width / 2f) * 180f / PI.toFloat()

@@ -22,10 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -75,13 +75,14 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Onboarding: welcome → 3 short slides → 6 permission guideline steps → Home.
+ * Onboarding: welcome → 3 short slides → 6 permission guideline steps →
+ * one optional uninstall-protection (Device Admin) step → Home.
  * No bag choice, no first-dive step. "Skip setup" (small, themed) goes
  * straight Home from anywhere; each permission can be skipped on its own.
  */
 @Composable fun Onboarding(done: () -> Unit) {
     val ctx = LocalContext.current
-    var step by remember { mutableStateOf(Prefs.getInt(ctx, "onboardStep", 0).coerceIn(0, 9)) }
+    var step by remember { mutableStateOf(Prefs.getInt(ctx, "onboardStep", 0).coerceIn(0, 10)) }
     var backwards by remember { mutableStateOf(false) }
     fun go(n: Int) { backwards = n < step; step = n; Prefs.setInt(ctx, "onboardStep", n) }
     fun finish() { Prefs.setBool(ctx, "onboardDone", true); Prefs.setInt(ctx, "onboardStep", 0); done() }
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(if (step in 4..9) 10.dp else 56.dp))
+                Spacer(Modifier.height(if (step in 4..10) 10.dp else 56.dp))
                 when {
                     step == 0 -> {
                         LogoImage(104); Spacer(Modifier.height(18.dp))
@@ -104,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     }
                     step in 1..3 -> {
                         val slides = listOf(
-                            Triple(Icons.Filled.Shield, "Block distractions", "Start a dive and distracting apps stay blocked until it ends. Calls and your bag apps always work."),
+                            Triple(Icons.Filled.Shield, "Block distractions", "Start a focus session and distracting apps stay blocked until it ends. Calls and your bag apps always work."),
                             Triple(Icons.Filled.MenuBook, "Track your study", "Streaks, an exam countdown and a flip table timer for study sessions."),
                             Triple(Icons.Filled.EmojiEvents, "Earn achievements", "Every study hour builds your streak and unlocks new achievements."))
                         val s = slides[step - 1]
@@ -120,11 +121,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     else -> PermissionStep(step - 4, autoAdvance = !backwards,
-                        onNext = { if (step >= 9) finish() else go(step + 1) })
+                        onNext = { if (step >= 10) finish() else go(step + 1) })
                 }
             }
             when {
-                step == 0 -> PrimaryBtn("Let's dive", Modifier.fillMaxWidth()) { go(1) }
+                step == 0 -> PrimaryBtn("Let's start", Modifier.fillMaxWidth()) { go(1) }
                 step in 1..3 -> PrimaryBtn(if (step == 3) "Set up permissions" else "Continue", Modifier.fillMaxWidth()) { go(step + 1) }
                 else -> { /* permission steps carry their own Allow / Skip */ }
             }
@@ -135,27 +136,30 @@ class MainActivity : ComponentActivity() {
 
 @Composable fun PermissionStep(index: Int, autoAdvance: Boolean, onNext: () -> Unit) {
     val ctx = LocalContext.current
-    val names = listOf("Accessibility", "Usage access", "Display over other apps", "Notifications", "Alarms and reminders", "Battery unrestricted")
+    val names = listOf("Accessibility", "Usage access", "Display over other apps", "Notifications", "Alarms and reminders", "Battery unrestricted", "Uninstall protection")
     val reasons = listOf(
         "BlockOn reads which app or website is on screen so it can block distractions. Nothing leaves your phone.",
         "See how long you use apps, so daily limits work.",
         "Show the calm block screen over distracting apps.",
         "Session, routine and break alerts.",
         "Routines and sessions end on time, even when the phone sleeps.",
-        "Keep BlockOn running in the background so blocking does not stop.")
+        "Keep BlockOn running in the background so blocking does not stop.",
+        "Optional: stops BlockOn being uninstalled during focus. You can switch it off in Settings any time outside a session.")
     val guides = listOf(
         listOf("Tap Allow below.", "Tap Installed apps, then BlockOn.", "Turn the switch on and confirm Allow.", "Come back here — this step finishes by itself."),
         listOf("Tap Allow below.", "Find BlockOn in the list and tap it.", "Turn on Allow usage access.", "Come back here — this step finishes by itself."),
         listOf("Tap Allow below.", "Turn on Allow display over other apps for BlockOn.", "Come back here — this step finishes by itself."),
         listOf("Tap Allow below.", "Turn on Allow notifications for BlockOn.", "Come back here — this step finishes by itself."),
         listOf("Tap Allow below.", "Turn on Allow setting alarms and reminders for BlockOn.", "Come back here — this step finishes by itself."),
-        listOf("Tap Allow below.", "In the system dialog, tap Allow so BlockOn can run unrestricted.", "Come back here — this step finishes by itself."))
-    var granted by remember(index) { mutableStateOf(Perms.all(ctx)[index]) }
+        listOf("Tap Allow below.", "In the system dialog, tap Allow so BlockOn can run unrestricted.", "Come back here — this step finishes by itself."),
+        listOf("Tap Allow below.", "Tap Activate this device admin app.", "Come back here — this step finishes by itself. Skipping is fine too."))
+    var granted by remember(index) { mutableStateOf(
+        if (index == 6) Perms.deviceAdmin(ctx) else Perms.all(ctx)[index]) }
     var awaitingReturn by remember(index) { mutableStateOf(false) }
     var advanced by remember(index) { mutableStateOf(false) }
     val next by rememberUpdatedState(onNext)
     fun checkAndAdvance() {
-        granted = Perms.all(ctx)[index]
+        granted = if (index == 6) Perms.deviceAdmin(ctx) else Perms.all(ctx)[index]
         if (granted && !advanced && (awaitingReturn || autoAdvance)) { advanced = true; next() }
     }
     // Auto-next on return: lifecycle resume + short polling while waiting.
@@ -169,7 +173,7 @@ class MainActivity : ComponentActivity() {
     }
     LaunchedEffect(index) {
         delay(600); checkAndAdvance() // already allowed before onboarding: skip ahead
-        while (true) { delay(700); checkAndAdvance() }
+        while (!advanced) { delay(700); checkAndAdvance() }
     }
     ShieldMark(Modifier.size(84.dp), if (granted) Ocean.DeepOrange else Ocean.Orange)
     Spacer(Modifier.height(14.dp))
@@ -204,17 +208,17 @@ class MainActivity : ComponentActivity() {
         // already have set `advanced`, and finish() is idempotent, so a tap
         // here must never be a dead button.
         PrimaryBtn("Continue", Modifier.fillMaxWidth()) {
-            if (!advanced || index == 5) { advanced = true; onNext() }
+            if (!advanced || index >= 5) { advanced = true; onNext() }
         }
     } else {
-        PrimaryBtn("Allow", Modifier.fillMaxWidth()) { awaitingReturn = true; openPermission(ctx, index) }
+        PrimaryBtn(if (index == 6) "Allow (optional)" else "Allow", Modifier.fillMaxWidth()) { awaitingReturn = true; openPermission(ctx, index) }
         Spacer(Modifier.height(12.dp))
-        SmallBtn("Skip this permission", Ocean.Muted) {
-            if (!advanced || index == 5) { advanced = true; onNext() }
+        SmallBtn(if (index == 6) "Skip — optional" else "Skip this permission", Ocean.Muted) {
+            if (!advanced || index >= 5) { advanced = true; onNext() }
         }
     }
     Spacer(Modifier.height(12.dp))
-    T("Permission ${index + 1} of 6", 13, Ocean.Muted)
+    T(if (index < 6) "Permission ${index + 1} of 6" else "Optional last step", 13, Ocean.Muted)
 }
 
 fun openPermission(ctx: android.content.Context, index: Int) {
@@ -243,31 +247,6 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
 }
 
-@Composable fun ExamRow() {
-    val ctx = LocalContext.current
-    var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
-    val examName = Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }
-    OceanCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("$examName countdown", 16, Ocean.Text, true)
-                T(if (examMs <= 0) "No exam date set" else {
-                    val days = ((examMs - System.currentTimeMillis()) / 86400000).toInt()
-                    when { days < 0 -> "Exam date passed"; days == 0 -> "Exam is today"; days == 1 -> "Exam in 1 day"; else -> "Exam in $days days" }
-                }, 14, Ocean.Muted)
-            }
-            GhostBtn(if (examMs <= 0) "Set date" else "Change") {
-                val cal = Calendar.getInstance(); if (examMs > 0) cal.timeInMillis = examMs
-                DatePickerDialog(ctx, { _, y, m, d ->
-                    val c = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }
-                    examMs = c.timeInMillis; Prefs.study(ctx).edit().putLong("examDateMs", examMs).apply()
-                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-            }
-            if (examMs > 0) { Spacer(Modifier.width(8.dp)); GhostBtn("Remove", color = Ocean.Danger) { examMs = 0; Prefs.study(ctx).edit().remove("examDateMs").apply() } }
-        }
-    }
-}
-
 @Composable fun BagEditor(onDone: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var bag by remember { mutableStateOf(Prefs.bag(ctx)) }
@@ -276,16 +255,29 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     val phone = Apps.defaultPhone(ctx)
     // Commit synchronously (not apply): select + Done must persist even
     // if the process dies right after, and Dive re-reads on close.
+    var lockTick by remember { mutableStateOf(0) }
+    OnResumeEffect { lockTick++ }
+    val bagLocked = remember(lockTick) { lockRunning(ctx) }
     fun saveBag(next: MutableSet<String>) {
+        // Bag cannot change while a routine/focus/study lock runs:
+        // adding a blocked app mid-lock would defeat the lock.
+        if (lockRunning(ctx)) {
+            toast(ctx, "Bag is locked while focus or a routine is running")
+            return
+        }
         bag = next
         Prefs.p(ctx).edit().putStringSet("bagApps", next.toSet()).commit()
     }
     if (onDone != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             T("Your bag · ${bag.size}/4", 17, Ocean.Text, true, Modifier.weight(1f))
-            PrimaryBtn("Done") { saveBag(bag); onDone() }
+            GhostBtn("Done") { saveBag(bag); onDone() }
         }
         Spacer(Modifier.height(12.dp))
+    }
+    if (bagLocked) {
+        T("Bag is locked while focus or a routine is running", 14, Ocean.DeepOrange, true)
+        Spacer(Modifier.height(10.dp))
     }
     // No card box: full-screen Bag page, previous layout.
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,6 +309,10 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         }
         Spacer(Modifier.height(6.dp))
     }
+    if (shown.isEmpty()) {
+        T(if (query.isBlank()) "No more apps to add." else "No apps match \"$query\".",
+            14, Ocean.Muted, modifier = Modifier.padding(vertical = 12.dp))
+    }
     if (onDone != null) { Spacer(Modifier.height(6.dp)); PrimaryBtn("Done", Modifier.fillMaxWidth()) { saveBag(bag); onDone() } }
 }
 
@@ -324,32 +320,63 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf("Focus") }
     var page by remember { mutableStateOf<String?>(null) } // Support, About, Settings, Guide
-    val sessionRunning = Prefs.sessionRunning(ctx)
+    var resumeTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // Re-read on every resume: returning from a Bag app must not leave
+    // a stale session/lock state on screen.
+    val sessionRunning = remember(resumeTick, refresh) { Prefs.sessionRunning(ctx) }
     var lockTick by remember { mutableStateOf(0) }
-    val studyLock = remember(lockTick, refresh) { Prefs.studyFocusBlocking(ctx) }
+    val studyLock = remember(lockTick, refresh, resumeTick) { Prefs.studyFocusBlocking(ctx) }
     var showSession by remember { mutableStateOf(sessionRunning) }
     // Congratulations that finished while user was in Bag/Home:
-    // show once on next BlockOn open, then clear (never stale).
-    var pendingCongrats by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    // rechecked on every resume and whenever a lock ends, shown once,
+    // and cleared only after it has actually been shown (Exit/dismiss)
+    // — never before, so it cannot be lost behind a lock screen.
+    // Pair is (text, isRoutine).
+    var pendingCongrats by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    fun checkPendingCongrats() {
+        if (pendingCongrats != null) return
         pendingCongrats = when {
             Prefs.sessionFinishedPending(ctx) -> {
                 val m = Prefs.lastSessionFinishedMinutes(ctx)
-                Prefs.clearSessionFinishedPending(ctx)
-                "$m min complete. Well done!"
+                (if (m > 0) "$m min complete. Well done!"
+                 else "Session complete. Well done!") to false
             }
             Prefs.routineFinishedPending(ctx) -> {
-                val n = Prefs.routineFinishedName(ctx)
-                Prefs.clearRoutineFinishedPending(ctx)
-                "$n routine complete. Well done!"
+                val n = Prefs.routineFinishedName(ctx).trim()
+                (if (n.isNotEmpty()) "$n routine complete. Well done!"
+                 else "Routine complete. Well done!") to true
             }
             else -> null
         }
     }
+    fun dismissCongrats() {
+        val p = pendingCongrats ?: return
+        if (p.second) Prefs.clearRoutineFinishedPending(ctx)
+        else Prefs.clearSessionFinishedPending(ctx)
+        pendingCongrats = null
+        checkPendingCongrats() // a second pending one shows next
+    }
     // Sleep routine: no homepage. Block screen (emergency key) instead.
-    var sleepTick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(5000); sleepTick++ } }
-    val sleepRoutine = remember(sleepTick) { Prefs.sleepRoutineActiveNow(ctx) }
+    // State, not a tick: an unchanged routine does not recompose the
+    // whole shell every 5 seconds.
+    var sleepRoutine by remember { mutableStateOf(Prefs.sleepRoutineActiveNow(ctx)) }
+    LaunchedEffect(resumeTick) {
+        while (true) {
+            sleepRoutine = Prefs.sleepRoutineActiveNow(ctx)
+            delay(5000)
+        }
+    }
+    LaunchedEffect(resumeTick, refresh, sessionRunning, studyLock, sleepRoutine?.id) {
+        checkPendingCongrats()
+    }
     if (sleepRoutine != null && !Prefs.emergencyUnlocked(ctx)) {
         LaunchedEffect(sleepRoutine.id) {
             try {
@@ -390,7 +417,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "About" -> AboutPage(onBack = { page = null }, onSupport = { page = "Support" })
                     page == "Settings" -> SettingsPage(onBack = { page = null }, onPage = { page = it }, bump = bump)
                     page == "Guide" -> GuidePage { page = null }
-                    // stay on the session screen after it ends so "Dive complete" can show
+                    // stay on the session screen after it ends so Congratulations can show
                     showSession || sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; lockTick++; bump() }, onSupport = { showSession = false; page = "Support" })
                     studyLock -> StudyFocusScreen(onStop = { lockTick++; bump() })
                     tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
@@ -405,10 +432,10 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         }
     }
     if (pendingCongrats != null && !sessionRunning && !studyLock) {
-        AlertDialog(onDismissRequest = { pendingCongrats = null }, containerColor = Ocean.Card,
+        AlertDialog(onDismissRequest = { dismissCongrats() }, containerColor = Ocean.Card,
             title = { T("Congratulations! 🎉", 22, Ocean.Text, true) },
-            text = { T(pendingCongrats!!, 15, Ocean.Muted) },
-            confirmButton = { PrimaryBtn("Exit") { pendingCongrats = null; bump() } })
+            text = { T(pendingCongrats!!.first, 15, Ocean.Muted) },
+            confirmButton = { PrimaryBtn("Exit") { dismissCongrats(); bump() } })
     }
 }
 
@@ -426,7 +453,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 val sel = tab == name
                 Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
                     .background(if (sel) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
-                    .clickable { onTab(name) },
+                    .clickable { onTab(name) }
+                    .semantics { contentDescription = name; selected = sel },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Icon(icon, name, tint = if (sel) Ocean.OnOrange else Ocean.Muted, modifier = Modifier.size(22.dp))
@@ -453,12 +481,19 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     var showExam by remember { mutableStateOf(false) }
     var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
     var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }) }
-    fun examDays(ms: Long): Int {
-        fun dayStart(v: Long) = Calendar.getInstance().apply {
-            timeInMillis = v; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        return ((dayStart(ms) - dayStart(System.currentTimeMillis())) / 86400000L).toInt()
+    // Refresh on resume: unread dot and exam pill must not go stale
+    // after Settings changes or a notification arriving in the background.
+    val headerLifecycle = LocalLifecycleOwner.current
+    DisposableEffect(headerLifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                unread = InboxStore.unread(ctx)
+                examMs = Prefs.study(ctx).getLong("examDateMs", 0)
+                examName = Prefs.getStr(ctx, "examName", "Exam").ifBlank { "Exam" }
+            }
+        }
+        headerLifecycle.lifecycle.addObserver(observer)
+        onDispose { headerLifecycle.lifecycle.removeObserver(observer) }
     }
     Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (title == "BlockOn") { LogoImage(30); Spacer(Modifier.width(8.dp)) }
@@ -466,9 +501,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         if (heart) {
             val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
-            Row(Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+            Row(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onPage("Support") }.padding(horizontal = 9.dp),
+                .clickable { onPage("Support") }
+                .semantics { contentDescription = "Support" }
+                .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
                     modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
@@ -478,23 +515,29 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             // Exam days pill, just left of the bell.
             val pillScale by animateFloatAsState(if (showExam) 1.08f else 1f,
                 tween(220), label = "examPill")
-            Row(Modifier.height(32.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
+            Row(Modifier.height(44.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { showExam = true }.padding(horizontal = 9.dp),
+                .clickable { showExam = true }
+                .semantics { contentDescription = "Exam countdown" }
+                .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 T("📅", 12); Spacer(Modifier.width(4.dp))
                 T(if (examMs <= 0) "Exam" else {
-                    val d = examDays(examMs)
-                    when { d < 0 -> "0d"; d == 0 -> "Today"; else -> "${d}d" }
+                    val d = examDaysLeft(examMs)
+                    when { d < 0 -> "Passed"; d == 0 -> "Today"; else -> "${d}d" }
                 }, 12, Ocean.Orange, true)
             }
             Spacer(Modifier.width(5.dp))
         }
-        Box(Modifier.size(36.dp).clickable {
+        Box(Modifier.size(48.dp).clickable {
             // Preview first: opening shows previews, nothing is marked
-            // read until a notification is tapped open.
+            // read until a notification (or its link) is tapped open.
             inboxItems = InboxStore.items(ctx); expandedId = null; showInbox = true
+            unread = inboxItems.count { !it.read }
+        }.semantics {
+            contentDescription =
+                if (unread > 0) "Notifications, $unread unread" else "Notifications"
         }, contentAlignment = Alignment.Center) {
             BellIcon(Modifier.size(24.dp))
             if (unread > 0) Box(Modifier.size(9.dp).clip(CircleShape).background(Ocean.Orange)
@@ -516,11 +559,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     .border(3.dp, Ocean.DeepOrange, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        T(if (dateMs <= 0) "📅" else "${examDays(dateMs).coerceAtLeast(0)}",
+                        val dLeft = if (dateMs <= 0) 0 else examDaysLeft(dateMs)
+                        T(when { dateMs <= 0 -> "📅"; dLeft < 0 -> "—"; else -> "$dLeft" },
                             if (dateMs <= 0) 34 else 38, Ocean.Orange, true)
-                        T(if (dateMs <= 0) "set date" else when (examDays(dateMs)) {
-                            0 -> "today!"; 1 -> "day left"; else -> "days left" },
-                            12, Ocean.Muted, true)
+                        T(when {
+                            dateMs <= 0 -> "set date"
+                            dLeft < 0 -> "date passed"
+                            dLeft == 0 -> "today!"
+                            dLeft == 1 -> "day left"
+                            else -> "days left"
+                        }, 12, Ocean.Muted, true)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -564,17 +612,19 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     if (showInbox) {
         Sheet("Notifications", { showInbox = false; unread = InboxStore.unread(ctx) }) {
             if (inboxItems.isEmpty()) T("No notifications yet.", 15, Ocean.Muted)
+            fun markItemRead(item: InboxItem) {
+                if (item.read) return
+                InboxStore.markRead(ctx, item.id)
+                inboxItems = inboxItems.map { if (it.id == item.id) it.copy(read = true) else it }
+                unread = inboxItems.count { !it.read }
+            }
             inboxItems.forEach { item ->
                 val expanded = expandedId == item.id
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                     .background(if (item.read) Ocean.Black.copy(alpha = 0f) else Ocean.Orange.copy(alpha = .07f))
                     .clickable {
                         expandedId = if (expanded) null else item.id
-                        if (!item.read) {
-                            InboxStore.markRead(ctx, item.id)
-                            inboxItems = inboxItems.map { if (it.id == item.id) it.copy(read = true) else it }
-                            unread = inboxItems.count { !it.read }
-                        }
+                        markItemRead(item)
                     }.padding(horizontal = 12.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape)
@@ -595,6 +645,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(Ocean.Bg).border(1.dp, Ocean.Border, RoundedCornerShape(16.dp))
                             .clickable {
+                                markItemRead(item)
                                 try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link))) }
                                 catch (_: Exception) {}
                             }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

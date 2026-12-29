@@ -18,9 +18,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,8 +45,6 @@ import com.miskatul.blockon.LogoImage
 import com.miskatul.blockon.Prefs
 import com.miskatul.blockon.advanceLocalPomodoro
 import com.miskatul.blockon.autoSaveStudyKeepingRunning
-import com.miskatul.blockon.clearLockedStudySegment
-import com.miskatul.blockon.pauseStudyAndLocalPomodoro
 import com.miskatul.blockon.saveStudyFinal
 import com.miskatul.blockon.sessionStudySavedTotal
 import kotlinx.coroutines.delay
@@ -57,31 +52,20 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 /**
- * Landscape flip timer (immersive, warm black ember face).
- * Extras: mode = "study" (stopwatch with Start / Pause / Save, no subject),
- * "pomodoro" / "focus" (countdown to the running session end).
- * The subject extra is accepted for call-site compatibility and ignored —
- * there is no subject UI anywhere.
+ * Landscape Study Table flip timer (immersive).
+ * Extras: mode = "study" (stopwatch), "pomodoro" / "focus"
+ * (countdown to the running session end). No subject anywhere.
  *
- * Face: two ember cards on a warm-black glow, big white hour/minute
- * digits, the date inside the top of the hour card, the weekday inside
- * the top of the minute card, small orange seconds inside the
- * bottom-right of the minute card, a thin seam across each card and a
- * flip animation whenever a digit changes.
+ * Face: two flat theme cards filling the screen, huge fitted
+ * hour/minute digits, date pill inside the hour card, weekday
+ * pill inside the minute card, orange seconds pill, flip
+ * animation on digit change, and the 60-tick seconds line.
  *
- * Controls auto-hide after 3 s; tap anywhere to show them again:
- * Exit top-centre, Pomodoro bottom-left, Save + Start/Pause bottom-right
- * (clear of the seconds pill).
- *
- * The study stopwatch and the local Pomodoro are timestamp-persisted
- * (see Prefs study-timer API): leaving the app does not stop them, and
- * elapsed/remaining time is rebuilt from stored timestamps on return.
- * Exit stops and saves the study time; Save saves whole minutes and
- * pauses, keeping leftover seconds; Pause auto-saves and freezes.
- * Back auto-saves whole study minutes and keeps study counting, so
- * the Study/Session button behind shows Pause. When a Pomodoro or a
- * blocking session timer reaches 00:00, a Congratulations card with
- * an Exit button shows reliably (also after time away from the app).
+ * Only ONE control: Stop & Save (tap to show, auto-hides).
+ * No Pause, Save, Reset, Clock or Dim — study keeps counting
+ * until Stop & Save. Back returns to the app and study keeps
+ * counting there. At 00:00 a Congratulations card with Exit
+ * shows reliably, even after time away.
  */
 class TableTimerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -287,7 +271,7 @@ private fun FlipCard(value: String, fontSize: Int, topChip: String,
 @Composable
 private fun ControlPill(text: String, highlighted: Boolean = false, filled: Boolean = false,
                         onClick: () -> Unit) {
-    Box(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
+    Box(Modifier.height(48.dp).clip(RoundedCornerShape(999.dp))
         .background(if (filled) Ocean.Orange else ControlBg)
         .border(1.dp, if (filled) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
         .clickable { onClick() }.padding(horizontal = 20.dp),
@@ -301,46 +285,12 @@ private fun ControlPill(text: String, highlighted: Boolean = false, filled: Bool
 }
 
 @Composable
-private fun PomoStepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Ocean.Text, fontSize = 15.sp, fontFamily = SpaceGrotesk,
-            modifier = Modifier.weight(1f))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Black)
-            .clickable { onMinus() }, contentAlignment = Alignment.Center) {
-            Text("−", color = Ocean.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                fontFamily = SpaceGrotesk)
-        }
-        Text(value, color = Ocean.Orange, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-            fontFamily = SpaceGrotesk, maxLines = 1,
-            modifier = Modifier.width(86.dp).wrapContentWidth(Alignment.CenterHorizontally))
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Black)
-            .clickable { onPlus() }, contentAlignment = Alignment.Center) {
-            Text("+", color = Ocean.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                fontFamily = SpaceGrotesk)
-        }
-    }
-}
-
-@Composable
-private fun TableChip(text: String) {
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-        .padding(horizontal = 14.dp, vertical = 6.dp)) {
-        Text(text, color = Ocean.Muted, fontSize = 14.sp,
-            fontFamily = SpaceGrotesk, maxLines = 1)
-    }
-}
-
-@Composable
 fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val ignoredSubject = subject // no subject UI
     val ctx = LocalContext.current
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var controls by remember { mutableStateOf(true) }
     var taps by remember { mutableStateOf(0) }
-    var panel by remember { mutableStateOf(false) } // Pomodoro panel open
-    var clockMode by remember { mutableStateOf(false) }
-    var dim by remember { mutableStateOf(false) }
 
     // ---- local Pomodoro, timestamp-persisted so it survives leaving ----
     var pomoRunning by remember { mutableStateOf(Prefs.getBool(ctx, "tablePomoRunning")) }
@@ -351,9 +301,6 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     var pomoRemainingMs by remember { mutableStateOf(Prefs.getLong(ctx, "tablePomoRemainingMs")) }
     // Study timer held (auto-paused) by a Pomodoro break/pause; resumed after.
     var studyHeld by remember { mutableStateOf(Prefs.getBool(ctx, "tablePomoStudyHeld")) }
-    var focusInput by remember { mutableStateOf(Prefs.getInt(ctx, "pomoFocus", 25).coerceIn(5, 180)) }
-    var breakInput by remember { mutableStateOf(Prefs.getInt(ctx, "pomoShort", 5).coerceIn(1, 60)) }
-    var cycleInput by remember { mutableStateOf(Prefs.getInt(ctx, "pomoCycles", 4).coerceIn(1, 12)) }
 
     // ---- blocking session tracked for a reliable 00:00 finish ----
     var sessionTrackedEnd by remember { mutableStateOf(Prefs.sessionEnd(ctx)) }
@@ -388,16 +335,13 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         pomoEndsAt = Prefs.getLong(ctx, "tablePomoEndsAtMs")
         pomoRemainingMs = Prefs.getLong(ctx, "tablePomoRemainingMs")
         studyHeld = Prefs.getBool(ctx, "tablePomoStudyHeld")
-        focusInput = Prefs.getInt(ctx, "pomoFocus", 25).coerceIn(5, 180)
-        breakInput = Prefs.getInt(ctx, "pomoShort", 5).coerceIn(1, 60)
-        cycleInput = Prefs.getInt(ctx, "pomoCycles", 4).coerceIn(1, 12)
     }
     fun clearPomo() {
         pomoRunning = false; pomoPaused = false; pomoPhase = "Focus"; pomoCycle = 1
         pomoEndsAt = 0; pomoRemainingMs = 0; studyHeld = false
         persistPomo()
     }
-    /** Exit stops and saves the study time, and stops the local Pomodoro. */
+    /** Stop & Save: stops and saves the study time, stops the local Pomodoro. */
     fun stopAndExit() {
         Prefs.clearSessionFinishedPending(ctx)
         if (congratulations == null) {
@@ -413,8 +357,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     }
     /**
      * Back auto-saves whole study minutes and keeps study counting
-     * (leftover seconds included), so the Study/Session button behind
-     * shows Pause. Exit is the stop-and-save action; Back is not.
+     * (leftover seconds included). Stop & Save is the only stop.
      */
     fun backToApp() {
         if (congratulations != null) { onExit(); return }
@@ -423,89 +366,9 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         if (saved >= 1) Toast.makeText(ctx, "Saved $saved min study", Toast.LENGTH_SHORT).show()
         onExit()
     }
-    fun saveStudy() {
-        val saved = Prefs.saveStudyTimer(ctx, stop = false)
-        if (saved > 0 && pomoRunning)
-            Prefs.setInt(ctx, "tablePomoStudySavedMin",
-                Prefs.getInt(ctx, "tablePomoStudySavedMin") + saved)
-        if (saved > 0 && Prefs.sessionEnd(ctx) > System.currentTimeMillis())
-            Prefs.setInt(ctx, "sessionStudySavedMin",
-                Prefs.getInt(ctx, "sessionStudySavedMin") + saved)
-        clearLockedStudySegment(ctx)
-        studyHeld = false; persistPomo() // saved: do not auto-resume after a break
-        Toast.makeText(ctx,
-            if (saved >= 1) "Saved $saved min study" else "Study at least 1 minute to save",
-            Toast.LENGTH_SHORT).show()
-        poke()
-    }
-    fun toggleStartPause() {
-        val t = System.currentTimeMillis()
-        if (pomoRunning) {
-            if (pomoPaused) {
-                pomoEndsAt = t + pomoRemainingMs; pomoPaused = false
-                if (pomoPhase == "Focus" && (mode == "study" ||
-                        Prefs.studyTimerElapsedMs(ctx, t) > 0 ||
-                        Prefs.getInt(ctx, "tablePomoStudySavedMin") > 0))
-                    Prefs.startStudyTimer(ctx, t)
-                studyHeld = false
-            } else {
-                // Pause auto-saves whole study minutes, keeps leftover.
-                val saved = pauseStudyAndLocalPomodoro(ctx, t)
-                reloadPomoState()
-                if (saved >= 1) Toast.makeText(ctx,
-                    "Paused · saved $saved min study", Toast.LENGTH_SHORT).show()
-            }
-            persistPomo()
-        } else if (mode == "study") {
-            if (Prefs.studyTimerRunning(ctx)) {
-                val saved = pauseStudyAndLocalPomodoro(ctx, t)
-                if (saved >= 1) Toast.makeText(ctx,
-                    "Paused · saved $saved min study", Toast.LENGTH_SHORT).show()
-            } else Prefs.startStudyTimer(ctx, t)
-        }
-        poke()
-    }
-    /** Reset the shown timer: whole study minutes are saved first,
-     *  then the study stopwatch (or current Pomodoro phase) restarts. */
-    fun resetTimer() {
-        val t = System.currentTimeMillis()
-        if (pomoRunning) {
-            saveStudyFinal(ctx, t)
-            val phaseMin = if (pomoPhase == "Break") breakInput else focusInput
-            pomoEndsAt = t + phaseMin * 60000L; pomoRemainingMs = phaseMin * 60000L
-            if (pomoPhase == "Focus" && mode == "study") Prefs.startStudyTimer(ctx, t)
-            persistPomo()
-        } else if (mode == "study") {
-            saveStudyFinal(ctx, t)
-            Prefs.startStudyTimer(ctx, t)
-        }
-        Toast.makeText(ctx, "Timer reset", Toast.LENGTH_SHORT).show()
-        poke()
-    }
-    fun startPomodoro() {
-        Prefs.setInt(ctx, "pomoFocus", focusInput)
-        Prefs.setInt(ctx, "pomoShort", breakInput)
-        Prefs.setInt(ctx, "pomoCycles", cycleInput)
-        val at = System.currentTimeMillis()
-        if (mode == "study") saveStudyFinal(ctx, at)
-        Prefs.setInt(ctx, "tablePomoStudySavedMin", 0)
-        pomoRunning = true; pomoPaused = false; pomoPhase = "Focus"; pomoCycle = 1
-        pomoEndsAt = at + focusInput * 60000L
-        pomoRemainingMs = 0; studyHeld = false
-        if (mode == "study") Prefs.startStudyTimer(ctx, at)
-        persistPomo()
-        panel = false; poke()
-    }
-    fun stopPomodoro() {
-        val resume = mode == "study" && studyHeld
-        clearPomo()
-        if (resume) Prefs.startStudyTimer(ctx)
-        panel = false; poke()
-    }
-
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(200) } }
-    LaunchedEffect(taps, panel, congratulations) {
-        if (!panel && congratulations == null) { delay(3500); controls = false }
+    LaunchedEffect(taps, congratulations) {
+        if (congratulations == null) { delay(3500); controls = false }
     }
     // Phase changes and session finish, anchored to scheduled ends so
     // time away lands in the correct phase. Reaching 00:00 on the last
@@ -520,7 +383,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                 congratulationsStudy = Prefs.getInt(ctx, "tablePomoStudySavedMin")
                 congratulationsIsSession = false
                 congratulations = completedPomo
-                controls = true; panel = false
+                controls = true
             }
         } else if (pomoRunning && !pomoPaused && pomoEndsAt in 1..now) {
             reloadPomoState() // break/focus phase rolled over
@@ -539,7 +402,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     congratulationsIsSession = true
                     Prefs.setBool(ctx, "suppressNextSessionCongrats", true)
                     congratulations = sessionPlannedTotal
-                    controls = true; panel = false
+                    controls = true
                 }
                 now >= sessionTrackedEnd -> {
                     val savedBefore = sessionStudySavedTotal(ctx)
@@ -555,7 +418,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                         congratulationsIsSession = true
                         Prefs.setBool(ctx, "suppressNextSessionCongrats", true)
                         congratulations = sessionPlannedTotal
-                        controls = true; panel = false
+                        controls = true
                     }
                 }
                 currentEnd != sessionTrackedEnd -> sessionTrackedEnd = currentEnd
@@ -568,10 +431,10 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             congratulations = Prefs.lastSessionFinishedMinutes(ctx).coerceAtLeast(1)
             congratulationsIsSession = true
             Prefs.clearSessionFinishedPending(ctx)
-            controls = true; panel = false
+            controls = true
         }
     }
-    BackHandler { if (panel) panel = false else backToApp() }
+    BackHandler { backToApp() }
 
     // ---- what the face shows ----
     val sessionEnd = Prefs.sessionEnd(ctx)
@@ -590,16 +453,11 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         else -> { val c = Calendar.getInstance(); (c.get(Calendar.HOUR_OF_DAY) * 3600 +
             c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)).toLong() }
     }
-    val calNow = Calendar.getInstance().apply { timeInMillis = now }
-    val clockH = calNow.get(Calendar.HOUR).let { if (it == 0) 12 else it }
-    val hh = (if (clockMode) clockH else (totalSeconds / 3600).coerceAtMost(99)).toString().padStart(2, '0')
-    val mm = (if (clockMode) calNow.get(Calendar.MINUTE) else (totalSeconds / 60) % 60)
-        .toString().padStart(2, '0')
-    val ss = (if (clockMode) calNow.get(Calendar.SECOND) else totalSeconds % 60)
-        .toString().padStart(2, '0')
+    val hh = (totalSeconds / 3600).coerceAtMost(99).toString().padStart(2, '0')
+    val mm = ((totalSeconds / 60) % 60).toString().padStart(2, '0')
+    val ss = (totalSeconds % 60).toString().padStart(2, '0')
     val secValue = ss.toIntOrNull() ?: 0
     val stateLabel = when {
-        clockMode -> if (calNow.get(Calendar.AM_PM) == Calendar.AM) "Clock, AM" else "Clock, PM"
         pomoRunning && pomoPaused -> "Paused"
         pomoRunning -> pomoPhase
         sessionOnBreak -> "Break"
@@ -610,9 +468,6 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     }
     val onBreak = congratulations == null && ((pomoRunning && pomoPhase == "Break") || sessionOnBreak)
     val running = if (pomoRunning) !pomoPaused else studyRunning
-    val showStartPause = congratulations == null && (mode == "study" || pomoRunning)
-    // Pomodoro can be set here unless a strict session is already running
-    val canSetPomodoro = congratulations == null && !sessionActive
 
     val pulse = rememberInfiniteTransition(label = "pulse")
     val pulseAlpha by pulse.animateFloat(.35f, 1f,
@@ -620,7 +475,6 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
 
     BoxWithConstraints(Modifier.fillMaxSize()
         .background(Ocean.Black)
-        .graphicsLayer { alpha = if (dim) .45f else 1f }
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
         // Previous table face: two full-height flip cards filling
         // the screen, date/weekday pills inside the cards, huge
@@ -635,12 +489,14 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Row(horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.CenterVertically) {
+                    val dateFmt = remember { SimpleDateFormat("d MMMM yyyy", Locale.US) }
+                    val dayFmt = remember { SimpleDateFormat("EEEE", Locale.US) }
                     FlipCard(hh, fontSize,
-                        SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(now)),
+                        dateFmt.format(Date(now)),
                         chipAtEnd = false, seconds = null,
                         modifier = Modifier.size(cardW, cardH))
                     FlipCard(mm, fontSize,
-                        SimpleDateFormat("EEEE", Locale.US).format(Date(now)),
+                        dayFmt.format(Date(now)),
                         chipAtEnd = true, seconds = ss,
                         modifier = Modifier.size(cardW, cardH))
                 }
@@ -657,7 +513,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape)
-                        .background(if (running || clockMode)
+                        .background(if (running)
                             Ocean.DeepOrange.copy(alpha = pulseAlpha) else Ocean.Orange))
                     Spacer(Modifier.width(7.dp))
                     Text(stateLabel, color = Ocean.Muted, fontSize = 13.sp,
@@ -683,94 +539,11 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
             }
         }
 
-        // Pomodoro panel
-        AnimatedVisibility(panel, Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp),
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut() + slideOutVertically { it / 3 }) {
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(0.72f)
-                .clip(RoundedCornerShape(22.dp)).background(ControlBg)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
-                .clickable(remember { MutableInteractionSource() }, null) { poke() }
-                .padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text("Pomodoro", color = Ocean.Text, fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                if (pomoRunning) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("$pomoPhase · Cycle $pomoCycle of $cycleInput · $mm:$ss left",
-                        color = Ocean.Orange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
-                    Spacer(Modifier.height(14.dp))
-                    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Black).clickable { stopPomodoro() },
-                        contentAlignment = Alignment.Center) {
-                        Text("Stop Pomodoro", color = Ocean.Text, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                    }
-                } else {
-                    PomoStepper("Focus", "$focusInput min",
-                        { focusInput = (focusInput - 5).coerceAtLeast(5); poke() },
-                        { focusInput = (focusInput + 5).coerceAtMost(180); poke() })
-                    PomoStepper("Break", "$breakInput min",
-                        { breakInput = (breakInput - 1).coerceAtLeast(1); poke() },
-                        { breakInput = (breakInput + 1).coerceAtMost(60); poke() })
-                    PomoStepper("Cycle", "$cycleInput",
-                        { cycleInput = (cycleInput - 1).coerceAtLeast(1); poke() },
-                        { cycleInput = (cycleInput + 1).coerceAtMost(12); poke() })
-                    Spacer(Modifier.height(12.dp))
-                    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Orange).clickable { startPomodoro() },
-                        contentAlignment = Alignment.Center) {
-                        Text("Start Pomodoro", color = Ocean.OnOrange, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                    }
-                }
-            }
-        }
-
-        // Controls: tap to show, auto-hide after 3.5 s.
-        // Pause / Reset / Clock / Dim in the centre nav (supplied),
-        // Pomodoro + Save + Exit kept at the edges.
-        AnimatedVisibility(controls || panel, Modifier.fillMaxSize(),
+        // The only control: Stop & Save. Tap to show, auto-hides.
+        AnimatedVisibility(controls && congratulations == null,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
             enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize()) {
-                Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp)
-                    .height(40.dp).clip(RoundedCornerShape(999.dp)).background(ControlBg)
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                    .clickable { stopAndExit() }.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Close, "Exit", tint = Ocean.Text,
-                        modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Exit", color = Ocean.Text, fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
-                }
-                if (canSetPomodoro) Box(Modifier.align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 16.dp)) {
-                    ControlPill(if (pomoRunning) "$pomoPhase · $pomoCycle/$cycleInput"
-                                else "Pomodoro", highlighted = pomoRunning) {
-                        panel = !panel; poke()
-                    }
-                }
-                if (mode == "study" || studyRunning || elapsedMs > 0)
-                    Box(Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 16.dp)) {
-                        ControlPill("Save") { saveStudy() }
-                    }
-                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
-                    .clip(RoundedCornerShape(999.dp)).background(Ocean.Black.copy(alpha = .82f))
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                    .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (!clockMode && showStartPause) ControlPill(
-                        if (running) "Pause" else "Start", filled = true
-                    ) { toggleStartPause() }
-                    if (!clockMode && (mode == "study" || pomoRunning))
-                        ControlPill("Reset") { resetTimer() }
-                    ControlPill(if (clockMode) "Study" else "Clock",
-                        highlighted = clockMode) { clockMode = !clockMode; poke() }
-                    ControlPill("Dim", highlighted = dim) { dim = !dim; poke() }
-                }
-            }
+            ControlPill("Stop & Save", filled = true) { stopAndExit() }
         }
 
         // Congratulations + Exit at 00:00, over the flip face.
@@ -801,8 +574,9 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                             color = Ocean.DeepOrange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("Streak: ${Prefs.streak(ctx)} " +
-                        (if (Prefs.streak(ctx) == 1) "day" else "days"),
+                    val streakDays = Prefs.streak(ctx)
+                    Text("Streak: $streakDays " +
+                        (if (streakDays == 1) "day" else "days"),
                         color = FaceGray, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     Spacer(Modifier.height(20.dp))
                     Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(999.dp))
