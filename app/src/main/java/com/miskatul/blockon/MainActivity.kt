@@ -377,8 +377,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     LaunchedEffect(resumeTick, refresh, sessionRunning, studyLock, sleepRoutine?.id) {
         checkPendingCongrats()
     }
-    if (sleepRoutine != null && !Prefs.emergencyUnlocked(ctx)) {
-        LaunchedEffect(sleepRoutine.id) {
+    val sleepNow = sleepRoutine
+    if (sleepNow != null && !Prefs.emergencyUnlocked(ctx)) {
+        LaunchedEffect(sleepNow.id) {
             try {
                 ctx.startActivity(Intent(ctx, BlockActivity::class.java)
                     .putExtra("reason", "routine").putExtra("key", ctx.packageName)
@@ -390,7 +391,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 LogoImage(84); Spacer(Modifier.height(16.dp))
-                T("🌙 ${sleepRoutine.name}", 26, Ocean.Text, true)
+                T("🌙 ${sleepNow.name}", 26, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
                 T("Sleep mode · Bag and Home are locked", 15, Ocean.Muted)
                 T("Emergency keys: ${Prefs.emergencyKeysLeft(ctx)}/2 this week", 14, Ocean.Orange, true)
