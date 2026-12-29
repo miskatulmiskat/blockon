@@ -251,7 +251,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
  */
 @Composable fun WheelPicker(values: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
-        val totalH = if (maxHeight == Dp.Infinity) 180.dp else maxHeight.coerceAtMost(180.dp)
+        val totalH = if (maxHeight == Dp.Infinity) 220.dp else maxHeight.coerceAtMost(240.dp)
         if (values.isEmpty()) { Box(Modifier.fillMaxWidth().height(totalH)); return@BoxWithConstraints }
         val itemH = totalH / 5
         val density = LocalDensity.current
@@ -365,8 +365,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                         Text(values[i],
                             color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
                             fontSize = (if (dist < 0.5f)
-                                (itemH.value * 0.6f).coerceIn(14f, 22f)
-                            else (itemH.value * 0.52f).coerceIn(12f, 19f)).sp,
+                                (itemH.value * 0.62f).coerceIn(16f, 28f)
+                            else (itemH.value * 0.54f).coerceIn(14f, 23f)).sp,
                             fontWeight = if (dist < 0.5f) FontWeight.Bold else FontWeight.Normal,
                             fontFamily = SpaceGrotesk, maxLines = 1,
                             modifier = Modifier.graphicsLayer(
@@ -384,7 +384,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
  * same row, with the colon centred on that row too. The wheels shrink to
  * fit a narrow [modifier] width.
  */
-@Composable fun DurationWheel(hours: Int, minutes: Int, maxHours: Int, onChange: (Int, Int) -> Unit, modifier: Modifier = Modifier, wheelHeight: Dp = 180.dp) {
+@Composable fun DurationWheel(hours: Int, minutes: Int, maxHours: Int, onChange: (Int, Int) -> Unit, modifier: Modifier = Modifier, wheelHeight: Dp = 220.dp) {
     val maxH = maxHours.coerceAtLeast(0)
     val h = hours.coerceIn(0, maxH)
     val m = minutes.coerceIn(0, 59)
@@ -397,7 +397,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     val change by rememberUpdatedState(onChange)
     BoxWithConstraints(modifier) {
         val wheelW = if (maxWidth == Dp.Infinity) 84.dp
-            else ((maxWidth - 22.dp) / 2).coerceIn(52.dp, 96.dp)
+            else ((maxWidth - 22.dp) / 2).coerceIn(64.dp, 128.dp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

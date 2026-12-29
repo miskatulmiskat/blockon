@@ -406,14 +406,17 @@ object Prefs {
     }
     fun sleepRoutineActiveNow(c: Context): Routine? =
         routinesActiveNow(c).firstOrNull { isSleepRoutine(c, it) }
-    /** Sleep lock in force: Sleep routine active, no emergency unlock. */
+    /** Sleep lock in force: Sleeping routine active and neither the
+     *  Sleeping key nor the daily all-free key is running. */
     fun sleepLocked(c: Context): Boolean =
-        sleepRoutineActiveNow(c) != null && !emergencyUnlocked(c)
+        sleepRoutineActiveNow(c) != null && !sleepEmergencyUnlocked(c) &&
+            !dailyEmergencyUnlocked(c)
 
-    // Emergency keys: 2 per week (Mon-Sun). One key FULLY unlocks a
-    // sleep routine for 15 minutes — every app, Bag and Home included
-    // (audit #2); enforcement checks emergencyUnlocked() before any
-    // routine block, not only before the Bag/Home lock.
+    // Emergency keys (final, 2026-12-30):
+    //  - Daily key: 1 per day, 15 minutes, phone fully free — Home
+    //    and every app open, no block anywhere (all blockers combined).
+    //  - Sleeping key: 2 per week (Mon-Sun), 1 hour each. Apps open,
+    //    but Reels/Shorts block and Website block STAY ON.
     private fun emergencyWeekKey(): String {
         val cal = Calendar.getInstance()
         val dow = cal.get(Calendar.DAY_OF_WEEK) // 1 Sun .. 7 Sat
@@ -421,23 +424,70 @@ object Prefs {
         cal.add(Calendar.DATE, -back)
         return dayKey(cal.timeInMillis)
     }
+    /** Sleeping keys left this week (legacy keys kept: migration). */
     fun emergencyKeysLeft(c: Context): Int {
         if (getStr(c, "emergencyWeek") != emergencyWeekKey()) return 2
         return (2 - getInt(c, "emergencyUsed")).coerceIn(0, 2)
     }
-    fun emergencyUntil(c: Context) = getLong(c, "emergencyUntilMs")
-    fun emergencyUnlocked(c: Context) = emergencyUntil(c) > System.currentTimeMillis()
-    @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 15): Boolean {
-        if (emergencyUnlocked(c)) return true
+    fun sleepEmergencyUntil(c: Context) = getLong(c, "sleepEmergencyUntilMs")
+        .coerceAtLeast(getLong(c, "emergencyUntilMs")) // legacy active key
+    fun sleepEmergencyUnlocked(c: Context) =
+        sleepEmergencyUntil(c) > System.currentTimeMillis()
+    @Synchronized fun useSleepEmergencyKey(c: Context): Boolean {
+        if (sleepEmergencyUnlocked(c)) return true
         val left = emergencyKeysLeft(c)
         if (left <= 0) return false
         return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
-            .putLong("emergencyUntilMs",
-                System.currentTimeMillis() + minutes.coerceIn(1, 60) * 60000L)
+            .putLong("sleepEmergencyUntilMs",
+                System.currentTimeMillis() + 60 * 60000L)
             .commit()
     }
+    fun dailyEmergencyLeft(c: Context): Int =
+        if (getStr(c, "dailyEmergencyDay") ==
+            dayKey(System.currentTimeMillis())) 0 else 1
+    fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
+    fun dailyEmergencyUnlocked(c: Context) =
+        dailyEmergencyUntil(c) > System.currentTimeMillis()
+    @Synchronized fun useDailyEmergencyKey(c: Context): Boolean {
+        if (dailyEmergencyUnlocked(c)) return true
+        if (dailyEmergencyLeft(c) <= 0) return false
+        return p(c).edit()
+            .putString("dailyEmergencyDay", dayKey(System.currentTimeMillis()))
+            .putLong("dailyEmergencyUntilMs",
+                System.currentTimeMillis() + 15 * 60000L)
+            .commit()
+    }
+    /** Fully-free emergency (daily key) — the only state with no
+     *  block anywhere. Sleeping key is NOT this: Reels/Website stay. */
+    fun emergencyUnlocked(c: Context) = dailyEmergencyUnlocked(c)
+    fun emergencyUntil(c: Context) = dailyEmergencyUntil(c)
+    @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 60): Boolean =
+        useSleepEmergencyKey(c)
 
+    // ---- 5-minute wait before turning a blocker OFF ----
+    // Shorts/Reels, Website, Apps/app-limits and Cycle: first tap
+    // starts a persisted 5-minute wait; only after it can the
+    // blocker be turned off. Routine is exempt (changes daily).
+    fun offWaitLeftMs(c: Context, key: String): Long {
+        val at = getLong(c, "offWait_$key")
+        if (at <= 0) return 0L
+        return (at + 5 * 60000L - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+    /** True when [key] may turn off now; otherwise starts/keeps the
+     *  wait and returns false. */
+    @Synchronized fun requestTurnOff(c: Context, key: String): Boolean {
+        val at = getLong(c, "offWait_$key")
+        val now = System.currentTimeMillis()
+        if (at > 0 && now - at >= 5 * 60000L) {
+            p(c).edit().remove("offWait_$key").commit(); return true
+        }
+        if (at <= 0) p(c).edit().putLong("offWait_$key", now).commit()
+        return false
+    }
+    fun cancelTurnOff(c: Context, key: String) {
+        p(c).edit().remove("offWait_$key").commit()
+    }
     // Routine-end Congratulations: a small persistent QUEUE, so a
     // finish is never lost or overwritten by another routine, and the
     // name/id shown is the routine that actually ended (audit #9).
@@ -525,34 +575,33 @@ object Prefs {
     }
 
     // ---- Cycle limit, joined to Apps and to Reels separately:
-    // use X min, pause Y min, repeat; once today's total reaches the
-    // limit, fully off till tomorrow. Use is typed/custom up to 30,
-    // Pause up to 10. App limit is per app (default 1h in its sheet);
-    // Reels limit is typed in Shield (default 60). Old shared keys
-    // migrate as the starting values for both.
+    // use X, pause Y, repeat; once today's total reaches the daily
+    // limit, fully off till tomorrow. Use/Pause/Daily are UNLIMITED
+    // hour+minute (wheel to 99h, stored minutes; old values migrate
+    // unchanged). App limit is per app; Reels daily in Shield.
     fun cycleOn(c: Context) = getBool(c, "cycleOn", true)
     fun appCycleOn(c: Context) = getBool(c, "appCycleOn", cycleOn(c))
     fun reelsCycleOn(c: Context) = getBool(c, "reelsCycleOn", cycleOn(c))
-    fun cycleAllowMin(c: Context) = getInt(c, "cycleAllowMin", 5).coerceIn(1, 30)
-    fun cycleBlockMin(c: Context) = getInt(c, "cycleBlockMin", 10).coerceIn(1, 10)
-    fun cycleCapMin(c: Context) = getInt(c, "cycleCapMin", 60).coerceIn(5, 720)
+    fun cycleAllowMin(c: Context) = getInt(c, "cycleAllowMin", 5).coerceIn(1, 5940)
+    fun cycleBlockMin(c: Context) = getInt(c, "cycleBlockMin", 10).coerceIn(1, 5940)
+    fun cycleCapMin(c: Context) = getInt(c, "cycleCapMin", 60).coerceIn(1, 5940)
     fun appCycleUseMin(c: Context) =
-        getInt(c, "appCycleUseMin", cycleAllowMin(c)).coerceIn(1, 30)
+        getInt(c, "appCycleUseMin", cycleAllowMin(c)).coerceIn(1, 5940)
     fun appCyclePauseMin(c: Context) =
-        getInt(c, "appCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 10)
+        getInt(c, "appCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 5940)
     fun reelsCycleUseMin(c: Context) =
-        getInt(c, "reelsCycleUseMin", cycleAllowMin(c)).coerceIn(1, 30)
+        getInt(c, "reelsCycleUseMin", cycleAllowMin(c)).coerceIn(1, 5940)
     fun reelsCyclePauseMin(c: Context) =
-        getInt(c, "reelsCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 10)
+        getInt(c, "reelsCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 5940)
     fun reelsCycleCapMin(c: Context) =
-        getInt(c, "reelsCycleCapMin", cycleCapMin(c)).coerceIn(5, 720)
+        getInt(c, "reelsCycleCapMin", cycleCapMin(c)).coerceIn(1, 5940)
     fun cycleUseMinFor(c: Context, key: String) =
         if (key == "reels") reelsCycleUseMin(c) else appCycleUseMin(c)
     fun cyclePauseMinFor(c: Context, key: String) =
         if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c)
     fun cycleCapMinFor(c: Context, key: String): Int =
         if (key == "reels") reelsCycleCapMin(c)
-        else limits(c)[key.removePrefix("app:")]?.coerceIn(5, 720) ?: 60
+        else limits(c)[key.removePrefix("app:")]?.coerceIn(1, 5940) ?: 60
     private fun cyclePrefKey(key: String) = "cycle_" + key.replace(Regex("[^A-Za-z0-9]"), "_")
     /**
      * Tick cycle usage for [key] while it is on screen. Returns 0 when
@@ -818,7 +867,8 @@ object Prefs {
         FloatingTimerService.sync(c)
     }
     fun studyFocusBlocking(c: Context): Boolean =
-        studyFocusOn(c) || studyTimerRunning(c)
+        studyFocusOn(c) || studyTimerRunning(c) ||
+            getBool(c, "tablePomoRunning") // Pomodoro: Study may pause, Focus may not off
     /** Any permanent focus lock (timed session or study). */
     fun focusLockActive(c: Context): Boolean = sessionBlockingNow(c)
     fun sessionBlockingNow(c: Context): Boolean {
@@ -1553,7 +1603,8 @@ object Prefs {
         "pomodoroBreak", "studyFocusOn", "studyTimerRunning",
         "studyTimerStartedAtMs", "studyTimerStartedElapsedMs",
         "studyTimerAccumulatedMs", "studyTimerSegmentsJson",
-        "emergencyWeek", "emergencyUsed", "emergencyUntilMs",
+        "emergencyWeek", "emergencyUsed", "emergencyUntilMs", "sleepEmergencyUntilMs",
+        "dailyEmergencyDay", "dailyEmergencyUntilMs",
         "sessionFinishedPending", "lastSessionFinishedMinutes",
         "lastSessionFinishedEndMs", "lastSessionFinishedAtMs",
         "routineFinishedPending", "routineFinishedName",
@@ -1565,7 +1616,7 @@ object Prefs {
         "suppressNextSessionCongrats"
     )
     private fun backupKeyExcluded(k: String): Boolean =
-        k in backupExcludedKeys || k.startsWith("pauseCooldown_") ||
+        k in backupExcludedKeys || k.startsWith("pauseCooldown_") || k.startsWith("offWait_") ||
             k.startsWith("opens_") || k.startsWith("cycle_") ||
             k.endsWith(".corrupt")
     fun exportJson(c: Context): String {

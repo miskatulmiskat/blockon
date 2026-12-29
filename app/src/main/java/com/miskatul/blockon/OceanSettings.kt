@@ -446,7 +446,7 @@ private fun badgeLabel(min: Int): String = when {
     val steps = listOf(
         "Focus" to "Timer, Pomodoro and Stopwatch in one section. Timer is a strict focus session; Start Study opens the permanent focus page — Bag apps only, no Home/Back/Recents, Stop studying is the only exit; the floating back-to-focus pill over Bag apps returns to focus. Goal, Add time and Study Table live here; exam days are the header pill, streak and Settings are in Stats.",
         "Bag" to "Phone is always allowed. Add up to 4 apps that stay open during focus.",
-        "Shield" to "Routines, app limits with Cycle (type Use up to 30 min, Pause up to 10 min; app limit reached = fully off till tomorrow), websites, Reels/Shorts with its own Cycle, and the 5-second pause. Routines, websites and Reels/Shorts block even outside a focus session.",
+        "Shield" to "Routines, app limits with unlimited Cycle hour+minute, websites, Reels/Shorts with its own Cycle, and the 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency: 1 key/day = 15 min fully free; Sleeping keys 2/week = 1h with Reels/Website still blocked. Routines, websites and Reels/Shorts block even outside a focus session.",
         "Stats" to "Study time, goal chart and calendar. Download or share your weekly report card.",
         "Achievement" to "Daily, weekly and monthly study badges from your daily goal — the top daily badge is your daily target. Meet the creator and Support live here.",
         "Study Table" to "Landscape flip timer for study and focus. Tap to show Stop & Save; it hides again.")

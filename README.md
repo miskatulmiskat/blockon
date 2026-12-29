@@ -4,14 +4,14 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Download: https://github.com/miskatulmiskat/blockon/releases/latest/download/blockon.apk · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.28.0
+## Version 4.29.0
 
 Audit-fix release: blocker hardening, honest controls, smaller APK. See `UPGRADE-NOTES.md`.
 
 - **Focus (one section)** — Timer / Pomodoro / Stopwatch, always strict, no pause, no early end. Only Bag apps (Phone + up to 4) open during a session; Home/Back/Recents/split-screen return to the focus page, with a floating back-to-focus pill over Bag apps
 - **Start Study** — permanent focus page until Stop studying; study keeps counting across kill/reboot (timestamp-based), floating time pill over other apps
 - **Study Table** — full-screen landscape flip timer: fitted digits, date/weekday pills, orange seconds, 60-tick seconds line, and only one control — Stop & Save
-- **Shield** — routines (overnight, days, explicit 🌙 Sleep toggle, overlap warning), app limits (time + open count, fully off when reached), Cycle joined to Apps and to Reels separately (type Use up to 30 min, Pause up to 10 min; app limit default 1h), website blocking in browsers, custom tabs and in-app browsers, Reels/Shorts blocking, 5-second pause before chosen apps. Shield and Settings data edits lock while a routine/focus/study session runs
+- **Shield** — routines (overnight, days, explicit 🌙 Sleep toggle, overlap warning), app limits (time + open count, fully off when reached), Cycle joined to Apps and to Reels separately (unlimited hour+minute Use/Pause/Daily, big wheel), website blocking only on real web surfaces (never blocks WhatsApp), Reels/Shorts blocking, 10-second pause. Turning a blocker off waits 5 minutes (not Routine). Emergency: 1 key/day 15 min fully free; Sleeping keys 2/week 1h (Reels/Website stay blocked). Calls receivable from notifications in any blocked state. Stats opens on Day. Shield and Settings data edits lock while a routine/focus/study session runs
 - **Stats** — Day/Week/Month study totals, goal ring, chart, calendar heatmap, streak, weekly report card download/share, manual time (today or past only)
 - **Achievement** — Daily/Weekly/Monthly badges from your daily goal; earned badges stay earned. Meet the creator + Support live here
 - **Header** — Support, Exam days pill (tap = exam details), notification bell. Nav: Focus · Shield · Stats · Achievement

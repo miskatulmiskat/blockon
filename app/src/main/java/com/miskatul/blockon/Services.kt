@@ -51,8 +51,19 @@ object CallGuard {
         val mode = c.getSystemService(AudioManager::class.java)?.mode ?: return false
         return mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
     }
+    private val voipApps = setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "com.facebook.orca",
+        "com.facebook.mlite", "com.imo.android.imoim",
+        "com.imo.android.imoimbeta", "org.telegram.messenger",
+        "com.viber.voip", "com.skype.raider", "jp.naver.line.android",
+        "com.google.android.apps.tachyon", "com.discord")
+    /** Phone call screen, or a VoIP app while a call is ringing/live
+     *  (WhatsApp/Messenger/imo/…): receivable from the notification
+     *  bar in any blocked state. Idle VoIP apps are NOT exempt. */
     fun isCallScreen(c: Context, pkg: String): Boolean =
-        pkg in callApps || pkg == Apps.defaultPhone(c)
+        pkg in callApps || pkg == Apps.defaultPhone(c) ||
+            (pkg in voipApps && inCall(c))
+    fun isVoipApp(pkg: String): Boolean = pkg in voipApps
 }
 
 /**
@@ -101,7 +112,9 @@ object BlockerHeartbeat {
         var fg = Apps.foregroundByUsage(c)
         if (fg.isEmpty()) fg = lastForeground
         if (fg.isEmpty() || fg == c.packageName) return
-        val emergency = Prefs.emergencyUnlocked(c)
+        val emergency = Prefs.dailyEmergencyUnlocked(c)
+        if (emergency) return // daily key: phone fully free
+        val sleepFree = Prefs.sleepEmergencyUnlocked(c)
         val bag = Prefs.bag(c)
         val bagExempt = Apps.isBagExempt(c, fg, bag)
         val reason: String? = when {
@@ -113,11 +126,12 @@ object BlockerHeartbeat {
                 (routines.isNotEmpty() && !emergency)) ->
                 if (sleep || routines.isNotEmpty()) "routine"
                 else if (Prefs.sessionEnd(c) > 0) "session" else "study"
-            sleep -> "routine" // no Bag, no Home
+            sleep -> "routine" // no Bag, no Home (sleepFree makes sleep false)
             session && !bagExempt ->
                 if (Prefs.sessionEnd(c) > 0) "session" else "study"
-            // Emergency key fully unlocks routine blocking (audit #2).
-            emergency -> null
+            // Sleeping key: apps open (Reels/Website scan needs the
+            // accessibility service; package blocking stops here).
+            sleepFree -> null
             bagExempt -> null // Bag fully usable except Sleep (#28)
             routines.any { it.apps.isEmpty() || fg in it.apps } -> "routine"
             else -> {
@@ -442,6 +456,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Daily emergency key: phone fully free, no block anywhere.
+        if (Prefs.dailyEmergencyUnlocked(this)) {
+            cancelHomeGrace(); hideLockOverlay()
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            return
+        }
         // Hard escape guard FIRST, before Bag/shade/transient handling:
         // Settings, uninstallers, permission screens and security
         // centres can delete BlockOn or switch its permissions off, so
@@ -452,7 +472,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val escape = isEscapeSurface(pkg, cls)
         val lockNow = escape && (sessionBlocking() || sleepLocked() ||
             (Prefs.sessionRunning(this) && Prefs.isPomodoroBreak(this)))
-        val routineNow = escape && !lockNow && !Prefs.emergencyUnlocked(this) &&
+        val routineNow = escape && !lockNow && !Prefs.dailyEmergencyUnlocked(this) &&
+            !Prefs.sleepEmergencyUnlocked(this) &&
             Prefs.routineActiveNow(this) != null
         if (lockNow || routineNow) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -550,13 +571,24 @@ class BlockOnAccessibilityService : AccessibilityService() {
             scheduleWindowCheck()
             return
         }
-        // Home / app drawer during a strict session returns at once.
+        // Home / app drawer: strict session returns within 1s;
+        // routine (incl. Sleeping) blocks Home at once.
         if (Apps.isLauncher(this, pkg)) {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
-            if (sessionBlocking() &&
-                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                    type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
-            ) { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+                when {
+                    sleepLocked() -> { foreground = pkg; showLockOverlay()
+                        showBlock("routine", pkg, force = true) }
+                    sessionBlocking() -> { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
+                    !Prefs.dailyEmergencyUnlocked(this) &&
+                        !Prefs.sleepEmergencyUnlocked(this) &&
+                        Prefs.routineActiveNow(this) != null -> {
+                        foreground = pkg; showLockOverlay()
+                        showBlock("routine", pkg, force = true)
+                    }
+                }
+            }
             return
         }
 
@@ -652,6 +684,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      * and tiny bubbles/toasts do not kick the user out of the bag.
      */
     private fun checkWindows() {
+        if (Prefs.dailyEmergencyUnlocked(this)) { hideLockOverlay(); return }
         if (!sessionBlocking() && !sleepLocked()) return
         val now = System.currentTimeMillis()
         if (now - lastWindowCheckAt < 30) {
@@ -808,10 +841,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
     /**
      * Session / routine / limit / pause enforcement for a real foreground
      * app. Returns true when a block or pause screen was shown. The
-     * 5-second pause only fires on a fresh open ([fromOpen]), never
+     * 10-second pause only fires on a fresh open ([fromOpen]), never
      * mid-use from a periodic re-check.
      */
     private fun enforce(pkg: String, countOpen: Boolean, fromOpen: Boolean): Boolean {
+        if (Prefs.dailyEmergencyUnlocked(this)) return false // fully free
         if (pkg == packageName || Apps.isLauncher(this, pkg)) return false
         val now = System.currentTimeMillis()
         val bag = Prefs.bag(this)
@@ -840,8 +874,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.countOpen(this, pkg)
         }
         Prefs.trackRoutines(this)
-        // Emergency key: routine blocking fully off for 15 min (#2).
-        if (!Prefs.emergencyUnlocked(this)) {
+        // Sleeping key: apps open; routine/limit/cycle pause stops
+        // here, Reels/Website scan still runs in scanContent.
+        if (Prefs.sleepEmergencyUnlocked(this)) return false
+        if (!Prefs.dailyEmergencyUnlocked(this)) {
             // ALL overlapping routines enforced (audit #13).
             val routine = Prefs.routinesActiveNow(this)
                 .firstOrNull { it.apps.isEmpty() || pkg in it.apps }
@@ -869,7 +905,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.opensToday(this, pkg) > openLimit) {
             showBlock("limit", pkg); return true
         }
-        // 5-second pause before chosen apps (not in a session/break).
+        // 10-second pause before chosen apps (not in a session/break).
         if (fromOpen && !Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pauseOn") &&
             pkg in Prefs.getSet(this, "pauseApps")
         ) {
@@ -910,7 +946,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         RegexOption.IGNORE_CASE)
 
     private fun scanContent(pkg: String) {
+        if (Prefs.dailyEmergencyUnlocked(this)) return // fully free
         // No website/Reels scan inside the Bag (audit #28).
+        // Sleeping key keeps this scan ON (Reels/Website stay blocked).
         if (!sleepLocked() && Apps.isBagExempt(this, pkg)) return
         val blockedSites = if (Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
         val wantSites = blockedSites.isNotEmpty()
@@ -958,7 +996,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
         // Window titles of custom tabs / in-app browsers often carry the
         // page URL or host even when the address bar node is not exposed.
-        for (title in titles) {
+        for (title in if (browser) titles else emptyList()) { // title hit: browsers only, never WhatsApp
             if (siteHit != null || reelsHit) break
             val lower = title.lowercase()
             if (!lower.contains('.') || needles.none { lower.contains(it) }) continue
@@ -985,6 +1023,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
             // window contains a WebView / browser chrome. This is what
             // catches Messenger's in-app browser, whose address bar is a
             // plain text node outside the WebView and outside any toolbar.
+            var pendingSite: String? = null
+            var sawWebSurface = browser || rootPkg in reelsApps
             val stack = ArrayDeque<Frame>()
             stack.addLast(Frame(root, 0, false, false))
             while (stack.isNotEmpty() && scanned < 900) {
@@ -997,6 +1037,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 val desc = n.contentDescription?.toString()?.trim() ?: ""
                 val inWebView = f.inWebView || cls.contains("webview") ||
                     id.contains("webview") || id.contains("web_view")
+                if (inWebView || cls.contains("customtab") ||
+                    id.contains("custom_tab")) sawWebSurface = true
                 val inToolbar = f.inToolbar || cls.contains("toolbar") ||
                     cls.contains("appbar") || cls.contains("actionbar") ||
                     id.contains("toolbar") || id.contains("appbar") ||
@@ -1071,7 +1113,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
                                 !Apps.bagHostExempt(this, host)
                             if (!isReels && !isSite) continue
                             if (strong) {
-                                if (isReels) reelsHit = true else siteHit = host
+                                if (isReels) reelsHit = true
+                                // Website hit counts only on a real web
+                                // surface (browser/WebView/custom tab).
+                                // A facebook.com text node inside
+                                // WhatsApp must never block WhatsApp.
+                                else if (sawWebSurface) siteHit = host
+                                else if (pendingSite == null) pendingSite = host
                             }
                             if (siteHit != null || reelsHit) break
                         }
@@ -1090,7 +1138,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+            if (siteHit == null && pendingSite != null && sawWebSurface)
+                siteHit = pendingSite
         }
+        // (pendingSite confirmed inside each root scan)
         if (Build.VERSION.SDK_INT < 30) {
             obtained.forEach { try { it.recycle() } catch (_: Exception) {} }
         }

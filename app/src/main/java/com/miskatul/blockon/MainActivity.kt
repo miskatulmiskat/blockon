@@ -378,7 +378,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         checkPendingCongrats()
     }
     val sleepNow = sleepRoutine
-    if (sleepNow != null && !Prefs.emergencyUnlocked(ctx)) {
+    if (sleepNow != null && Prefs.sleepLocked(ctx)) {
         LaunchedEffect(sleepNow.id) {
             try {
                 ctx.startActivity(Intent(ctx, BlockActivity::class.java)

@@ -205,6 +205,14 @@ internal fun saveStudyFinal(ctx: Context, at: Long = System.currentTimeMillis())
 /** Stop studying: the only way out of study focus. Saves whole
  *  minutes, clears the local Pomodoro and breaks the lock. */
 internal fun stopStudying(ctx: Context): Int {
+    // Pomodoro running: Study may pause/off and restart, but Focus
+    // cannot be turned off until the cycles finish. Bag only.
+    if (Prefs.getBool(ctx, "tablePomoRunning")) {
+        val saved = pauseStudyAndLocalPomodoro(ctx)
+        Prefs.setStudyFocusOn(ctx, true)
+        toast(ctx, "Study paused · Focus stays on until Pomodoro ends")
+        return saved
+    }
     val saved = saveStudyFinal(ctx)
     Prefs.p(ctx).edit().putBoolean("tablePomoRunning", false)
         .putBoolean("tablePomoPaused", false)
@@ -332,7 +340,7 @@ internal fun openStudyFocus(ctx: Context) {
                 .putExtra("mode", "study"))
         }
         Spacer(Modifier.height(10.dp))
-        PrimaryBtn("■  Stop studying", Modifier.fillMaxWidth()) {
+        PrimaryBtn(if (pomoRunning) "⏸  Pause study · Focus stays on" else "■  Stop studying", Modifier.fillMaxWidth()) {
             val saved = stopStudying(ctx)
             toast(ctx, if (saved >= 1) "Stopped · saved $saved min study" else "Stopped")
             onStop()

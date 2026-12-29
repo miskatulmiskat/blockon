@@ -348,7 +348,8 @@ class BlockActivity : ComponentActivity() {
                                 }
                                 Spacer(Modifier.weight(1f))
                                 if (Prefs.isSleepRoutine(this@BlockActivity, r) &&
-                                    !Prefs.emergencyUnlocked(this@BlockActivity)) {
+                                    !Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
+                                    !Prefs.dailyEmergencyUnlocked(this@BlockActivity)) {
                                     val keys = Prefs.emergencyKeysLeft(this@BlockActivity)
                                     T("Sleep mode · Bag and Home are locked", 14, Ocean.Muted)
                                     Spacer(Modifier.height(10.dp))
@@ -356,7 +357,7 @@ class BlockActivity : ComponentActivity() {
                                         if (keys > 0) "🔑 Emergency key · $keys left this week"
                                         else "No emergency keys left this week",
                                         Modifier.fillMaxWidth(), enabled = keys > 0) {
-                                        if (Prefs.useEmergencyKey(this@BlockActivity)) {
+                                        if (Prefs.useSleepEmergencyKey(this@BlockActivity)) {
                                             val home = Intent(Intent.ACTION_MAIN)
                                                 .addCategory(Intent.CATEGORY_HOME)
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -365,8 +366,9 @@ class BlockActivity : ComponentActivity() {
                                         }
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    T("One key unlocks 15 minutes", 12, Ocean.Muted)
+                                    T("One key: 1 hour, apps open · Reels/Website stay blocked", 12, Ocean.Muted)
                                 }
+                                DailyEmergencyBtn { closeToHome() }
                             }
                         }
                         blockReason.value == "limit" || blockReason.value == "cycle" -> {
@@ -417,6 +419,7 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
+                                DailyEmergencyBtn { closeToHome() }
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -450,6 +453,7 @@ class BlockActivity : ComponentActivity() {
                                     T("Stay focused", 16, Ocean.Orange, true)
                                 }
                                 Spacer(Modifier.weight(1f))
+                                DailyEmergencyBtn { closeToHome() }
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -519,7 +523,7 @@ class BlockActivity : ComponentActivity() {
                                             .putExtra("mode", "study"))
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    PrimaryBtn("■  Stop studying", Modifier.fillMaxWidth()) {
+                                    PrimaryBtn(if (Prefs.getBool(this@BlockActivity, "tablePomoRunning")) "⏸  Pause study · Focus stays on" else "■  Stop studying", Modifier.fillMaxWidth()) {
                                         stopStudying(this@BlockActivity)
                                         exitToMain()
                                     }
@@ -550,6 +554,19 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
+/** Daily emergency key on block screens: 1/day, 15 min fully free. */
+@Composable fun DailyEmergencyBtn(onUsed: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (Prefs.dailyEmergencyUnlocked(ctx)) return
+    val left = Prefs.dailyEmergencyLeft(ctx)
+    Spacer(Modifier.height(8.dp))
+    GhostBtn(if (left > 0) "🔑 Emergency key · 15 min free (1 today)"
+             else "Emergency key used today",
+        Modifier.fillMaxWidth()) {
+        if (left > 0 && Prefs.useDailyEmergencyKey(ctx)) onUsed()
+    }
+}
+
 class PauseActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
@@ -565,7 +582,7 @@ class PauseActivity : ComponentActivity() {
         val pkg = intent.getStringExtra("pkg") ?: ""
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
-                var secondsLeft by remember { mutableStateOf(5) }
+                var secondsLeft by remember { mutableStateOf(10) }
                 LaunchedEffect(Unit) { while (secondsLeft > 0) { delay(1000); secondsLeft-- } }
                 val scale by rememberInfiniteTransition(label = "breath").animateFloat(0.85f, 1.15f,
                     infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "b")

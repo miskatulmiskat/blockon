@@ -94,51 +94,43 @@ import java.util.*
         modifier = modifier)
 }
 
-/** Type the exact minutes (also − / +). Value clamps to 1..max. */
-@Composable private fun MinuteTypeRow(label: String, value: Int, max: Int,
-                                    locked: Boolean, onChange: (Int) -> Unit) {
+/** Big hour+minute value row: tap opens the large wheel sheet.
+ *  Unlimited (0–99h); no small typed boxes. */
+@Composable private fun BigTimeRow(label: String, valueMin: Int, locked: Boolean,
+                                 onChange: (Int) -> Unit) {
     val ctx = LocalContext.current
-    var text by remember(label, max) { mutableStateOf(value.toString()) }
-    LaunchedEffect(value) { if (text.toIntOrNull() != value) text = value.toString() }
-    fun emit(n: Int) {
-        if (locked) toast(ctx, "Locked while routine / focus is running")
-        else onChange(n.coerceIn(1, max))
+    var open by remember(label) { mutableStateOf(false) }
+    var draft by remember(label, valueMin) { mutableStateOf(valueMin) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        T(label, 15, Ocean.Text, true, Modifier.weight(1f))
+        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+            .clickable {
+                if (locked) toast(ctx, "Locked while routine / focus is running")
+                else { draft = valueMin; open = true }
+            }.padding(horizontal = 18.dp, vertical = 10.dp)) {
+            T(fmtMin(valueMin), 16, Ocean.Orange, true)
+        }
     }
-    Row(verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 4.dp)) {
-        Column(Modifier.weight(1f)) {
-            T(label, 14, Ocean.Text)
-            val typed = text.toIntOrNull()
-            T(when {
-                locked -> "Locked while routine / focus is running"
-                typed == null || typed < 1 -> "Type exact · 1–$max min"
-                else -> "Type exact · max $max min"
-            }, 11, if (!locked && (typed == null || typed < 1)) Ocean.DeepOrange else Ocean.Muted)
+    if (open) Sheet(label, { open = false }) {
+        DurationPicker(draft.coerceIn(0, 5940), 99) { draft = it.coerceIn(0, 5940) }
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn("Save", Modifier.fillMaxWidth()) {
+            if (draft < 1) toast(ctx, "Pick at least 1 minute")
+            else { onChange(draft); open = false }
         }
-        SmallBtn("−", Ocean.Orange, enabled = !locked) { emit(value - 1) }
-        Spacer(Modifier.width(6.dp))
-        RoundedField("min", text, Modifier.width(86.dp), numeric = true, enabled = !locked) { raw ->
-            val n = raw.take(4).toIntOrNull()
-            when {
-                n == null -> text = ""
-                n > max -> { text = max.toString(); emit(max) } // clamp, never silently ignore
-                n >= 1 -> { text = n.toString(); emit(n) }
-                else -> text = raw.take(4)
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        SmallBtn("+", Ocean.Orange, enabled = !locked) { emit(value + 1) }
     }
 }
 
-/** Cycle rows joined to their own section (Apps / Reels). */
+/** Cycle rows joined to their own section (Apps / Reels), unlimited. */
 @Composable private fun CycleRows(useMin: Int, pauseMin: Int, locked: Boolean,
                                 onUse: (Int) -> Unit, onPause: (Int) -> Unit) {
     Spacer(Modifier.height(6.dp))
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border))
-    MinuteTypeRow("Use", useMin, 30, locked, onUse)
+    BigTimeRow("Use", useMin, locked, onUse)
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
-    MinuteTypeRow("Pause", pauseMin, 10, locked, onPause)
+    BigTimeRow("Pause", pauseMin, locked, onPause)
 }
 
 @Composable fun EmptyState(text: String) {
@@ -189,12 +181,12 @@ import java.util.*
             val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
             val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
             WheelPicker(hourValues, h12 - 1,
-                { emit(it + 1, minute, pm) }, Modifier.width(80.dp).height(96.dp))
-            Box(Modifier.width(20.dp).height(96.dp), contentAlignment = Alignment.Center) {
-                T(":", 24, Ocean.Muted, true)
+                { emit(it + 1, minute, pm) }, Modifier.width(112.dp).height(176.dp))
+            Box(Modifier.width(24.dp).height(176.dp), contentAlignment = Alignment.Center) {
+                T(":", 30, Ocean.Muted, true)
             }
             WheelPicker(minuteValues, minute,
-                { emit(h12, it, pm) }, Modifier.width(80.dp).height(96.dp))
+                { emit(h12, it, pm) }, Modifier.width(112.dp).height(176.dp))
         }
     }
 }
@@ -246,12 +238,24 @@ fun routineDurationMin(r: Routine): Int =
     var reelsUse by remember(rk) { mutableStateOf(Prefs.reelsCycleUseMin(ctx)) }
     var reelsPause by remember(rk) { mutableStateOf(Prefs.reelsCyclePauseMin(ctx)) }
     var reelsCap by remember(rk) { mutableStateOf(Prefs.reelsCycleCapMin(ctx)) }
+    var waitTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); waitTick++ } }
+    // Turning a blocker OFF needs a 5-minute wait (not Routine).
+    fun guardedOff(key: String, label: String, turnOff: () -> Unit) {
+        if (Prefs.requestTurnOff(ctx, key)) turnOff()
+        else toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, key) + 59999) / 60000)} min to turn off $label")
+    }
+    @Composable fun WaitNote(key: String) {
+        val left = remember(waitTick, key) { Prefs.offWaitLeftMs(ctx, key) }
+        if (left > 0) T("⏳ Turning off in ${left / 60000}:${(left / 1000 % 60).toString().padStart(2, '0')} — tap again after the wait",
+            12, Ocean.DeepOrange, true)
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Shield", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (shieldLocked) CompactCard {
                 T("🔒 Locked while routine / focus is running", 14, Ocean.Orange, true)
-                T("Edit and delete unlock when it ends. Sleep routine: no Bag, no Home · emergency keys ${Prefs.emergencyKeysLeft(ctx)}/2 this week.", 12, Ocean.Muted)
+                T("Edit and delete unlock when it ends. Sleeping: no Bag, no Home · keys ${Prefs.emergencyKeysLeft(ctx)}/2 this week (1h, Reels/Website stay blocked).", 12, Ocean.Muted)
             }
             // Blocking silently dies without these: warn loudly here.
             val missingPerms = listOf(
@@ -279,6 +283,15 @@ fun routineDurationMin(r: Routine): Int =
                         }
                     }
                 }
+            }
+            CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("🔑 Emergency key", 15, Ocean.Text, true, Modifier.weight(1f))
+                    T(if (Prefs.dailyEmergencyUnlocked(ctx)) "Free now"
+                      else if (Prefs.dailyEmergencyLeft(ctx) > 0) "1 today · 15 min free"
+                      else "Used today", 13, Ocean.Orange, true)
+                }
+                T("Sleeping keys: ${Prefs.emergencyKeysLeft(ctx)}/2 this week · 1h, apps open, Reels/Website stay blocked.", 12, Ocean.Muted)
             }
             // 1) Routines first
             SectionTitle("Routines", Icons.Filled.Schedule,
@@ -350,9 +363,11 @@ fun routineDurationMin(r: Routine): Int =
                     }
                     OceanSwitch(appCycleOn) { v ->
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else { appCycleOn = v; Prefs.setBool(ctx, "appCycleOn", v) }
+                        else if (v) { Prefs.cancelTurnOff(ctx, "appCycle"); appCycleOn = true; Prefs.setBool(ctx, "appCycleOn", true) }
+                        else guardedOff("appCycle", "Cycle · Apps") { appCycleOn = false; Prefs.setBool(ctx, "appCycleOn", false) }
                     }
                 }
+                WaitNote("appCycle")
                 if (appCycleOn) CycleRows(appUse, appPause, shieldLocked,
                     onUse = { appUse = it; Prefs.setInt(ctx, "appCycleUseMin", it) },
                     onPause = { appPause = it; Prefs.setInt(ctx, "appCyclePauseMin", it) })
@@ -389,6 +404,10 @@ fun routineDurationMin(r: Routine): Int =
                         }
                         SmallBtn("Delete", Ocean.Danger) {
                             if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
+                            if (!Prefs.requestTurnOff(ctx, "limit:$pkg")) {
+                                toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, "limit:$pkg") + 59999) / 60000)} min to delete this limit")
+                                return@SmallBtn
+                            }
                             deletedLimit = Triple(pkg, limitMin, openLimit)
                             limits = limits.toMutableMap().apply { remove(pkg) }; Prefs.setLimits(ctx, limits)
                             val om = Prefs.openLimits(ctx); om.remove(pkg); Prefs.setOpenLimits(ctx, om)
@@ -422,9 +441,11 @@ fun routineDurationMin(r: Routine): Int =
                     T("Block websites", 17, modifier = Modifier.weight(1f))
                     OceanSwitch(websiteBlock) {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else { websiteBlock = it; Prefs.setBool(ctx, "websiteBlock", it) }
+                        else if (it) { Prefs.cancelTurnOff(ctx, "website"); websiteBlock = true; Prefs.setBool(ctx, "websiteBlock", true) }
+                        else guardedOff("website", "Websites") { websiteBlock = false; Prefs.setBool(ctx, "websiteBlock", false) }
                     }
                 }
+                WaitNote("website")
                 if (websites.isEmpty()) T("No websites blocked yet.", 12, Ocean.Muted)
                 websites.forEach { site ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -433,7 +454,7 @@ fun routineDurationMin(r: Routine): Int =
                         T(site, 14, modifier = Modifier.weight(1f))
                         SmallBtn("Delete", Ocean.Danger) {
                             if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                            else { websites = websites - site; Prefs.setSet(ctx, "websites", websites) }
+                            else guardedOff("site:$site", site) { websites = websites - site; Prefs.setSet(ctx, "websites", websites) }
                         }
                     }
                 }
@@ -459,34 +480,37 @@ fun routineDurationMin(r: Routine): Int =
                     }
                     OceanSwitch(reelsBlock) {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else { reelsBlock = it; Prefs.setBool(ctx, "reelsBlock", it) }
+                        else if (it) { Prefs.cancelTurnOff(ctx, "reels"); reelsBlock = true; Prefs.setBool(ctx, "reelsBlock", true) }
+                        else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) }
                     }
                 }
+                WaitNote("reels"); WaitNote("reelsCycle")
                 if (reelsBlock) {
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         T("Cycle · Reels", 15, Ocean.Text, true, Modifier.weight(1f))
                         OceanSwitch(reelsCycleOn) { v ->
                             if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                            else { reelsCycleOn = v; Prefs.setBool(ctx, "reelsCycleOn", v) }
+                            else if (v) { Prefs.cancelTurnOff(ctx, "reelsCycle"); reelsCycleOn = true; Prefs.setBool(ctx, "reelsCycleOn", true) }
+                            else guardedOff("reelsCycle", "Cycle · Reels") { reelsCycleOn = false; Prefs.setBool(ctx, "reelsCycleOn", false) }
                         }
                     }
                     if (reelsCycleOn) CycleRows(reelsUse, reelsPause, shieldLocked,
                         onUse = { reelsUse = it; Prefs.setInt(ctx, "reelsCycleUseMin", it) },
                         onPause = { reelsPause = it; Prefs.setInt(ctx, "reelsCyclePauseMin", it) })
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
-                    MinuteTypeRow("Daily limit", reelsCap, 720, shieldLocked) {
-                        reelsCap = it.coerceAtLeast(5)
+                    BigTimeRow("Daily limit", reelsCap, shieldLocked) {
+                        reelsCap = it.coerceAtLeast(1)
                         Prefs.setInt(ctx, "reelsCycleCapMin", reelsCap)
                     }
                 }
             }
 
-            // 5) 5-second pause (app list collapsed by default, tap to expand)
-            SectionTitle("5-second pause", Icons.Filled.Timer, if (pauseOn) "On" else "Off")
+            // 5) 10-second pause (app list collapsed by default, tap to expand)
+            SectionTitle("10-second pause", Icons.Filled.Timer, if (pauseOn) "On" else "Off")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("5-second pause", 17, modifier = Modifier.weight(1f))
+                    T("10-second pause", 17, modifier = Modifier.weight(1f))
                     OceanSwitch(pauseOn) {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                         else { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
@@ -580,15 +604,15 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 val n = raw.take(4).toIntOrNull()
                 when {
                     n == null -> typedLimit = ""
-                    n > 720 -> { typedLimit = "720"; minutes = 720 } // clamp, never silently ignore
+                    n > 5940 -> { typedLimit = "5940"; minutes = 5940 } // clamp, never silently ignore
                     else -> { typedLimit = n.toString(); if (n >= 5) minutes = n }
                 }
             }
-            T(if ((typedLimit.toIntOrNull() ?: 0) < 5) "Type 5–720 min · 60 = 1h, then fully off till tomorrow"
+            T(if ((typedLimit.toIntOrNull() ?: 0) < 5) "Type 5+ min · 60 = 1h, then fully off till tomorrow"
               else "Fully off till tomorrow when reached", 11,
               if ((typedLimit.toIntOrNull() ?: 0) < 5) Ocean.DeepOrange else Ocean.Muted)
             Spacer(Modifier.height(8.dp))
-            DurationPicker(minutes.coerceIn(0, 720), 12) { minutes = it.coerceIn(0, 720) }
+            DurationPicker(minutes.coerceIn(0, 5940), 99) { minutes = it.coerceIn(0, 5940) }
             Spacer(Modifier.height(10.dp))
             RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
                 val n = raw.take(4).toIntOrNull()
@@ -655,13 +679,23 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 "⚠ Overlaps ${overlapping.joinToString(", ") { it.name }} — only one routine blocks at a time.",
                 12, Ocean.DeepOrange, true)
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    T("🌙 Sleep routine", 15, Ocean.Text, true)
-                    T("No Bag, no Home. Emergency key 15 min, twice a week.", 12, Ocean.Muted)
+            T("Type", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Routine", true to "🌙 Sleeping time").forEach { (isSleep, label) ->
+                    val sel = sleep == isSleep
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(18.dp))
+                        .clickable { sleep = isSleep }
+                        .padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                        T(label, 14, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
                 }
-                OceanSwitch(sleep) { sleep = it }
             }
+            Spacer(Modifier.height(6.dp))
+            T(if (sleep) "No Bag, no Home — fully blocked. Key: 1h, 2/week (Reels/Website stay blocked)."
+              else "Bag apps stay usable. Home blocks within 1 second.",
+                12, Ocean.Muted)
             Spacer(Modifier.height(10.dp))
             T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -747,7 +781,7 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
     var resumeTick by remember { mutableStateOf(0) }
     OnResumeEffect { resumeTick++ }
     if (resumeTick < 0 || refresh < 0) T("", 1) // read so resume recomposes fresh totals
-    var period by remember { mutableStateOf("Week") }
+    var period by remember { mutableStateOf("Day") } // Stats opens on Today/Day
     var selectedDay by remember { mutableStateOf<String?>(null) }
     fun dayMs(offset: Int): Long {
         val c = Calendar.getInstance().apply { add(Calendar.DATE, offset) }
