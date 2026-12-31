@@ -318,15 +318,6 @@ class SmartBreakActivity : ComponentActivity() {
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                 finish()
                             }
-                            Spacer(Modifier.height(10.dp))
-                            var keysLeft by remember {
-                                mutableStateOf(Prefs.unifiedKeysLeft(ctx)) }
-                            if (keysLeft > 0) GhostBtn("🔑 $keysLeft",
-                                Modifier.fillMaxWidth()) {
-                                if (Prefs.useUnifiedKey(ctx)) {
-                                    SmartBreak.clearRest(ctx); finish()
-                                } else keysLeft = Prefs.unifiedKeysLeft(ctx)
-                            }
                         }
                         return@OceanBg
                     }

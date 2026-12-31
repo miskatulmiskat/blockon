@@ -362,20 +362,8 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                // ONE emergency key only: Sleeping routine
-                                // shows its Sleeping key, every other
-                                // routine the weekly key. Small corner
-                                // icon, hold 3s, no big button.
-                                if (Prefs.isSleepRoutine(this@BlockActivity, r)) {
-                                    if (!Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
-                                        !Prefs.dailyEmergencyUnlocked(this@BlockActivity) &&
-                                        Prefs.emergencyKeysLeft(this@BlockActivity) > 0)
-                                        EmergencyKeyIcon {
-                                            if (Prefs.useSleepEmergencyKey(this@BlockActivity))
-                                                closeToHome()
-                                        }
-                                } else {
-                                    DailyEmergencyBtn { closeToHome() }
+                                // No emergency key outside Focus.
+                                if (!Prefs.isSleepRoutine(this@BlockActivity, r)) {
                                     GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                     Spacer(Modifier.height(8.dp))
                                 }
@@ -429,7 +417,7 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                DailyEmergencyBtn { closeToHome() }
+
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -475,7 +463,7 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                DailyEmergencyBtn { closeToHome() }
+
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }

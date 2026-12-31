@@ -478,8 +478,9 @@ object Prefs {
     }
     fun sleepEmergencyUntil(c: Context) = getLong(c, "sleepEmergencyUntilMs")
         .coerceAtLeast(getLong(c, "emergencyUntilMs")) // legacy active key
-    fun sleepEmergencyUnlocked(c: Context) =
-        sleepEmergencyUntil(c) > System.currentTimeMillis()
+    // Emergency key exists ONLY in Focus now: sleeping/routine/
+    // task/other blockers have no key, legacy windows never free.
+    fun sleepEmergencyUnlocked(c: Context) = false
     /** UNIFIED emergency key (user final): 2/week total, max
      *  1/day, 15 minutes everywhere, no exceptions. Every
      *  blocker draws from this one pool; after 15 min blocking
@@ -507,7 +508,9 @@ object Prefs {
     fun dailyEmergencyLeft(c: Context): Int = emergencyKeysLeft(c)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context) =
-        dailyEmergencyUntil(c) > System.currentTimeMillis()
+        dailyEmergencyUntil(c) > System.currentTimeMillis() &&
+            (sessionEndStored(c) > System.currentTimeMillis() ||
+                studyFocusBlocking(c))
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
     /** Uninstall protection is armed: any lock, routine, or an
@@ -833,6 +836,22 @@ object Prefs {
             }
         }
         setInt(c, "routineAlarmSlots", list.size)
+        scheduleRearm(c)
+    }
+    /** 6-hourly self-rearming alarm: routines/tasks/prayer/water
+     *  stay armed for weeks without opening the app, even if an
+     *  OEM killer dropped an edge alarm. Each fire re-arms all. */
+    fun scheduleRearm(c: Context) {
+        try {
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(c, 9100,
+                Intent(c, BlockOnReceiver::class.java).setAction("rearm"),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val at = System.currentTimeMillis() + 6 * 3600000L
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: Exception) {}
     }
     /** Next start (or matching end) instant for [r] after [nowMs]. */
     fun nextRoutineEdge(r: Routine, startEdge: Boolean, nowMs: Long): Long {

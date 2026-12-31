@@ -38,7 +38,9 @@ import kotlin.math.*
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Prefs.clearUrgeLock(this) // Urge feature removed
         Prefs.scheduleRoutines(this)
+        Prefs.scheduleRearm(this)
         TaskScheduler.scheduleAll(this)
         Features433.onAppOpen(this)
         TaskStats.daySummary(this).let {

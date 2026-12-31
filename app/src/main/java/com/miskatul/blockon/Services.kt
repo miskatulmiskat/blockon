@@ -263,7 +263,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  during the grace supersedes it instantly (see event handler). */
     private fun scheduleHomeReturn() {
         if (homeGraceUntil > System.currentTimeMillis()) return // never restart
-        homeGraceUntil = System.currentTimeMillis() + 1000
+        homeGraceUntil = 0L // HARD: no 1s home stay, instant return
         handler.removeCallbacks(homeReturnRunnable)
         handler.postDelayed(homeReturnRunnable, 1000)
         FloatingTimerService.sync(this)
@@ -498,7 +498,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastShortLockAt = 0L
     private fun relaunchTaskLock() {
         val now = System.currentTimeMillis()
-        if (now - lastShortLockAt < 250) return
+        if (now - lastShortLockAt < 100) return
         lastShortLockAt = now
         showLockOverlay()
         try {
@@ -532,8 +532,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
             !Prefs.urgeLockActive(this) && pausePkg.isEmpty()) return
         val fg = Apps.foregroundByUsage(this).ifEmpty { foreground }
         if (fg.isEmpty() || fg == packageName) return
-        if (CallGuard.isCallScreen(this, fg) || Apps.isKeyboard(this, fg) ||
-            fg.startsWith("com.android.systemui")) return
+        if (CallGuard.isCallScreen(this, fg)) return // call only
+        if (!Prefs.taskLockActive(this) && (Apps.isKeyboard(this, fg) ||
+            fg.startsWith("com.android.systemui"))) return
         when {
             Prefs.taskLockActive(this) -> relaunchTaskLock()
             pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
@@ -567,10 +568,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             }
             return true
         }
-        if (CallGuard.isCallScreen(this, pkg) ||
-            Apps.isKeyboard(this, pkg) || isKeyboardClass(cls)) return false
+        if (CallGuard.isCallScreen(this, pkg)) return false // call only
+        // Task lock: keyboard/shade are NOT exempt (QS = escape).
+        if (!Prefs.taskLockActive(this) &&
+            (Apps.isKeyboard(this, pkg) || isKeyboardClass(cls))) return false
         val recents = isRecents(pkg, cls)
-        if (isShade(pkg, cls) && !recents) return false // shade/QS usable
+        if (!Prefs.taskLockActive(this) && isShade(pkg, cls) && !recents)
+            return false // shade/QS usable except Task lock
         val visible = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -2104,6 +2108,12 @@ class BlockOnReceiver : BroadcastReceiver() {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
                 } else FocusService.syncGuard(c)
                 FloatingTimerService.sync(c)
+            }
+            "rearm" -> {
+                Prefs.scheduleRoutines(c); TaskScheduler.scheduleAll(c)
+                Prayer.scheduleAll(c); Pinned.onBoot(c); Features433.onBoot(c)
+                Prefs.scheduleRearm(c); FocusService.syncGuard(c)
+                BlockerHeartbeat.backupEnforce(c, force = true)
             }
             "routine" -> {
                 val ended = Prefs.trackRoutines(c)

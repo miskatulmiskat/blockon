@@ -408,24 +408,6 @@ fun PrayerLockScreen(onDone: () -> Unit, onExit: () -> Unit = onDone) {
                 color = Ocean.Muted, fontSize = 13.sp)
             Spacer(Modifier.height(10.dp))
         }
-        val keys = Prayer.keysLeft(ctx)
-        if (keys > 0) {
-            var keyHold by remember { mutableStateOf(false) }
-            LaunchedEffect(keyHold) {
-                if (keyHold) { delay(3000); if (keyHold && Prayer.useKey(ctx)) onExit() }
-            }
-            Box(Modifier.align(Alignment.TopEnd).padding(20.dp)
-                .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .pointerInput(Unit) {
-                    detectTapGestures(onPress = {
-                        keyHold = true; tryAwaitRelease(); keyHold = false
-                    })
-                }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                androidx.compose.material3.Text("🔑 $keys",
-                    color = Ocean.Muted, fontSize = 13.sp)
-            }
-        }
     }
 }
 
@@ -460,7 +442,7 @@ fun PrayerPill() {
                 fontWeight = FontWeight.SemiBold)
             if (Prayer.on(ctx))
                 androidx.compose.material3.Text(
-                    "Today ${Prayer.doneToday(ctx)} of 5 · 🔑 ${Prayer.keysLeft(ctx)}",
+                    "Today ${Prayer.doneToday(ctx)} of 5",
                     color = Ocean.Muted, fontSize = 12.sp)
         }
         Switch(checked = Prayer.on(ctx),

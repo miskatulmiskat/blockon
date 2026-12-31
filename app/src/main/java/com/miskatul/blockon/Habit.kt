@@ -539,9 +539,6 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryBtn("⚔️ Urge!", Modifier.weight(1.25f)) {
-                Habit.startUrge(ctx, h.id)
-            }
             GhostBtn("I slipped", Modifier.weight(1f), Ocean.Danger) {
                 relapseFor = h; reason = ""
             }
@@ -553,8 +550,32 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             Spacer(Modifier.height(16.dp))
             HabitCalendar(h)
             Spacer(Modifier.height(12.dp))
-            T("Best ${Habit.bestDays(h, now)}d · Total ${Habit.totalDays(h, now)}d",
-                13, Ocean.Muted, true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("🏆 Best" to "${Habit.bestDays(h, now)}d",
+                    "Total clean" to "${Habit.totalDays(h, now)}d",
+                    "Slips" to "${h.history.size}").forEach { (label, value) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(Ocean.Bg)
+                        .border(1.dp, Ocean.Border, RoundedCornerShape(16.dp))
+                        .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        T(label, 11, Ocean.Muted, true)
+                        T(value, 17, Ocean.Text, true)
+                    }
+                }
+            }
+            if (h.achievedMissions.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    T("🎯 Missions", 13, Ocean.Muted, true)
+                    h.achievedMissions.sorted().forEach { a ->
+                        T("🏆 ${a}d", 12, Color(0xFFFFD24D), true,
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .border(1.dp, Color(0xFF6B5210), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 9.dp, vertical = 4.dp))
+                    }
+                }
+            }
             if (h.history.isEmpty())
                 T("No slips yet. Keep going.", 13, Ocean.Muted)
             h.history.sortedByDescending { it.atMs }.take(20).forEach { past ->
@@ -659,8 +680,8 @@ private fun HabitCalendar(h: HabitEntry) {
                     val bad = key in slipped
                     Box(Modifier.weight(1f).aspectRatio(1f).clip(CircleShape)
                         .background(when {
-                            bad -> Color(0xFF3A1414)
-                            clean && key <= todayKey -> Color(0xFF12351F)
+                            bad -> Color(0xFF7F1D1D)
+                            clean && key <= todayKey -> Color(0xFF14532D)
                             else -> Ocean.Bg })
                         .border(if (key == todayKey) 2.dp else 1.dp,
                             if (key == todayKey) Ocean.Orange else Ocean.Border,
@@ -668,8 +689,8 @@ private fun HabitCalendar(h: HabitEntry) {
                         contentAlignment = Alignment.Center) {
                         T(if (clean && key <= todayKey && !bad)
                             "🔥" else "$dayNum", 11,
-                            when { bad -> Ocean.Danger
-                                clean -> Color(0xFF2ECC71)
+                            when { bad -> Color.White
+                                clean -> Color.White
                                 else -> Ocean.Muted }, true)
                     }
                 }
@@ -719,78 +740,10 @@ private fun WarriorArt(level: Int, celebrate: Boolean = false) {
     }
 }
 
-/** 5 calm minutes: full lock, breathing glow, one strong line. */
+/** Urge feature removed by user: legacy locks clear at once. */
 class HabitUrgeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                val ctx = LocalContext.current
-                var now by remember { mutableStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(Unit) {
-                    while (true) { delay(500); now = System.currentTimeMillis() }
-                }
-                val until = Prefs.urgeLockUntilMs(ctx)
-                val leftMs = until - now
-                BackHandler { /* locked */ }
-                LaunchedEffect(leftMs <= 0) {
-                    if (leftMs <= 0) {
-                        val id = Prefs.urgeLockHabitId(ctx)
-                        if (id.isNotEmpty()) Habit.urgeWon(ctx, id)
-                        Prefs.clearUrgeLock(ctx); finish()
-                    }
-                }
-                val breathe = rememberInfiniteTransition(label = "breathe")
-                val scale by breathe.animateFloat(0.82f, 1f,
-                    infiniteRepeatable(tween(3200, easing = EaseInOutSine),
-                        RepeatMode.Reverse), label = "scale")
-                val line = remember {
-                    Habit.LINES[(System.currentTimeMillis() / 86400000 %
-                        Habit.LINES.size).toInt()] }
-                Column(Modifier.fillMaxSize().background(Ocean.Bg)
-                    .statusBarsPadding().navigationBarsPadding()
-                    .padding(28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            drawCircle(
-                                Brush.radialGradient(listOf(
-                                    Ocean.Orange.copy(alpha = .32f),
-                                    Color.Transparent)),
-                                radius = size.minDimension / 2 * scale,
-                                center = Offset(size.width / 2, size.height / 2))
-                            drawCircle(Ocean.Orange.copy(alpha = .55f),
-                                radius = size.minDimension / 2.6f * scale,
-                                style = Stroke(2.dp.toPx()))
-                        }
-                        Icon(Icons.Filled.Shield, null, tint = Ocean.Orange,
-                            modifier = Modifier.size(52.dp))
-                    }
-                    Spacer(Modifier.height(26.dp))
-                    val leftSec = (leftMs / 1000).coerceAtLeast(0)
-                    T("%d:%02d".format(leftSec / 60, leftSec % 60),
-                        44, Ocean.Text, true)
-                    Spacer(Modifier.height(12.dp))
-                    androidx.compose.material3.Text(line.first,
-                        color = Ocean.Text, fontSize = 17.sp,
-                        textAlign = TextAlign.Center, lineHeight = 25.sp)
-                    Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.Text(line.second,
-                        color = Ocean.Muted, fontSize = 14.sp,
-                        textAlign = TextAlign.Center, lineHeight = 21.sp)
-                    Spacer(Modifier.height(30.dp))
-                    T("🔑 ${Prefs.unifiedKeysLeft(ctx)}", 14, Ocean.Muted, true,
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                            .clickable(role = Role.Button) {
-                                if (Prefs.useUnifiedKey(ctx)) {
-                                    Prefs.clearUrgeLock(ctx); finish()
-                                }
-                            }.padding(horizontal = 18.dp, vertical = 10.dp)
-                            .semantics { contentDescription = "Emergency key" })
-                }
-            }
-        }
+        Prefs.clearUrgeLock(this); finish()
     }
 }

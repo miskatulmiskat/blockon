@@ -331,24 +331,6 @@ class ShowerLockActivity : ComponentActivity() {
                         try { startActivity(Intent(Intent.ACTION_DIAL)) }
                         catch (_: Exception) {}
                     }
-                    Spacer(Modifier.height(10.dp))
-                    var keyNote by remember { mutableStateOf("") }
-                    if (keyNote.isNotEmpty()) {
-                        T(keyNote, 13, Ocean.DeepOrange, true)
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    if (keysLeft > 0) GhostBtn(
-                        "🔑 $keysLeft",
-                        Modifier.fillMaxWidth()) {
-                        val blocked = Pinned.showerKeyBlockReason(
-                            this@ShowerLockActivity)
-                        if (blocked != null) keyNote = blocked
-                        else if (Pinned.useShowerKey(this@ShowerLockActivity)) {
-                            Pinned.endShowerLock(this@ShowerLockActivity, true)
-                            finish()
-                        } else keysLeft = Pinned.showerKeysLeft(
-                            this@ShowerLockActivity)
-                    }
                 }
             }
         }
@@ -434,8 +416,6 @@ class ShowerLockActivity : ComponentActivity() {
                 Prefs.setInt(ctx, "pinShowerLockMin", it); tick++
             }
             Spacer(Modifier.height(10.dp))
-            T("🔑 ${Pinned.showerKeysLeft(ctx)}",
-                13, Ocean.Muted)
         }
         if (pickTime) ClockTimePickerSheet("Shower time",
             Pinned.showerTimeMin(ctx), { pickTime = false }) {
