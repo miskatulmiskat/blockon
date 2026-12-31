@@ -317,8 +317,6 @@ fun routineDurationMin(r: Routine): Int =
     var websiteBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "websiteBlock", true)) }
     var reelsBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
     var pauseOn by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
-    var pauseExpanded by remember { mutableStateOf(false) } // app list collapsed by default
-    var moreOpen by remember { mutableStateOf(false) } // Websites/Reels/Pause live under "More"
     var pauseApps by remember(rk) { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
     val activeRoutineId = remember(routines, rk) { Prefs.routineActiveNow(ctx)?.id }
     // While a routine / focus / study session is running, Shield
@@ -480,23 +478,8 @@ fun routineDurationMin(r: Routine): Int =
                 if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                 else showAddLimit = true
             }
-            // 3) More: Websites / Reels / 10-second pause, collapsed
-            // by default so Routines + App limits stay prominent.
-            // Everything inside stays fully functional.
-            CompactCard(onClick = { moreOpen = !moreOpen }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T("More", 17, Ocean.Text, true)
-                        T("Websites ${if (websiteBlock) "On" else "Off"} · " +
-                            "Reels ${if (reelsBlock) "On" else "Off"} · " +
-                            "Pause ${if (pauseOn) "On" else "Off"}", 12, Ocean.Muted)
-                    }
-                    Icon(if (moreOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        if (moreOpen) "Hide more" else "Show more",
-                        tint = Ocean.Orange, modifier = Modifier.size(26.dp))
-                }
-            }
-            if (moreOpen) {
+            // 3) Websites / Reels / 10-second pause — all directly
+            // visible on Shield, nothing hidden behind "More".
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -595,18 +578,12 @@ fun routineDurationMin(r: Routine): Int =
                     }
                 }
                 if (pauseOn) {
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .clickable { pauseExpanded = !pauseExpanded }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        T("Apps · ${pauseApps.size} selected", 13, Ocean.Orange, true, Modifier.weight(1f))
-                        Icon(if (pauseExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            if (pauseExpanded) "Collapse" else "Expand", tint = Ocean.Orange,
-                            modifier = Modifier.size(22.dp))
-                    }
-                    if (pauseExpanded) PauseAppsEditor(pauseApps, shieldLocked) { pauseApps = it }
+                    Spacer(Modifier.height(8.dp))
+                    T("Apps · ${pauseApps.size} selected", 13, Ocean.Orange, true)
+                    Spacer(Modifier.height(6.dp))
+                    PauseAppsEditor(pauseApps, shieldLocked) { pauseApps = it }
                 }
             }
-            } // end More
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -658,8 +635,6 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var opens by remember { mutableStateOf(existingPkg?.let { Prefs.openLimits(ctx)[it]?.toString() } ?: "") }
     var query by remember { mutableStateOf("") }
     var customOpen by remember { mutableStateOf(false) }
-    // Open-count is secondary: hidden unless already set on this limit.
-    var moreOpen by remember { mutableStateOf(opens.isNotBlank()) }
     // Most-used today first, so the apps worth limiting are on top.
     val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
@@ -715,22 +690,13 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 presetsMin = listOf(15, 30, 45, 60, 90, 120), minMin = 5, saveLabel = "Done",
                 onDismiss = { customOpen = false }) { minutes = it; customOpen = false }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .clickable { moreOpen = !moreOpen }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("More options", 14, Ocean.Orange, true, Modifier.weight(1f))
-                Icon(if (moreOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    if (moreOpen) "Hide more options" else "Show more options",
-                    tint = Ocean.Orange, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.height(10.dp))
+            RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
+                val n = raw.take(4).toIntOrNull()
+                opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
             }
-            if (moreOpen) {
-                RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
-                    val n = raw.take(4).toIntOrNull()
-                    opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
-                }
-                Spacer(Modifier.height(4.dp))
-                T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
-            }
+            Spacer(Modifier.height(4.dp))
+            T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
             Spacer(Modifier.height(12.dp))
             PrimaryBtn("Save limit", Modifier.fillMaxWidth()) {
                 if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
