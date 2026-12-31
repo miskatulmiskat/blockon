@@ -70,9 +70,7 @@ object Pinned {
         cal.add(Calendar.DATE, -(if (dow == 1) 6 else dow - 2))
         return Prefs.dayKey(cal.timeInMillis)
     }
-    fun showerKeysLeft(c: Context): Int =
-        if (Prefs.getStr(c, "pinShowerKeyWeek") != weekKey()) 2
-        else (2 - Prefs.getInt(c, "pinShowerKeyUsed")).coerceIn(0, 2)
+    fun showerKeysLeft(c: Context): Int = Prefs.unifiedKeysLeft(c)
 
     /** Why a key cannot be spent right now, or null when it can.
      *  A routine/Sleep lock (or a focus session the shower did not
@@ -88,11 +86,7 @@ object Pinned {
 
     @Synchronized fun useShowerKey(c: Context): Boolean {
         if (showerKeyBlockReason(c) != null) return false
-        val left = showerKeysLeft(c)
-        if (left <= 0) return false
-        Prefs.p(c).edit().putString("pinShowerKeyWeek", weekKey())
-            .putInt("pinShowerKeyUsed", 2 - left + 1).commit()
-        return true
+        return Prefs.useUnifiedKey(c)
     }
 
     private fun pending(c: Context, code: Int, action: String) =
@@ -312,7 +306,7 @@ class ShowerLockActivity : ComponentActivity() {
                         Spacer(Modifier.height(10.dp))
                     }
                     if (keysLeft > 0) GhostBtn(
-                        "Emergency key · $keysLeft left this week",
+                        "🔑 $keysLeft",
                         Modifier.fillMaxWidth()) {
                         val blocked = Pinned.showerKeyBlockReason(
                             this@ShowerLockActivity)
@@ -408,7 +402,7 @@ class ShowerLockActivity : ComponentActivity() {
                 T("Phone lock", 15, Ocean.Muted, false, Modifier.weight(1f))
                 T(fmtMin(Pinned.showerLockMin(ctx)), 16, Ocean.Orange, true)
             }
-            T("Emergency keys · ${Pinned.showerKeysLeft(ctx)}/2 this week",
+            T("🔑 ${Pinned.showerKeysLeft(ctx)}",
                 13, Ocean.Muted)
         }
         if (pickTime) ClockTimePickerSheet("Shower time",

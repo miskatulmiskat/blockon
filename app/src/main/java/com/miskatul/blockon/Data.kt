@@ -467,33 +467,36 @@ object Prefs {
         .coerceAtLeast(getLong(c, "emergencyUntilMs")) // legacy active key
     fun sleepEmergencyUnlocked(c: Context) =
         sleepEmergencyUntil(c) > System.currentTimeMillis()
-    @Synchronized fun useSleepEmergencyKey(c: Context): Boolean {
-        if (sleepEmergencyUnlocked(c)) return true
+    /** UNIFIED emergency key (user final): 2/week total, max
+     *  1/day, 15 minutes everywhere, no exceptions. Every
+     *  blocker draws from this one pool; after 15 min blocking
+     *  resumes automatically. */
+    fun unifiedKeysLeft(c: Context): Int = emergencyKeysLeft(c)
+    @Synchronized fun useUnifiedKey(c: Context): Boolean {
+        if (dailyEmergencyUnlocked(c) || sleepEmergencyUnlocked(c)) return true
+        val today = dayKey(System.currentTimeMillis())
+        if (getStr(c, "unifiedKeyDay") == today) return false // max 1/day
         val left = emergencyKeysLeft(c)
         if (left <= 0) return false
+        val until = System.currentTimeMillis() + 15 * 60000L
         return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
-            .putLong("sleepEmergencyUntilMs",
-                System.currentTimeMillis() + 30 * 60000L)
+            .putString("unifiedKeyDay", today)
+            .putLong("sleepEmergencyUntilMs", until)
+            .putLong("dailyEmergencyUntilMs", until)
             .commit()
     }
+    @Synchronized fun useSleepEmergencyKey(c: Context): Boolean =
+        useUnifiedKey(c)
     /** Weekly all-open key left (1/week). Function names keep the
      *  old daily* spelling so every guard call site stays wired;
      *  the stored until timestamp is preserved across the change. */
-    fun dailyEmergencyLeft(c: Context): Int =
-        if (getStr(c, "weeklyEmergencyWeek") == emergencyWeekKey()) 0 else 1
+    fun dailyEmergencyLeft(c: Context): Int = emergencyKeysLeft(c)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context) =
         dailyEmergencyUntil(c) > System.currentTimeMillis()
-    @Synchronized fun useDailyEmergencyKey(c: Context): Boolean {
-        if (dailyEmergencyUnlocked(c)) return true
-        if (dailyEmergencyLeft(c) <= 0) return false
-        return p(c).edit()
-            .putString("weeklyEmergencyWeek", emergencyWeekKey())
-            .putLong("dailyEmergencyUntilMs",
-                System.currentTimeMillis() + 15 * 60000L)
-            .commit()
-    }
+    @Synchronized fun useDailyEmergencyKey(c: Context): Boolean =
+        useUnifiedKey(c)
     /** Uninstall protection is armed: any lock, routine, or an
      *  emergency free window. Emergency frees apps, never uninstall. */
     fun protectionActive(c: Context): Boolean =

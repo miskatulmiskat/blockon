@@ -180,17 +180,9 @@ object Prayer {
         cal.firstDayOfWeek = Calendar.MONDAY
         return "${cal.get(Calendar.YEAR)}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
     }
-    fun keysLeft(c: Context): Int {
-        if (Prefs.getStr(c, "prayerKeyWeek") != weekKey()) return 2
-        return (2 - Prefs.getInt(c, "prayerKeyUsed")).coerceIn(0, 2)
-    }
+    fun keysLeft(c: Context): Int = Prefs.unifiedKeysLeft(c)
     fun useKey(c: Context): Boolean {
-        if (keysLeft(c) <= 0) return false
-        if (Prefs.getStr(c, "prayerKeyWeek") != weekKey()) {
-            Prefs.setStr(c, "prayerKeyWeek", weekKey())
-            Prefs.setInt(c, "prayerKeyUsed", 0)
-        }
-        Prefs.setInt(c, "prayerKeyUsed", Prefs.getInt(c, "prayerKeyUsed") + 1)
+        if (!Prefs.useUnifiedKey(c)) return false
         // Missed prayer recorded; this lock only is bypassed,
         // next prayer locks again on schedule.
         Prefs.setStr(c, "prayerMissedKey", Prefs.getStr(c, "prayerLockKey"))
