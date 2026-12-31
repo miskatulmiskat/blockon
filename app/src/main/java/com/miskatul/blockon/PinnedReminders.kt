@@ -52,6 +52,17 @@ object Pinned {
     fun waterOn(c: Context) = Prefs.getBool(c, "pinWaterOn")
     /** Fixed simple rule (user): water reminder every 4 hours. */
     fun waterIntervalMin(c: Context) = 240
+    fun waterGoal(c: Context) = Prefs.getInt(c, "pinWaterGoal", 8).coerceIn(1, 30)
+    fun waterCount(c: Context): Int {
+        val today = Prefs.dayKey(System.currentTimeMillis())
+        return if (Prefs.getStr(c, "pinWaterDay") == today)
+            Prefs.getInt(c, "pinWaterCount") else 0
+    }
+    fun addWater(c: Context) {
+        Prefs.setStr(c, "pinWaterDay", Prefs.dayKey(System.currentTimeMillis()))
+        Prefs.setInt(c, "pinWaterCount", (waterCount(c) + 1).coerceAtMost(99))
+        if (waterOn(c)) scheduleAll(c, resetWater = true)
+    }
 
     private fun weekKey(): String {
         val cal = Calendar.getInstance()
@@ -244,7 +255,8 @@ class PinnedReceiver : BroadcastReceiver() {
                         Pinned.waterQuietDefer(System.currentTimeMillis()))
                     Pinned.scheduleAll(c); return
                 }
-                Notify.show(c, 9104, "Drink water", "Time for water", high = true)
+                Notify.show(c, 9104, "Drink water",
+                    "${Pinned.waterCount(c)} of ${Pinned.waterGoal(c)} today", high = true)
                 // Advance from this firing, then re-arm (preserving
                 // the stored next time scheduleAll just computed).
                 Prefs.setLong(c, "pinWaterNextMs",
@@ -355,8 +367,13 @@ class ShowerLockActivity : ComponentActivity() {
             Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
                 modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            T(if (Pinned.waterOn(ctx)) "Water · 4h" else "Water",
-                13, Ocean.Text, true, Modifier.weight(1f))
+            T(if (Pinned.waterOn(ctx))
+                "Water ${Pinned.waterCount(ctx)} of ${Pinned.waterGoal(ctx)}"
+              else "Water", 13, Ocean.Text, true, Modifier.weight(1f))
+            if (Pinned.waterOn(ctx)) T("+", 20, Ocean.Orange, true,
+                Modifier.clickable { Pinned.addWater(ctx); tick++ }
+                    .semantics { contentDescription = "Add water" }
+                    .padding(horizontal = 8.dp))
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -416,6 +433,15 @@ class ShowerLockActivity : ComponentActivity() {
                     checkedTrackColor = Ocean.Orange))
             }
             Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                T("Today", 15, Ocean.Muted, false, Modifier.weight(1f))
+                T("${Pinned.waterCount(ctx)} of ${Pinned.waterGoal(ctx)}",
+                    16, Ocean.Orange, true)
+                Spacer(Modifier.width(12.dp))
+                T("+", 24, Ocean.Orange, true,
+                    Modifier.clickable { Pinned.addWater(ctx); tick++ }
+                        .padding(horizontal = 10.dp))
+            }
             Row(Modifier.fillMaxWidth()
                 .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
