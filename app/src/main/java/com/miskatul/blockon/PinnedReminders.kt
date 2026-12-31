@@ -339,10 +339,13 @@ class ShowerLockActivity : ComponentActivity() {
 @Composable fun PinnedRow() {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
-    OnResumeEffect { tick++; Pinned.scheduleAll(ctx) }
+    OnResumeEffect { tick++; Pinned.scheduleAll(ctx); Prayer.scheduleAll(ctx) }
     var setup by remember { mutableStateOf<String?>(null) }
     if (tick < 0) T("", 1)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        PrayerPill()
+        Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.weight(1f).heightIn(min = 44.dp)
             .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
@@ -378,6 +381,7 @@ class ShowerLockActivity : ComponentActivity() {
     }
     Spacer(Modifier.height(8.dp))
 
+    }
     if (setup == "shower") {
         var pickTime by remember { mutableStateOf(false) }
         var pickLock by remember { mutableStateOf(false) }

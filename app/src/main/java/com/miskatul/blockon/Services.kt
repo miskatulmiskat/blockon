@@ -944,6 +944,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
      */
     private fun checkWindows() {
         val pausePkgW = Prefs.pauseGuardPkg(this)
+        if (Prayer.locked(this) && foreground != packageName &&
+            !CallGuard.isCallScreen(this, foreground)) Prayer.showLock(this)
         val anyBlocker = Prefs.protectionActive(this) ||
             Prefs.limits(this).isNotEmpty() ||
             Prefs.openLimits(this).isNotEmpty() ||
@@ -2099,6 +2101,8 @@ class BlockOnReceiver : BroadcastReceiver() {
                 Prefs.trackRoutines(c)
                 Prefs.scheduleRoutines(c)
                 TaskScheduler.scheduleAll(c)
+                Prayer.scheduleAll(c)
+                if (Prayer.locked(c)) Prayer.showLock(c)
                 Pinned.onBoot(c) // Shower/Water survive reboot/tz/import
                 Features433.onBoot(c)
                 // Clock/timezone changes also land here: reconcile finishes
