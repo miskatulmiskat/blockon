@@ -53,7 +53,6 @@ import java.util.Calendar
  */
 object Prayer {
     val NAMES = listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
-    val NAMES_BN = listOf("ফজর", "যোহর", "আসর", "মাগরিব", "এশা")
     // Bangladesh jamaat-ish defaults, user edits each one.
     private val DEFAULTS = listOf(5 * 60 + 15, 13 * 60 + 30, 16 * 60 + 30,
         18 * 60 + 5, 20 * 60)
@@ -82,10 +81,6 @@ object Prayer {
     fun nameToday(i: Int): String {
         val fri = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
         return if (i == 1 && fri) "Jumuah" else NAMES[i]
-    }
-    fun nameBnToday(i: Int): String {
-        val fri = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-        return if (i == 1 && fri) "জুমা" else NAMES_BN[i]
     }
     /** Lock window: from prayer time, max 45 minutes. */
     fun lockEnd(c: Context) = Prefs.getLong(c, "prayerLockEnd")
@@ -187,10 +182,10 @@ object Prayer {
         Prefs.setStr(c, "prayerLockKey", key)
         Prefs.setInt(c, "prayerSnoozeCount", 0)
         Prefs.setLong(c, "prayerSnoozeUntil", 0)
-        Prefs.setStr(c, "prayerLockName", nameBnToday(i))
+        Prefs.setStr(c, "prayerLockName", nameToday(i))
         Prefs.setLong(c, "prayerLockEnd",
             System.currentTimeMillis() + 45 * 60000L)
-        Notify.show(c, 9209, "নামাজের সময়", nameBnToday(i), high = true)
+        Notify.show(c, 9209, "Prayer time", nameToday(i), high = true)
         showLock(c)
         scheduleAll(c)
     }
@@ -242,13 +237,20 @@ class PrayerReceiver : BroadcastReceiver() {
     }
 }
 
+// Motivational lines: Bengali + English, source in English.
 private val VERSES = listOf(
-    "নিশ্চয় নামাজ অশ্লীল ও মন্দ কাজ থেকে বিরত রাখে।" to "কুরআন ২৯:৪৫",
-    "তোমরা নামাজ কায়েম করো, যাকাত দাও।" to "কুরআন ২:৪৩",
-    "নিশ্চয় নামাজ মুমিনদের উপর নির্দিষ্ট সময়ে ফরজ।" to "কুরআন ৪:১০৩",
-    "নামাজ বাদ দিও না বন্ধু — আখিরাতে প্রথম হিসাব নামাজেরই হবে।" to "তিরমিযী",
-    "ইসলামের স্তম্ভ পাঁচটি, তার একটি নামাজ কায়েম করা।" to "বুখারী ও মুসলিম",
-    "দুনিয়ার সব কাজ থামতে পারে, নামাজ থামে না।" to ""
+    Triple("নিশ্চয় নামাজ অশ্লীল ও মন্দ কাজ থেকে বিরত রাখে।",
+        "Indeed, prayer prevents immorality and wrongdoing.", "Quran 29:45"),
+    Triple("তোমরা নামাজ কায়েম করো, যাকাত দাও।",
+        "Establish prayer and give zakah.", "Quran 2:43"),
+    Triple("নিশ্চয় নামাজ মুমিনদের উপর নির্দিষ্ট সময়ে ফরজ।",
+        "Prayer is decreed upon the believers at specified times.", "Quran 4:103"),
+    Triple("নামাজ বাদ দিও না বন্ধু — আখিরাতে প্রথম হিসাব নামাজেরই হবে।",
+        "Do not miss prayer, friend — it is the first account in the hereafter.", "Tirmidhi"),
+    Triple("ইসলামের স্তম্ভ পাঁচটি, তার একটি নামাজ কায়েম করা।",
+        "Islam is built on five pillars, one is establishing prayer.", "Bukhari & Muslim"),
+    Triple("দুনিয়ার সব কাজ থামতে পারে, নামাজ থামে না।",
+        "Every work of this world can wait; prayer does not.", "")
 )
 
 class PrayerLockActivity : ComponentActivity() {
@@ -339,15 +341,19 @@ fun PrayerLockScreen(onDone: () -> Unit, onExit: () -> Unit = onDone) {
             androidx.compose.material3.Text(name, color = Ocean.Text,
                 fontSize = 40.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            androidx.compose.material3.Text("নামাজের সময় হয়েছে",
+            androidx.compose.material3.Text("It is time to pray",
                 color = Ocean.Muted, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             androidx.compose.material3.Text(verse.first, color = Ocean.Text,
                 fontSize = 17.sp, textAlign = TextAlign.Center,
                 lineHeight = 26.sp)
-            if (verse.second.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.material3.Text(verse.second, color = Ocean.Muted,
+                fontSize = 14.sp, textAlign = TextAlign.Center,
+                lineHeight = 21.sp)
+            if (verse.third.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                androidx.compose.material3.Text(verse.second,
+                androidx.compose.material3.Text(verse.third,
                     color = Ocean.Orange, fontSize = 13.sp)
             }
             Spacer(Modifier.height(36.dp))
@@ -368,7 +374,7 @@ fun PrayerLockScreen(onDone: () -> Unit, onExit: () -> Unit = onDone) {
                     .align(Alignment.CenterStart)
                     .background(Ocean.Orange.copy(alpha = 0.85f)))
                 androidx.compose.material3.Text(
-                    "চেপে ধরো — নামাজ পড়েছি",
+                    "Hold — I have prayed",
                     color = Ocean.Text, fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold)
             }
@@ -442,7 +448,7 @@ fun PrayerPill() {
                 fontWeight = FontWeight.SemiBold)
             if (Prayer.on(ctx))
                 androidx.compose.material3.Text(
-                    "আজ ${Prayer.doneToday(ctx)} of 5 · 🔑 ${Prayer.keysLeft(ctx)}",
+                    "Today ${Prayer.doneToday(ctx)} of 5 · 🔑 ${Prayer.keysLeft(ctx)}",
                     color = Ocean.Muted, fontSize = 12.sp)
         }
         Switch(checked = Prayer.on(ctx),
@@ -470,7 +476,7 @@ fun PrayerSheet(onClose: () -> Unit) {
                 fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             androidx.compose.material3.Text(
-                "সময়ে ফোন lock হবে, নামাজ পড়ে confirm করলেই খুলবে",
+                "Phone locks at prayer time, unlocks when you confirm",
                 color = Ocean.Muted, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Box(Modifier.clip(RoundedCornerShape(999.dp))
@@ -492,7 +498,7 @@ fun PrayerSheet(onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         androidx.compose.material3.Text(
-                            "${Prayer.nameToday(i)} · ${Prayer.nameBnToday(i)}",
+                            Prayer.nameToday(i),
                             color = Ocean.Text, fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold)
                     }

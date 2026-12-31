@@ -113,7 +113,7 @@ object BlockerHeartbeat {
         val sleepFree = Prefs.sleepEmergencyUnlocked(c)
         if (!sleep && !session && routines.isEmpty() && limits.isEmpty() &&
             !emergency && !sleepFree && !Prefs.taskLockActive(c) &&
-            !Prefs.showerLockActive(c) &&
+            !Prefs.showerLockActive(c) && !Prefs.urgeLockActive(c) &&
             Prefs.pauseGuardPkg(c).isEmpty()) return
         var fg = Apps.foregroundByUsage(c)
         if (fg.isEmpty()) fg = lastForeground
@@ -124,9 +124,10 @@ object BlockerHeartbeat {
         // the backup path when the accessibility service is dead.
         val pausePkg = Prefs.pauseGuardPkg(c)
         if (Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
-            pausePkg.isNotEmpty()) {
+            Prefs.urgeLockActive(c) || pausePkg.isNotEmpty()) {
             val bagOk = Prefs.showerLockActive(c) &&
-                !Prefs.taskLockActive(c) && pausePkg.isEmpty() &&
+                !Prefs.taskLockActive(c) && !Prefs.urgeLockActive(c) &&
+                pausePkg.isEmpty() &&
                 !Prefs.sleepLocked(c) && Apps.isBagExempt(c, fg)
             if (CallGuard.isCallScreen(c, fg) || Apps.isKeyboard(c, fg) ||
                 fg.startsWith("com.android.systemui") || bagOk) return
@@ -146,6 +147,8 @@ object BlockerHeartbeat {
                     pausePkg.isNotEmpty() ->
                         Intent(c, PauseActivity::class.java)
                             .putExtra("pkg", pausePkg)
+                    Prefs.urgeLockActive(c) ->
+                        Intent(c, HabitUrgeActivity::class.java)
                     else -> Intent(c, ShowerLockActivity::class.java)
                 }
                 c.startActivity(intent.addFlags(
@@ -214,6 +217,7 @@ object BlockerHeartbeat {
      *  enforcement must survive accessibility death)? */
     fun guardNeeded(c: Context): Boolean =
         Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
+            Prefs.urgeLockActive(c) ||
             Prefs.pauseGuardPkg(c).isNotEmpty() ||
             Prefs.protectionActive(c) ||
             Prefs.dailyEmergencyUnlocked(c) || Prefs.sleepEmergencyUnlocked(c) ||
@@ -354,6 +358,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             try {
                 if (Prefs.taskLockActive(this@BlockOnAccessibilityService) ||
                     Prefs.showerLockActive(this@BlockOnAccessibilityService) ||
+                    Prefs.urgeLockActive(this@BlockOnAccessibilityService) ||
                     Prefs.pauseGuardPkg(this@BlockOnAccessibilityService).isNotEmpty()) {
                     delay = 200L
                     if (Prefs.protectionActive(this@BlockOnAccessibilityService))
@@ -522,7 +527,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun enforceShortLockForeground() {
         val pausePkg = Prefs.pauseGuardPkg(this)
         if (!Prefs.taskLockActive(this) && !Prefs.showerLockActive(this) &&
-            pausePkg.isEmpty()) return
+            !Prefs.urgeLockActive(this) && pausePkg.isEmpty()) return
         val fg = Apps.foregroundByUsage(this).ifEmpty { foreground }
         if (fg.isEmpty() || fg == packageName) return
         if (CallGuard.isCallScreen(this, fg) || Apps.isKeyboard(this, fg) ||
@@ -530,6 +535,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         when {
             Prefs.taskLockActive(this) -> relaunchTaskLock()
             pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
+            Prefs.urgeLockActive(this) -> Habit.showUrge(this)
             Prefs.showerLockActive(this) &&
                 (sleepLocked() || !Apps.isBagExempt(this, fg)) ->
                 Pinned.showShowerLock(this)
@@ -545,7 +551,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun shortLockGuard(pkg: String, cls: String, type: Int): Boolean {
         val pausePkg = Prefs.pauseGuardPkg(this)
         if (!Prefs.taskLockActive(this) && !Prefs.showerLockActive(this) &&
-            pausePkg.isEmpty()) return false
+            !Prefs.urgeLockActive(this) && pausePkg.isEmpty()) return false
         if (pkg == packageName) {
             // Own lock screens are fine; Main/Table via a shade
             // notification tap is an escape during a short lock.
@@ -554,6 +560,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             when {
                 Prefs.taskLockActive(this) -> relaunchTaskLock()
                 pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
+                Prefs.urgeLockActive(this) -> Habit.showUrge(this)
                 else -> Pinned.showShowerLock(this)
             }
             return true
@@ -572,6 +579,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         when {
             Prefs.taskLockActive(this) -> relaunchTaskLock()
             pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
+            Prefs.urgeLockActive(this) -> {
+                showLockOverlay(); Habit.showUrge(this) }
             else -> { // shower
                 if (!sleepLocked() && Apps.isBagExempt(this, pkg)) {
                     hideLockOverlay(); return false
@@ -959,7 +968,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // screen. Split divider exits split first, since a pane
         // floats above the overlay.
         if (Prefs.taskLockActive(this) || Prefs.showerLockActive(this) ||
-            pausePkgW.isNotEmpty()) {
+            Prefs.urgeLockActive(this) || pausePkgW.isNotEmpty()) {
             try {
                 val wins0 = windows ?: return
                 val split = wins0.any {
@@ -987,7 +996,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         continue
                     }
                     if (Prefs.showerLockActive(this) &&
-                        !Prefs.taskLockActive(this) && pausePkgW.isEmpty() &&
+                        !Prefs.taskLockActive(this) &&
+                        !Prefs.urgeLockActive(this) && pausePkgW.isEmpty() &&
                         !sleepLocked() && Apps.isBagExempt(this, wpkg))
                         continue
                     try { w.getBoundsInScreen(bounds0) }
@@ -1013,11 +1023,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         when {
                             Prefs.taskLockActive(this) -> relaunchTaskLock()
                             pausePkgW.isNotEmpty() -> relaunchPause(pausePkgW)
+                            Prefs.urgeLockActive(this) -> Habit.showUrge(this)
                             else -> Pinned.showShowerLock(this)
                         }
                     } else when {
                         Prefs.taskLockActive(this) -> relaunchTaskLock()
                         pausePkgW.isNotEmpty() -> relaunchPause(pausePkgW)
+                        Prefs.urgeLockActive(this) -> { showLockOverlay()
+                            Habit.showUrge(this) }
                         else -> { showLockOverlay()
                             Pinned.showShowerLock(this) }
                     }
@@ -1835,6 +1848,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         if (Prefs.taskLockActive(this@BlockOnAccessibilityService))
                             relaunchTaskLock()
+                        else if (Prefs.urgeLockActive(this@BlockOnAccessibilityService))
+                            Habit.showUrge(this@BlockOnAccessibilityService)
                         else if (Prefs.showerLockActive(this@BlockOnAccessibilityService))
                             Pinned.showShowerLock(this@BlockOnAccessibilityService)
                         else if (sleepLocked()) showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)

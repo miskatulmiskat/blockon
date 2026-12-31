@@ -184,7 +184,7 @@ object Prefs {
     fun anyRoutineActive(c: Context): Boolean = routinesActiveNow(c).isNotEmpty()
     fun editLocked(c: Context): Boolean =
         sessionBlockingNow(c) || studyFocusBlocking(c) || anyRoutineActive(c) ||
-            taskLockActive(c) || showerLockActive(c)
+            taskLockActive(c) || showerLockActive(c) || urgeLockActive(c)
 
     // ---- Short home locks (Task 30s / Shower / 10s pause guard) ----
     // Persisted end timestamps are the source of truth, so the
@@ -205,6 +205,19 @@ object Prefs {
     }
     fun showerLockActive(c: Context) =
         getLong(c, "pinShowerUntilMs") > System.currentTimeMillis()
+    // Habit urge lock: 5 calm minutes, same enforcement as shower.
+    fun urgeLockUntilMs(c: Context) = getLong(c, "urgeLockUntilMs")
+    fun urgeLockActive(c: Context) =
+        urgeLockUntilMs(c) > System.currentTimeMillis()
+    fun urgeLockHabitId(c: Context) = getStr(c, "urgeLockHabitId")
+    fun setUrgeLock(c: Context, habitId: String, untilMs: Long) {
+        p(c).edit().putString("urgeLockHabitId", habitId)
+            .putLong("urgeLockUntilMs", untilMs).commit()
+    }
+    fun clearUrgeLock(c: Context) {
+        p(c).edit().remove("urgeLockHabitId")
+            .putLong("urgeLockUntilMs", 0).commit()
+    }
     fun pauseGuardPkg(c: Context): String =
         if (getLong(c, "pauseGuardUntilMs") > System.currentTimeMillis())
             getStr(c, "pauseGuardPkg") else ""
@@ -503,7 +516,7 @@ object Prefs {
         sessionBlockingNow(c) || sleepLocked(c) ||
             routineActiveNow(c) != null || dailyEmergencyUnlocked(c) ||
             sleepEmergencyUnlocked(c) || taskLockActive(c) ||
-            showerLockActive(c)
+            showerLockActive(c) || urgeLockActive(c)
     @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 60): Boolean =
         useSleepEmergencyKey(c)
 
@@ -1644,6 +1657,7 @@ object Prefs {
         "pinShowerKeyWeek", "pinShowerKeyUsed", "pinWaterDay",
         "pinWaterCount", "pinWaterNextMs",
         "taskLockTaskId", "taskLockDateKey", "taskLockUntilMs",
+        "urgeLockHabitId", "urgeLockUntilMs", "habitPinHash",
         "pauseGuardPkg", "pauseGuardUntilMs",
         // PIN-reset wait: a crafted backup must not make the 24h
         // forgot-PIN wait already over. Streak-freeze days are spent

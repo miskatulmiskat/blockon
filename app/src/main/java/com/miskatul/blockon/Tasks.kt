@@ -1196,6 +1196,8 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 }
             }
             Spacer(Modifier.height(12.dp))
+            HabitShieldCard()
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Today", "Upcoming", "Done").forEach { f ->

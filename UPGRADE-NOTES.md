@@ -1,3 +1,9 @@
+# BlockOn 4.38.0 (versionCode 445)
+
+- Habit Shield in Task tab: multiple habits, custom name, streak timer, own badge levels/icons, urge 5-min lock (enforced like shower lock: floating/split/home relaunch, emergency key unified rule), check-in, relapse history with trigger, best/total, milestone celebration, optional PIN (hashed, excluded from backup).
+- Language audit: every UI string English; prayer verses + habit motivational lines Bengali + English with English source.
+- No INTERNET permission, no ads, no account. Existing data preserved.
+
 # BlockOn 4.35.1 (versionCode 441)
 
 Small fix, theme unchanged, minimal text:

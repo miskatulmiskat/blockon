@@ -4,6 +4,12 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Download: https://github.com/miskatulmiskat/blockon/releases/latest/download/blockon.apk · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
+## Version 4.38.0
+
+- **Habit Shield (new)** — quit any habit: streak timer (days + hours), badge levels (Start → Legend, 0/3/7/15/30/60/90 days), Urge button = 5-minute calm lock with breathing animation, daily check-in, relapse restart with trigger note + history, best/total streak, optional PIN. In the Task tab beside the report.
+- **Language** — all UI English; motivational lines (prayer verses, habit urge) in Bengali + English.
+- Theme unchanged (dark/orange), no INTERNET/ads/account.
+
 ## Version 4.35.1
 
 Small fix, theme unchanged (same dark/orange). See `UPGRADE-NOTES.md`.
