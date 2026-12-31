@@ -593,16 +593,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         headerLifecycle.lifecycle.addObserver(observer)
         onDispose { headerLifecycle.lifecycle.removeObserver(observer) }
     }
-    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (title == "BlockOn") { LogoImage(30); Spacer(Modifier.width(8.dp)) }
-        T(title, 23, Ocean.Text, true, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (title == "BlockOn") { LogoImage(27); Spacer(Modifier.width(7.dp)) }
+        T(title, 22, Ocean.Text, true, Modifier.weight(1f))
         if (heart) {
             // No heart pulse: static icon (less animation).
-            Row(Modifier.height(48.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+            Row(Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPage("Support") }
                 .semantics { contentDescription = "Support" }
-                .padding(horizontal = 11.dp),
+                .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
                     modifier = Modifier.size(14.dp))
@@ -612,7 +612,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             // Exam days pill, just left of the bell.
             val pillScale by animateFloatAsState(if (showExam) 1.08f else 1f,
                 tween(220), label = "examPill")
-            Row(Modifier.height(48.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
+            Row(Modifier.height(40.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable { showExam = true }
