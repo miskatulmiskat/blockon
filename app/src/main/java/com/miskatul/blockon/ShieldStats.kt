@@ -102,62 +102,35 @@ import java.util.*
         modifier = modifier)
 }
 
-/** Big hour+minute value row: tap opens the shared duration sheet
- *  (preset chips + wheels, any custom value). Unlimited (0–99h). */
+/** Label + preset duration chips. Preset tap selects directly;
+ *  only Custom opens the wheel sheet. */
 @Composable private fun BigTimeRow(label: String, valueMin: Int, locked: Boolean,
                                  presetsMin: List<Int> = listOf(5, 10, 15, 30, 60),
                                  onChange: (Int) -> Unit) {
     val ctx = LocalContext.current
-    var open by remember(label) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        T(label, 15, Ocean.Text, true, Modifier.weight(1f))
-        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button) {
-                if (locked) toast(ctx, "Locked while routine / focus is running")
-                else open = true
-            }.semantics { contentDescription = "$label ${fmtMin(valueMin)}" }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center) {
-            T(fmtMin(valueMin), 16, Ocean.Orange, true)
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        T(label, 15, Ocean.Text, true)
+        Spacer(Modifier.height(6.dp))
+        PresetDurationRow(label, valueMin, presetsMin, locked,
+            onLocked = { toast(ctx, "Locked while routine / focus is running") },
+            onChange = onChange)
     }
-    if (open) DurationPickerSheet(label, valueMin, presetsMin = presetsMin,
-        onDismiss = { open = false }) { onChange(it); open = false }
 }
 
-/** Cycle in ONE line: "5 min use · 10 min pause". Tapping either
- *  value opens the shared duration sheet (presets + custom wheel). */
+/** Cycle use/pause preset chips. Preset tap selects directly;
+ *  only Custom opens the wheel sheet. */
 @Composable private fun CycleRows(useMin: Int, pauseMin: Int, locked: Boolean,
                                 onUse: (Int) -> Unit, onPause: (Int) -> Unit) {
     val ctx = LocalContext.current
-    var editing by remember { mutableStateOf<String?>(null) } // "use" | "pause"
+    val lockedToast = { toast(ctx, "Locked while routine / focus is running") }
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center) {
-        listOf("use" to useMin, "pause" to pauseMin).forEachIndexed { i, (kind, value) ->
-            if (i > 0) T(" · ", 15, Ocean.Muted, true)
-            Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) {
-                    if (locked) toast(ctx, "Locked while routine / focus is running")
-                    else editing = kind
-                }.semantics { contentDescription = "Cycle $kind ${fmtMin(value)}" }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center) {
-                T("${fmtMin(value)} $kind", 15, Ocean.Orange, true)
-            }
-        }
-    }
-    when (editing) {
-        "use" -> DurationPickerSheet("Use", useMin, presetsMin = listOf(5, 10, 15, 30, 60),
-            onDismiss = { editing = null }) { onUse(it); editing = null }
-        "pause" -> DurationPickerSheet("Pause", pauseMin, presetsMin = listOf(5, 10, 15, 30, 60),
-            onDismiss = { editing = null }) { onPause(it); editing = null }
-    }
+    T("Use", 13, Ocean.Muted, true); Spacer(Modifier.height(6.dp))
+    PresetDurationRow("Use", useMin, listOf(5, 10, 15, 30, 60), locked,
+        onLocked = lockedToast, onChange = onUse)
+    Spacer(Modifier.height(10.dp))
+    T("Pause", 13, Ocean.Muted, true); Spacer(Modifier.height(6.dp))
+    PresetDurationRow("Pause", pauseMin, listOf(5, 10, 15, 30, 60), locked,
+        onLocked = lockedToast, onChange = onPause)
 }
 
 
@@ -767,7 +740,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
         if (pkg == null) {
-            RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
+            RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(6.dp))
             val debounced = rememberDebounced(query)
             val shown = remember(debounced, apps) {
                 apps.filter { it.first.label.contains(debounced, true) }.take(20)
@@ -776,10 +749,16 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
                     .clickable { pkg = app.pkg }.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app.pkg, 32); Spacer(Modifier.width(10.dp))
-                    T(app.label, 14, modifier = Modifier.weight(1f))
-                    val u = usageTodayLabel(usageMs)
-                    if (u.isNotEmpty()) T(u.removePrefix(" · "), 12, Ocean.Orange, true)
+                    AppIcon(app.pkg, 34); Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        T(app.label, 14, Ocean.Text, true)
+                        val opensN = Prefs.opensToday(ctx, app.pkg)
+                        val parts = listOfNotNull(
+                            usageTodayLabel(usageMs).removePrefix(" · ").ifEmpty { null },
+                            if (opensN > 0) "opened ${opensN}x" else null)
+                        if (parts.isNotEmpty())
+                            T(parts.joinToString(" · "), 11, Ocean.Orange)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -789,9 +768,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 T(Apps.label(ctx, pkg!!), 17, Ocean.Text, true, Modifier.weight(1f))
                 if (existingPkg == null) SmallBtn("Change", Ocean.Orange) { pkg = null }
             }
-            Spacer(Modifier.height(14.dp))
-            T("Daily total limit", 14, Ocean.Text, true)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            T("Daily total", 13, Ocean.Muted, true)
+            Spacer(Modifier.height(6.dp))
             // Presets + Custom (wheel dialog, any hour/minute).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(30 to "30m", 60 to "1h", 120 to "2h").forEach { (m, label) ->
@@ -800,7 +779,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         .background(if (sel) Ocean.Orange else Ocean.Bg)
                         .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                         .clickable { minutes = m }
-                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                         T(label, 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
                     }
                 }
@@ -809,7 +788,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     .background(if (customSel) Ocean.Orange else Ocean.Bg)
                     .border(1.dp, if (customSel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { customOpen = true }
-                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                     T(if (customSel) fmtMin(minutes) else "Custom", 14,
                         if (customSel) Ocean.OnOrange else Ocean.Muted, true)
                 }
@@ -817,9 +796,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             if (customOpen) DurationPickerSheet("Custom limit", minutes,
                 presetsMin = listOf(15, 30, 45, 60, 90, 120), minMin = 5, saveLabel = "Done",
                 onDismiss = { customOpen = false }) { minutes = it; customOpen = false }
-            Spacer(Modifier.height(14.dp))
-            T("Use time per session", 14, Ocean.Text, true)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            T("Use per session", 13, Ocean.Muted, true)
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 15, 30, 60).forEach { m ->
                     val sel = useMin == m
@@ -827,7 +806,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         .background(if (sel) Ocean.Orange else Ocean.Bg)
                         .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                         .clickable { useMin = m }
-                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                         T(fmtMin(m), 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
                     }
                 }
@@ -836,7 +815,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     .background(if (cs) Ocean.Orange else Ocean.Bg)
                     .border(1.dp, if (cs) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { pickUse = true }
-                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                     T(if (cs) fmtMin(useMin) else "Custom", 14,
                         if (cs) Ocean.OnOrange else Ocean.Muted, true)
                 }
@@ -844,9 +823,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             if (pickUse) DurationPickerSheet("Use time", useMin,
                 presetsMin = listOf(5, 10, 15, 30, 45, 60), saveLabel = "Done",
                 onDismiss = { pickUse = false }) { useMin = it; pickUse = false }
-            Spacer(Modifier.height(14.dp))
-            T("Pause time", 14, Ocean.Text, true)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            T("Pause", 13, Ocean.Muted, true)
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5, 10, 15, 30).forEach { m ->
                     val sel = pauseMin == m
@@ -854,7 +833,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         .background(if (sel) Ocean.Orange else Ocean.Bg)
                         .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                         .clickable { pauseMin = m }
-                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                         T(fmtMin(m), 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
                     }
                 }
@@ -863,7 +842,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     .background(if (cs) Ocean.Orange else Ocean.Bg)
                     .border(1.dp, if (cs) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                     .clickable { pickPause = true }
-                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    .padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                     T(if (cs) fmtMin(pauseMin) else "Custom", 14,
                         if (cs) Ocean.OnOrange else Ocean.Muted, true)
                 }
@@ -871,14 +850,13 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             if (pickPause) DurationPickerSheet("Pause time", pauseMin,
                 presetsMin = listOf(5, 10, 15, 30, 45, 60), saveLabel = "Done",
                 onDismiss = { pickPause = false }) { pauseMin = it; pickPause = false }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
                 val n = raw.take(4).toIntOrNull()
                 opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
             }
-            Spacer(Modifier.height(4.dp))
-            T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
-            Spacer(Modifier.height(12.dp))
+            T("Opened ${Prefs.opensToday(ctx, pkg!!)}x today", 11, Ocean.Muted)
+            Spacer(Modifier.height(10.dp))
             PrimaryBtn("Save limit", Modifier.fillMaxWidth()) {
                 if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
                 else if (minutes < 5) toast(ctx, "Pick a limit of at least 5 min")

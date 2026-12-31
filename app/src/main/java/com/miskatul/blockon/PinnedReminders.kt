@@ -410,7 +410,6 @@ class ShowerLockActivity : ComponentActivity() {
     }
     if (setup == "shower") {
         var pickTime by remember { mutableStateOf(false) }
-        var pickLock by remember { mutableStateOf(false) }
         Sheet("Shower", { setup = null }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 T("Reminder", 16, Ocean.Text, true, Modifier.weight(1f))
@@ -428,12 +427,13 @@ class ShowerLockActivity : ComponentActivity() {
                 T("Time", 15, Ocean.Muted, false, Modifier.weight(1f))
                 T(fmtClockMin(Pinned.showerTimeMin(ctx)), 16, Ocean.Orange, true)
             }
-            Row(Modifier.fillMaxWidth().clickable { pickLock = true }
-                .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("Phone lock", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T(fmtMin(Pinned.showerLockMin(ctx)), 16, Ocean.Orange, true)
+            T("Phone lock", 15, Ocean.Muted, false)
+            Spacer(Modifier.height(6.dp))
+            PresetDurationRow("Phone lock", Pinned.showerLockMin(ctx),
+                listOf(5, 10, 15, 20, 30), maxHours = 2) {
+                Prefs.setInt(ctx, "pinShowerLockMin", it); tick++
             }
+            Spacer(Modifier.height(10.dp))
             T("🔑 ${Pinned.showerKeysLeft(ctx)}",
                 13, Ocean.Muted)
         }
@@ -442,13 +442,6 @@ class ShowerLockActivity : ComponentActivity() {
             Prefs.setInt(ctx, "pinShowerTimeMin", it)
             Prefs.setBool(ctx, "pinShowerOn", true)
             Pinned.scheduleAll(ctx); pickTime = false; tick++
-        }
-        if (pickLock) DurationPickerSheet("Phone lock",
-            Pinned.showerLockMin(ctx), maxHours = 2,
-            presetsMin = listOf(5, 10, 15, 20, 30),
-            onDismiss = { pickLock = false }) {
-            Prefs.setInt(ctx, "pinShowerLockMin", it)
-            pickLock = false; tick++
         }
     }
     if (setup == "water") {

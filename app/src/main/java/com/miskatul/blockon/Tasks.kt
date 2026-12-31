@@ -1153,6 +1153,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     var showNamaz by remember { mutableStateOf(false) }
     var showHabit by remember { mutableStateOf(false) }
     var showBreak by remember { mutableStateOf(false) }
+    var showWater by remember { mutableStateOf(false) }
     // Shower card deleted: Shower is a normal task now. Turn the
     // old pinned shower off so it never fires invisibly.
     LaunchedEffect(Unit) {
@@ -1164,11 +1165,11 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     Column(Modifier.fillMaxSize()) {
         Header("Tasks", onPage, onReport = { showReport = true })
         Column(Modifier.padding(horizontal = 18.dp)) {
-            // Namaz · Habit · Break — three compact cards, one row.
+            // Namaz · Habit · Break · Water — four compact cards, one row.
             // Green dot only when ON; no ON/OFF text.
             val habits = Habit.all(ctx)
             val nextPrayer = Prayer.next(ctx)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompactCard(Icons.Filled.Nightlight, "Namaz",
                     if (nextPrayer != null)
                         "${Prayer.nameToday(nextPrayer.first)} " +
@@ -1182,6 +1183,10 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 CompactCard(Icons.Filled.SelfImprovement, "Break",
                     "${SmartBreak.minutes(ctx)} min",
                     SmartBreak.on(ctx), Modifier.weight(1f)) { showBreak = true }
+                CompactCard(Icons.Filled.LocalDrink, "Water",
+                    "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))}/" +
+                        Pinned.fmtLiters(Pinned.waterTargetMl(ctx)),
+                    Pinned.waterOn(ctx), Modifier.weight(1f)) { showWater = true }
             }
             if (Prayer.on(ctx)) PermWarning(listOf("alarms", "overlay", "notifications"))
             if (tasks.any { it.lockOn || it.lockSec > 0 }) PermWarning(listOf("overlay", "alarms"))
@@ -1354,6 +1359,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     if (showBreak) Sheet("Smart Break", { showBreak = false; reload() }) {
         SmartBreakCard()
     }
+    if (showWater) WaterSheet { showWater = false; reload() }
     if (adding || editing != null) {
         TaskEditSheet(
             existing = editing,
@@ -1383,17 +1389,125 @@ private fun CompactCard(icon: ImageVector, title: String, info: String,
         .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
         .clickable { onClick() }
         .semantics { contentDescription = title }
-        .padding(vertical = 16.dp, horizontal = 8.dp)) {
-        if (on) Box(Modifier.size(10.dp).clip(CircleShape)
+        .padding(vertical = 14.dp, horizontal = 4.dp)) {
+        if (on) Box(Modifier.size(9.dp).clip(CircleShape)
             .background(androidx.compose.ui.graphics.Color(0xFF2ECC71))
             .align(Alignment.TopEnd))
         Column(Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = Ocean.Orange, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(6.dp))
-            T(title, 15, Ocean.Text, true)
-            T(info, 12, Ocean.Orange, true)
+            Icon(icon, null, tint = Ocean.Orange, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.height(5.dp))
+            T(title, 14, Ocean.Text, true)
+            T(info, 11, Ocean.Orange, true)
         }
+    }
+}
+
+
+@Composable
+private fun WaterSheet(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    var targetCustom by remember { mutableStateOf(false) }
+    if (tick < 0) T("", 1)
+    val todayMl = Pinned.waterMlToday(ctx)
+    val targetMl = Pinned.waterTargetMl(ctx)
+    Sheet("Water", onClose) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.size(64.dp).clip(CircleShape)
+                .background(Ocean.Orange.copy(alpha = .14f)),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
+                    modifier = Modifier.size(32.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            T("${Pinned.fmtLiters(todayMl)} of ${Pinned.fmtLiters(targetMl)}",
+                24, Ocean.Text, true)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(10.dp)
+                .clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)) {
+                Box(Modifier.fillMaxWidth(
+                    (todayMl.toFloat() / targetMl).coerceIn(0f, 1f))
+                    .height(10.dp).clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Orange))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(250, 500, 1000).forEach { ml ->
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(Ocean.Bg)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(14.dp))
+                    .clickable { Pinned.addWaterMl(ctx, ml); tick++ }
+                    .semantics { contentDescription = "Add ${ml}ml water" }
+                    .padding(vertical = 13.dp),
+                    contentAlignment = Alignment.Center) {
+                    T(if (ml == 1000) "+1L" else "+${ml}ml", 15, Ocean.Text, true)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        T("Daily target", 13, Ocean.Muted, true)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2000, 2500, 3000).forEach { ml ->
+                val sel = targetMl == ml
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                    .background(if (sel) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
+                        RoundedCornerShape(999.dp))
+                    .clickable { Pinned.setWaterTargetMl(ctx, ml); tick++ }
+                    .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    T(Pinned.fmtLiters(ml), 14,
+                        if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                }
+            }
+            val customSel = targetMl !in listOf(2000, 2500, 3000)
+            Box(Modifier.weight(1.2f).clip(RoundedCornerShape(999.dp))
+                .background(if (customSel) Ocean.Orange else Ocean.Bg)
+                .border(1.dp, if (customSel) Ocean.Orange else Ocean.Border,
+                    RoundedCornerShape(999.dp))
+                .clickable { targetCustom = true }
+                .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                T(if (customSel) Pinned.fmtLiters(targetMl) else "Custom", 14,
+                    if (customSel) Ocean.OnOrange else Ocean.Muted, customSel)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("Reminder", 15, Ocean.Text, true)
+                T("Tap I drink on the notification", 12, Ocean.Muted)
+            }
+            OceanSwitch(Pinned.waterOn(ctx), "Water reminder") {
+                Prefs.setBool(ctx, "pinWaterOn", it)
+                Pinned.scheduleAll(ctx, resetWater = it); tick++
+            }
+        }
+        if (Pinned.waterOn(ctx)) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 3, 4).forEach { hr ->
+                    val sel = Pinned.waterIntervalH(ctx) == hr
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
+                            RoundedCornerShape(999.dp))
+                        .clickable { Pinned.setWaterIntervalH(ctx, hr); tick++ }
+                        .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center) {
+                        T("Every ${hr}h", 13,
+                            if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+        }
+    }
+    if (targetCustom) WaveSelectSheet("Daily target", targetMl, 500, 5000,
+        "ml", Ocean.Orange, listOf(2000, 2500, 3000),
+        { targetCustom = false }) { ml ->
+        Pinned.setWaterTargetMl(ctx, ml); targetCustom = false; tick++
     }
 }
 
@@ -1403,7 +1517,6 @@ private fun ReportSheet(onClose: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf("Daily") }
     var offset by remember { mutableStateOf(0) } // periods back
-    var waterPick by remember { mutableStateOf(false) }
     if (tick < 0) T("", 1)
     val today = TaskDates.todayKey()
     // Days in the selected period.
@@ -1510,110 +1623,24 @@ private fun ReportSheet(onClose: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        // Water card
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        // Water summary only; editing lives in the Water sheet.
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(Ocean.Bg)
             .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
-            .padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(38.dp).clip(CircleShape)
-                    .background(Ocean.Orange.copy(alpha = .14f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
-                        modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    T("Water", 15, Ocean.Text, true)
-                    T(if (tab == "Daily")
-                        "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))} of " +
-                            Pinned.fmtLiters(Pinned.waterTargetMl(ctx))
-                      else Pinned.fmtLiters(waterMl), 13, Ocean.Orange, true)
-                }
-                if (tab == "Daily")
-                    Box(Modifier.size(40.dp).clip(CircleShape)
-                        .background(Ocean.Orange)
-                        .clickable { waterPick = !waterPick }
-                        .semantics { contentDescription = "Add water" },
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Add, "Add water",
-                            tint = Ocean.OnOrange,
-                            modifier = Modifier.size(22.dp))
-                    }
+            .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(CircleShape)
+                .background(Ocean.Orange.copy(alpha = .14f)),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
+                    modifier = Modifier.size(20.dp))
             }
-            if (waterPick && tab == "Daily") {
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(250, 500, 1000).forEach { ml ->
-                        Box(Modifier.weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Ocean.Card)
-                            .border(1.dp, Ocean.Border,
-                                RoundedCornerShape(14.dp))
-                            .clickable {
-                                Pinned.addWaterMl(ctx, ml)
-                                waterPick = false; tick++ }
-                            .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center) {
-                            T(if (ml == 1000) "1L" else "${ml}ml",
-                                14, Ocean.Text, true)
-                        }
-                    }
-                }
-            }
-            if (tab == "Daily") {
-                Spacer(Modifier.height(12.dp))
-                T("Daily target", 12, Ocean.Muted, true)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2000, 2500, 3000, 3500).forEach { ml ->
-                        val sel = Pinned.waterTargetMl(ctx) == ml
-                        Box(Modifier.weight(1f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (sel) Ocean.Orange else Ocean.Card)
-                            .border(1.dp,
-                                if (sel) Ocean.Orange else Ocean.Border,
-                                RoundedCornerShape(999.dp))
-                            .clickable {
-                                Pinned.setWaterTargetMl(ctx, ml); tick++ }
-                            .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center) {
-                            T(Pinned.fmtLiters(ml), 13,
-                                if (sel) Ocean.OnOrange else Ocean.Muted, sel)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("Reminder", 14, Ocean.Text, true, Modifier.weight(1f))
-                    OceanSwitch(Pinned.waterOn(ctx), "Water reminder") {
-                        Prefs.setBool(ctx, "pinWaterOn", it)
-                        Pinned.scheduleAll(ctx, resetWater = it); tick++
-                    }
-                }
-                if (Pinned.waterOn(ctx)) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 3, 4).forEach { hr ->
-                            val sel = Pinned.waterIntervalH(ctx) == hr
-                            Box(Modifier.weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (sel) Ocean.Orange else Ocean.Card)
-                                .border(1.dp,
-                                    if (sel) Ocean.Orange else Ocean.Border,
-                                    RoundedCornerShape(999.dp))
-                                .clickable {
-                                    Pinned.setWaterIntervalH(ctx, hr); tick++ }
-                                .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center) {
-                                T("${hr}h", 13,
-                                    if (sel) Ocean.OnOrange else Ocean.Muted,
-                                    sel)
-                            }
-                        }
-                    }
-                }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                T("Water", 15, Ocean.Text, true)
+                T(if (tab == "Daily")
+                    "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))} of " +
+                        Pinned.fmtLiters(Pinned.waterTargetMl(ctx))
+                  else Pinned.fmtLiters(waterMl), 13, Ocean.Orange, true)
             }
         }
     }
@@ -1895,7 +1922,18 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
     val ctx = LocalContext.current
     val today = TaskDates.todayKey()
     var title by remember { mutableStateOf(existing?.title ?: "") }
-    var repeat by remember { mutableStateOf(existing?.repeat ?: TaskRepeat.NONE) }
+    var repeatDays by remember { mutableStateOf(when (existing?.repeat) {
+        TaskRepeat.DAILY -> (1..7).toSet()
+        TaskRepeat.WORKING -> (2..6).toSet()
+        TaskRepeat.WEEKLY -> existing.repeatDays.ifEmpty {
+            setOf(TaskDates.dowOf(existing.dateKey)) }
+        else -> emptySet()
+    }) }
+    var repeatMode by remember { mutableStateOf(when {
+        repeatDays.isEmpty() -> "Once"
+        repeatDays.size == 7 -> "Daily"
+        else -> "Select days"
+    }) }
     var dateKey by remember { mutableStateOf(existing?.dateKey ?: today) }
     var timeMin by remember { mutableStateOf(existing?.timeMin ?: -1) }
     var lockSec by remember { mutableStateOf(existing?.lockSec ?: 0) }
@@ -1923,13 +1961,9 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             dateKey = dateKey)).copy(
             title = cleanTitle.take(120),
             dateKey = dateKey,
-            repeat = repeat,
-            repeatDays = when {
-                repeat != TaskRepeat.WEEKLY -> emptySet()
-                existing?.repeat == TaskRepeat.WEEKLY &&
-                    existing.repeatDays.isNotEmpty() -> existing.repeatDays
-                else -> setOf(TaskDates.dowOf(dateKey))
-            },
+            repeat = if (repeatDays.isEmpty()) TaskRepeat.NONE
+                     else TaskRepeat.WEEKLY,
+            repeatDays = repeatDays,
             carryOver = true,
             timeMin = timeMin,
             lockOn = lockSec > 0,
@@ -1963,19 +1997,51 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
                     15, if (timeMin >= 0) Ocean.Orange else Ocean.Text, true)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        SegSmall(listOf("Once", "Daily", "Working days", "Weekly"),
-            when (repeat) {
-                TaskRepeat.NONE -> "Once"; TaskRepeat.DAILY -> "Daily"
-                TaskRepeat.WORKING -> "Working days"
-                TaskRepeat.WEEKLY -> "Weekly"
-            }, Modifier.fillMaxWidth()) {
-            repeat = when (it) {
-                "Daily" -> TaskRepeat.DAILY
-                "Working days" -> TaskRepeat.WORKING
-                "Weekly" -> TaskRepeat.WEEKLY
-                else -> TaskRepeat.NONE
+        SectionLabel("Repeat")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()) {
+            listOf("Once", "Daily", "Select days").forEach { label ->
+                val on = repeatMode == label
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                    .background(if (on) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (on) Ocean.Orange else Ocean.Border,
+                        RoundedCornerShape(16.dp))
+                    .clickable {
+                        repeatMode = label
+                        repeatDays = when (label) {
+                            "Once" -> emptySet()
+                            "Daily" -> (1..7).toSet()
+                            else -> if (repeatDays.isEmpty() ||
+                                repeatDays.size == 7)
+                                setOf(TaskDates.dowOf(dateKey))
+                                else repeatDays
+                        }
+                    }.padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center) {
+                    T(label, 14, if (on) Ocean.OnOrange else Ocean.Muted, true)
+                }
             }
+        }
+        if (repeatMode == "Select days") {
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()) {
+            listOf("Sat" to 7, "Sun" to 1, "Mon" to 2, "Tue" to 3,
+                "Wed" to 4, "Thu" to 5, "Fri" to 6).forEach { (label, dow) ->
+                val on = dow in repeatDays
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(if (on) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (on) Ocean.Orange else Ocean.Border,
+                        RoundedCornerShape(14.dp))
+                    .clickable {
+                        repeatDays = if (on) repeatDays - dow
+                                     else repeatDays + dow
+                    }.padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center) {
+                    T(label, 12, if (on) Ocean.OnOrange else Ocean.Muted, true)
+                }
+            }
+        }
         }
         SectionLabel("🔒 Lock")
         val lockLabel = when (lockSec) {
@@ -1991,7 +2057,7 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
                 else -> { customDraft = (lockSec / 60).coerceIn(1, 120)
                     if (customDraft == 0) customDraft = 5; customOpen = true }
             }
-            if (lockSec > 0 && timeMin < 0) timePickerOpen = true
+            // Preset tap only selects; time is set via Set time / Save prompt.
         }
         Spacer(Modifier.height(20.dp))
         PrimaryBtn("Save", Modifier.fillMaxWidth(),
@@ -2022,7 +2088,6 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             PrimaryBtn("Done", Modifier.fillMaxWidth(),
                 enabled = customDraft >= 1) {
                 lockSec = customDraft * 60; customOpen = false
-                if (timeMin < 0) timePickerOpen = true
             }
         }
     }

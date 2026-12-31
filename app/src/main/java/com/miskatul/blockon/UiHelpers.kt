@@ -470,6 +470,43 @@ private fun clockLabel(mins: Int): String {
     }
 }
 
+
+/** Preset duration chips + Custom. Preset tap selects directly and
+ *  never opens a picker; only Custom opens the wheel sheet. */
+@Composable fun PresetDurationRow(label: String, valueMin: Int,
+                                presetsMin: List<Int>, locked: Boolean = false,
+                                maxHours: Int = 99,
+                                onLocked: () -> Unit = {},
+                                onChange: (Int) -> Unit) {
+    var customOpen by remember(label) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        presetsMin.forEach { m ->
+            val sel = valueMin == m
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+                .background(if (sel) Ocean.Orange else Ocean.Bg)
+                .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                .semantics { contentDescription = "$label ${fmtMin(m)}"; selected = sel }
+                .clickable(role = Role.Button) { if (locked) onLocked() else onChange(m) }
+                .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                T(fmtMin(m), 13, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+            }
+        }
+        val customSel = valueMin !in presetsMin
+        Box(Modifier.weight(1.4f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+            .background(if (customSel) Ocean.Orange else Ocean.Bg)
+            .border(1.dp, if (customSel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+            .semantics { contentDescription = "$label Custom"; selected = customSel }
+            .clickable(role = Role.Button) { if (locked) onLocked() else customOpen = true }
+            .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            T(if (customSel) fmtMin(valueMin) else "Custom", 13,
+                if (customSel) Ocean.OnOrange else Ocean.Muted, true)
+        }
+    }
+    if (customOpen) DurationPickerSheet(label, valueMin, maxHours = maxHours,
+        presetsMin = presetsMin, saveLabel = "Done",
+        onDismiss = { customOpen = false }) { onChange(it); customOpen = false }
+}
+
 /** Duration sheet: preset chips + hours/minutes wheels (custom kept).
  *  Value is total minutes; Save refuses anything under [minMin]. */
 @Composable fun DurationPickerSheet(title: String, initialMin: Int, maxHours: Int = 99,

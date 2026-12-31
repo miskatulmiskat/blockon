@@ -582,17 +582,18 @@ private fun WarriorArt(level: Int, celebrate: Boolean = false) {
                 ?.asImageBitmap()
         } catch (_: Exception) { null }
     }
-    Box(Modifier.height(320.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(300.dp)) {
+    Box(Modifier.height(248.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(240.dp)) {
             drawCircle(Brush.radialGradient(listOf(
                 Ocean.Orange.copy(alpha = (.10f + level * .05f) * glow),
                 Color.Transparent)), radius = size.minDimension / 2,
                 center = Offset(size.width / 2, size.height / 2))
         }
-        if (bmp != null) Image(bmp, contentDescription = "Warrior",
-            contentScale = ContentScale.FillHeight,
-            modifier = Modifier.height(320.dp).scale(bounce)
-                .clip(RoundedCornerShape(24.dp)))
+        if (bmp != null) Image(bmp, contentDescription = "Knight",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(208.dp).scale(bounce)
+                .clip(CircleShape)
+                .border(2.dp, Ocean.Orange.copy(alpha = .45f + level * .08f), CircleShape))
     }
 }
 
