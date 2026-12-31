@@ -100,6 +100,7 @@ fun AdultShieldCard(shieldLocked: Boolean,
             }
         }
         waitNote("adult")
+        if (on) PermWarning(listOf("accessibility", "overlay"))
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(Ocean.Bg)

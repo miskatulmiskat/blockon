@@ -478,6 +478,8 @@ fun routineDurationMin(r: Routine): Int =
             PrimaryBtn("+ Add routine", Modifier.fillMaxWidth(), enabled = !shieldLocked) {
                 if (!shieldLocked) newRoutine = true
             }
+            if (routines.any { it.on })
+                PermWarning(listOf("accessibility", "alarms", "overlay"))
 
             // 2) App limits, with its cycle joined here (no separate
             // Cycle section): Use typed /30, Pause typed /10, each
@@ -505,6 +507,8 @@ fun routineDurationMin(r: Routine): Int =
                             appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) }
                         else { appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) } })
             }
+            if (appCycleOn || limits.isNotEmpty())
+                PermWarning(listOf("accessibility", "usage", "overlay"))
             limits.forEach { (pkg, limitMin) ->
                 val usageMs = Apps.usageTodayMs(ctx, pkg) // -1 = Usage access off
                 val usedMin = if (usageMs < 0) 0 else (usageMs / 60000).toInt()
@@ -582,6 +586,7 @@ fun routineDurationMin(r: Routine): Int =
             // 3) Websites / Reels / 10-second pause — all directly
             // visible on Shield, nothing hidden behind "More".
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
+            if (websiteBlock && websites.isNotEmpty()) PermWarning(listOf("accessibility", "overlay"))
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Block websites", 17, modifier = Modifier.weight(1f))
@@ -620,6 +625,7 @@ fun routineDurationMin(r: Routine): Int =
 
             // 4) Reels / Shorts
             SectionTitle("Reels / Shorts", Icons.Filled.PlayCircle, if (reelsBlock) "On" else "Off")
+            if (reelsBlock) PermWarning(listOf("accessibility", "overlay"))
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -984,9 +990,30 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 }
             }
             Spacer(Modifier.height(6.dp))
-            T(if (sleep) "No Bag, no Home — fully blocked."
-              else "Bag apps stay usable.",
-                12, Ocean.Muted)
+            if (sleep) {
+                T("No Bag, no Home — fully blocked.", 12, Ocean.Muted)
+            } else {
+                // Routine (study): Bag apps stay usable — pick them here.
+                var bagTick by remember { mutableStateOf(0) }
+                var bagOpen by remember { mutableStateOf(false) }
+                if (bagTick < 0) T("", 1)
+                val bagApps = Prefs.bag(ctx)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("Bag apps", 14, Ocean.Text, true)
+                        T(if (bagApps.isEmpty()) "None — all apps blocked"
+                          else bagApps.joinToString(", ") { Apps.label(ctx, it) },
+                            12, Ocean.Muted)
+                    }
+                    bagApps.take(4).forEach { pkg ->
+                        AppIcon(pkg, 30); Spacer(Modifier.width(4.dp))
+                    }
+                    SmallBtn("Edit", Ocean.Orange) { bagOpen = true }
+                }
+                if (bagOpen) Sheet("Bag apps", { bagOpen = false; bagTick++ }) {
+                    BagEditor { bagOpen = false; bagTick++ }
+                }
+            }
             Spacer(Modifier.height(10.dp))
             T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

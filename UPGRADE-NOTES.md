@@ -1,4 +1,4 @@
-# BlockOn 4.44.0 (versionCode 447)
+# BlockOn 4.45.0 (versionCode 447)
 
 - Task tab redesign: Report icon beside notification; Namaz/Habit/Break compact cards with green dot; Shower/Water cards removed (Water in Report).
 - Report page: namaz, tasks today/week, habit streak, breaks, water count + reminder.

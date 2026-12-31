@@ -479,15 +479,11 @@ private fun clockLabel(mins: Int): String {
     val ctx = LocalContext.current
     var draft by remember(title, initialMin) { mutableStateOf(initialMin.coerceIn(0, maxHours * 60 + 59)) }
     Sheet(title, onDismiss) {
-        T(fmtMin(draft), 26, Ocean.Orange, true)
-        Spacer(Modifier.height(10.dp))
-        if (presetsMin.isNotEmpty()) {
-            PickerChips(presetsMin.map { fmtMin(it) }, presetsMin.indexOf(draft)) { draft = presetsMin[it] }
-            Spacer(Modifier.height(6.dp))
-        }
+        T(fmtMin(draft), 28, Ocean.Orange, true)
+        Spacer(Modifier.height(8.dp))
         DurationWheel(hours = (draft / 60).coerceIn(0, maxHours), minutes = draft % 60,
             maxHours = maxHours, onChange = { h, m -> draft = h * 60 + m },
-            modifier = Modifier.fillMaxWidth(), wheelHeight = 200.dp)
+            modifier = Modifier.fillMaxWidth(), wheelHeight = 180.dp)
         Spacer(Modifier.height(12.dp))
         PrimaryBtn(saveLabel, Modifier.fillMaxWidth()) {
             if (draft < minMin) toast(ctx, "Pick at least ${fmtMin(minMin)}")
@@ -507,7 +503,7 @@ private fun clockLabel(mins: Int): String {
     fun emit(h: Int, m: Int, isPm: Boolean) { draft = ((h % 12) + if (isPm) 12 else 0) * 60 + m }
     Sheet(title, onDismiss) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            T(clockLabel(draft), 26, Ocean.Orange, true, Modifier.weight(1f))
+            T(clockLabel(draft), 28, Ocean.Orange, true, Modifier.weight(1f))
             Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(3.dp)) {
                 listOf("AM", "PM").forEach { ap ->
@@ -523,11 +519,7 @@ private fun clockLabel(mins: Int): String {
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        PickerChips(listOf(":00", ":15", ":30", ":45"), listOf(0, 15, 30, 45).indexOf(minute)) {
-            emit(h12, listOf(0, 15, 30, 45)[it], pm)
-        }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
             val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
@@ -535,22 +527,58 @@ private fun clockLabel(mins: Int): String {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("hour", 12, Ocean.Muted, true) }
                 WheelPicker(hourValues, h12 - 1, { emit(it + 1, minute, pm) },
-                    Modifier.width(112.dp).height(200.dp))
+                    Modifier.width(112.dp).height(180.dp))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp))
-                Box(Modifier.width(24.dp).height(200.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(24.dp).height(180.dp), contentAlignment = Alignment.Center) {
                     T(":", 30, Ocean.Muted, true)
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
                 WheelPicker(minuteValues, minute, { emit(h12, it, pm) },
-                    Modifier.width(112.dp).height(200.dp))
+                    Modifier.width(112.dp).height(180.dp))
             }
         }
         Spacer(Modifier.height(12.dp))
         PrimaryBtn("Done", Modifier.fillMaxWidth()) { onSave(draft) }
+    }
+}
+
+/** Permission honesty: when a feature is set but a permission it
+ *  needs is off, say so on the card with a Fix button. Other
+ *  features keep working; nothing fails silently. */
+@Composable fun PermWarning(needed: List<String>) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    OnResumeEffect { tick++ }
+    val missing = remember(tick, needed) {
+        needed.filter { id ->
+            when (id) {
+                "accessibility" -> !Perms.accessibilityAlive(ctx)
+                "usage" -> !Perms.usage(ctx)
+                "overlay" -> !Perms.overlay(ctx)
+                "notifications" -> !Perms.notifications(ctx)
+                "alarms" -> !Perms.alarms(ctx)
+                else -> false
+            }
+        }
+    }
+    if (missing.isEmpty()) return
+    val index = mapOf("accessibility" to 0, "usage" to 1, "overlay" to 2,
+        "notifications" to 3, "alarms" to 4)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(Ocean.DeepOrange.copy(alpha = .12f))
+        .border(1.dp, Ocean.DeepOrange, RoundedCornerShape(14.dp))
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        T("⚠ Not working — permission needed", 13, Ocean.DeepOrange, true,
+            Modifier.weight(1f))
+        SmallBtn("Fix", Ocean.Orange) {
+            openPermission(ctx, index[missing.first()] ?: 0)
+        }
     }
 }
 

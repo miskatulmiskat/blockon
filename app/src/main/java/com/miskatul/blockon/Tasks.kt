@@ -1183,6 +1183,8 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                     "${SmartBreak.minutes(ctx)} min",
                     SmartBreak.on(ctx), Modifier.weight(1f)) { showBreak = true }
             }
+            if (Prayer.on(ctx)) PermWarning(listOf("alarms", "overlay", "notifications"))
+            if (tasks.any { it.lockOn || it.lockSec > 0 }) PermWarning(listOf("overlay", "alarms"))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
