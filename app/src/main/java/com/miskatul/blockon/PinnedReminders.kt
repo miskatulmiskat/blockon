@@ -38,7 +38,8 @@ import java.util.Calendar
 
 /**
  * Pinned Shower / Water reminders (user-enabled only, never seeded
- * tasks). Shown as two compact pills on Focus. Shower time starts a
+ * tasks). Shown as two compact pills pinned at the top of the
+ * Task section (not on Focus/home). Shower time starts a
  * strict session for the chosen lock duration (default 10 min) with
  * a full-screen countdown; 2 emergency keys per week bypass it.
  * Emergency calls are never blocked. Without the essential blocking
@@ -205,7 +206,7 @@ class ShowerLockActivity : ComponentActivity() {
     }
 }
 
-/** Two compact pinned pills on Focus: Shower · Water. */
+/** Two compact pinned pills at the top of Task: Shower · Water. */
 @Composable fun PinnedRow() {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }

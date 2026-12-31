@@ -102,7 +102,7 @@ import kotlin.math.sin
     val ctx = LocalContext.current
     val bag = remember(bagVersion) { Prefs.bag(ctx).toList() }
     // No Bag box: header + slots directly on the page, full width.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Your bag", 13, Ocean.Text, true)
             Spacer(Modifier.width(8.dp))
@@ -110,12 +110,12 @@ import kotlin.math.sin
             if (onEdit != null) {
                 Spacer(Modifier.weight(1f))
                 T("Edit", 13, Ocean.DeepOrange, true,
-                    Modifier.heightIn(min = 48.dp).clickable { onEdit() }
+                    Modifier.heightIn(min = 40.dp).clickable { onEdit() }
                         .semantics { contentDescription = "Edit bag" }
-                        .padding(horizontal = 12.dp, vertical = 15.dp))
+                        .padding(horizontal = 12.dp, vertical = 11.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         CompactBagRow(bag, launch, slot, onEdit)
     }
 }
@@ -467,7 +467,6 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
         Spacer(Modifier.height(6.dp))
         PermissionBanner(onPage)
-        PinnedRow()
         Box(Modifier.weight(1f)) {
             key(mode) {
                 when (mode) {
@@ -520,11 +519,14 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             PomodoroSection(study = false, onSession = onSession,
                 modifier = Modifier.weight(1f).padding(horizontal = 18.dp), fillHeight = true,
                 footer = {
-                    BagCard(launch = false, slot = 62, bagVersion = bagVersion + refresh) { showBag = true }
+                    BagCard(launch = false, slot = 54, bagVersion = bagVersion + refresh) { showBag = true }
                 })
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val dialSize = (maxHeight - 204.dp).coerceIn(168.dp, 252.dp)
+                // Budget: dial + ends line + presets + bag (54dp slots)
+                // + a clear gap above HOLD TO FOCUS must fit maxHeight,
+                // so the bag can never slide under the button.
+                val dialSize = (maxHeight - 232.dp).coerceIn(148.dp, 244.dp)
                     .coerceAtMost(maxWidth - 24.dp)
                 Column(Modifier.fillMaxSize().padding(horizontal = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -576,8 +578,9 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                 }
                             }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    BagCard(launch = false, slot = 62, bagVersion = bagVersion + refresh) { showBag = true }
+                    Spacer(Modifier.height(10.dp))
+                    BagCard(launch = false, slot = 54, bagVersion = bagVersion + refresh) { showBag = true }
+                    Spacer(Modifier.height(10.dp))
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -796,7 +799,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
-            .padding(horizontal = 18.dp, vertical = if (fillHeight) 20.dp else 14.dp),
+            .padding(horizontal = 18.dp, vertical = if (fillHeight) 16.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("TOTAL", 12, Ocean.Orange, true)
@@ -821,7 +824,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         // Compact Focus / Break / Cycles cards, same normal height on
         // Home and Study (never stretched full-page).
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val cardMod = Modifier.weight(1f).height(if (fillHeight) 158.dp else 122.dp)
+            val cardMod = Modifier.weight(1f).height(if (fillHeight) 146.dp else 122.dp)
             PomoCard("FOCUS", fmtMin(focus), Icons.Filled.CenterFocusStrong, Ocean.DeepOrange, fillHeight, cardMod) { sheet = "focus" }
             PomoCard("BREAK", fmtMin(breakMin), Icons.Filled.Coffee, Ocean.Orange, fillHeight, cardMod) { sheet = "break" }
             PomoCard("CYCLES", "$cycles", Icons.Filled.Repeat, Ocean.DeepOrange, fillHeight, cardMod) { sheet = "cycles" }

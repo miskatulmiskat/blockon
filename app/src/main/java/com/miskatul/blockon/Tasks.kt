@@ -1172,6 +1172,11 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
             }
             Spacer(Modifier.height(6.dp))
         }
+        // Pinned separately at the top of the Task list (not on
+        // Focus): Shower + Water, always visible even when the
+        // task list itself is empty.
+        Spacer(Modifier.height(4.dp))
+        PinnedRow()
 
         Box(Modifier.weight(1f)) {
             // Rows: (section, task, dateKey) in display order.
@@ -1555,40 +1560,13 @@ private fun SectionLabel(text: String) {
     Spacer(Modifier.height(8.dp))
 }
 
-/** Editable tick-list (subtasks / bag items) inside the sheet. */
-@Composable
-private fun EditableLines(items: List<SubTask>, hint: String,
-                          onChange: (List<SubTask>) -> Unit) {
-    var draft by remember { mutableStateOf("") }
-    items.forEach { item ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            T(item.title, 14, Ocean.Text, false, Modifier.weight(1f))
-            Box(Modifier.size(36.dp).clip(CircleShape)
-                .clickable { onChange(items.filter { it.id != item.id }) }
-                .semantics { contentDescription = "Remove ${item.title}" },
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Close, null, tint = Ocean.Muted,
-                    modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { TextFieldOcean(hint, draft) { draft = it } }
-        SmallBtn("Add") {
-            val t = draft.trim()
-            if (t.isNotEmpty()) {
-                onChange(items + SubTask(UUID.randomUUID().toString(), t.take(120)))
-                draft = ""
-            }
-        }
-    }
-}
-
 /**
- * Add / edit one task. One orange Save; everything else is chips,
- * switches and the existing time wheels.
+ * Add / edit one task — one simple screen, nothing hidden:
+ * name, time needed, repeat, carry over, date, time, alert,
+ * lock 30s, Save. No type selector, no "More options", no
+ * pin/subtasks. New tasks use the defaults (study type,
+ * unpinned, no subtasks); editing an existing task keeps its
+ * type, pin, subtasks and count/coaching fields as they were.
  */
 @Composable
 fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
@@ -1596,323 +1574,135 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
     val ctx = LocalContext.current
     val today = TaskDates.todayKey()
     var title by remember { mutableStateOf(existing?.title ?: "") }
-    var type by remember { mutableStateOf(existing?.type ?: TaskType.STUDY) }
     var estimate by remember { mutableStateOf(
         existing?.estimateMin?.takeIf { it > 0 } ?: 45) }
     var customEstimate by remember { mutableStateOf(
         existing != null && existing.estimateMin > 0 &&
             existing.estimateMin !in listOf(25, 45, 60)) }
-    var dateKey by remember { mutableStateOf(existing?.dateKey ?: today) }
-    var hasTime by remember { mutableStateOf((existing?.timeMin ?: -1) >= 0) }
-    var timeMin by remember { mutableStateOf(
-        existing?.timeMin?.takeIf { it >= 0 } ?: 9 * 60) }
     var repeat by remember { mutableStateOf(existing?.repeat ?: TaskRepeat.NONE) }
-    var repeatDays by remember { mutableStateOf(
-        existing?.repeatDays?.ifEmpty { setOf(TaskDates.dowOf(today)) }
-            ?: setOf(TaskDates.dowOf(today))) }
-    var pinned by remember { mutableStateOf(existing?.pinned ?: false) }
+    var carryOver by remember { mutableStateOf(existing?.carryOver ?: true) }
+    var dateKey by remember { mutableStateOf(existing?.dateKey ?: today) }
     var alertLevel by remember { mutableStateOf(
         existing?.alertLevel ?: TaskAlertLevel.NOTIFICATION) }
-    var countGoal by remember { mutableStateOf(
-        (existing?.countGoal?.takeIf { it > 0 } ?: 8).toString()) }
-    var countInterval by remember { mutableStateOf(existing?.countIntervalMin ?: 120) }
-    var isCoaching by remember { mutableStateOf(existing?.isCoaching ?: false) }
-    var coachingTime by remember { mutableStateOf(
-        existing?.coachingTimeMin?.takeIf { it >= 0 } ?: 16 * 60) }
-    var leaveTime by remember { mutableStateOf(
-        existing?.leaveTimeMin?.takeIf { it >= 0 } ?: 15 * 60 + 30) }
-    var bagItems by remember { mutableStateOf(existing?.bagItems ?: emptyList()) }
-    var shieldRoutine by remember { mutableStateOf(existing?.shieldRoutine ?: false) }
-    var subtasks by remember { mutableStateOf(existing?.subtasks ?: emptyList()) }
-    var carryOver by remember { mutableStateOf(existing?.carryOver ?: true) }
+    var timeMin by remember { mutableStateOf(existing?.timeMin ?: -1) }
     var lockOn by remember { mutableStateOf(existing?.lockOn ?: false) }
+    var timePickerOpen by remember { mutableStateOf(false) }
     var customPickerOpen by remember { mutableStateOf(false) }
     var customDraft by remember { mutableStateOf(45) }
-    // Secondary fields live under "More options", collapsed by
-    // default. Their state above still holds the existing/default
-    // values, so saving without opening More changes nothing.
-    var moreOpen by remember { mutableStateOf(false) }
-
-    fun applyTemplate(t: TaskTemplate) {
-        title = t.title; type = t.type
-        if (t.estimateMin > 0) { estimate = t.estimateMin; customEstimate = false }
-        hasTime = t.timeMin >= 0
-        if (t.timeMin >= 0) timeMin = t.timeMin
-        repeat = t.repeat
-        if (t.repeatDays.isNotEmpty()) repeatDays = t.repeatDays
-        alertLevel = t.alertLevel
-        if (t.countGoal > 0) countGoal = t.countGoal.toString()
-        countInterval = t.countIntervalMin
-        isCoaching = t.isCoaching
-        if (t.coachingTimeMin >= 0) coachingTime = t.coachingTimeMin
-        if (t.leaveTimeMin >= 0) leaveTime = t.leaveTimeMin
-        bagItems = t.bagTitles.map { SubTask(UUID.randomUUID().toString(), it) }
-        subtasks = t.subtaskTitles.map { SubTask(UUID.randomUUID().toString(), it) }
-    }
 
     fun save() {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) { toast(ctx, "Write a task name"); return }
-        val coaching = type == TaskType.LIFE && isCoaching
-        var wantPin = pinned
-        if (wantPin && existing?.pinned != true) {
-            val pinnedToday = TaskStore.all(ctx).count {
-                it.id != existing?.id && it.pinned && it.occursOn(today) &&
-                    !it.isDoneOn(today)
-            }
-            if (pinnedToday >= 3) { wantPin = false; toast(ctx, "Top 3 is full") }
-        }
+        // Only the visible fields change. Everything else rides on
+        // the existing task (or BlockTask defaults for a new one),
+        // so old tasks with lock/pin/subtasks/reminders keep working.
         val task = (existing ?: BlockTask(
             id = UUID.randomUUID().toString(), title = cleanTitle,
             dateKey = dateKey)).copy(
-            title = cleanTitle.take(120), type = type,
-            estimateMin = when {
-                type == TaskType.STUDY -> estimate.coerceIn(1, 1440)
-                coaching -> estimate.coerceIn(0, 1440)
-                else -> 0
-            },
+            title = cleanTitle.take(120),
+            estimateMin = if (existing == null ||
+                existing.type == TaskType.STUDY || existing.isCoaching)
+                estimate.coerceIn(1, 1440) else existing.estimateMin,
             dateKey = dateKey,
-            timeMin = when {
-                coaching -> leaveTime
-                hasTime -> timeMin
-                else -> -1
-            },
             repeat = repeat,
-            repeatDays = if (repeat == TaskRepeat.WEEKLY) repeatDays else emptySet(),
-            pinned = wantPin, subtasks = subtasks, carryOver = carryOver,
-            alertLevel = alertLevel,
-            countGoal = if (type == TaskType.COUNT)
-                countGoal.toIntOrNull()?.coerceIn(1, 999) ?: 8 else 0,
-            countIntervalMin = if (type == TaskType.COUNT) countInterval else 0,
-            isCoaching = coaching,
-            coachingTimeMin = if (coaching) coachingTime else -1,
-            leaveTimeMin = if (coaching) leaveTime else -1,
-            bagItems = if (coaching) bagItems else emptyList(),
-            shieldRoutine = coaching && shieldRoutine,
-            lockOn = lockOn)
+            repeatDays = when {
+                repeat != TaskRepeat.WEEKLY -> emptySet()
+                existing?.repeat == TaskRepeat.WEEKLY &&
+                    existing.repeatDays.isNotEmpty() -> existing.repeatDays
+                else -> setOf(TaskDates.dowOf(dateKey))
+            },
+            carryOver = carryOver,
+            timeMin = timeMin,
+            lockOn = lockOn && timeMin >= 0,
+            alertLevel = alertLevel)
         TaskStore.upsert(ctx, task)
-        if (lockOn && !task.hasAlertTime())
-            toast(ctx, "Lock needs a reminder time")
         onSaved()
     }
 
     Sheet(if (existing == null) "New task" else "Edit task", onDismiss) {
-        if (existing == null) {
-            Row(Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TaskTemplates.options.forEach { t ->
-                    Box(Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(Ocean.Bg)
-                        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                        .clickable { applyTemplate(t) }
-                        .padding(horizontal = 14.dp, vertical = 9.dp)) {
-                        T(t.title, 13, Ocean.Text, title == t.title)
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-        }
         TextFieldOcean("Task name", title) { title = it }
-        Spacer(Modifier.height(12.dp))
-        SegSmall(listOf("Study", "Life", "Count"),
-            when (type) {
-                TaskType.STUDY -> "Study"; TaskType.LIFE -> "Life"
-                TaskType.COUNT -> "Count"
-            }, Modifier.fillMaxWidth()) {
-            type = when (it) {
-                "Life" -> TaskType.LIFE; "Count" -> TaskType.COUNT
-                else -> TaskType.STUDY
-            }
-        }
 
-        if (type == TaskType.LIFE) {
-            Spacer(Modifier.height(8.dp))
-            SwitchRow("Coaching", isCoaching) { isCoaching = it }
-        }
-
-        if (type == TaskType.STUDY || (type == TaskType.LIFE && isCoaching)) {
-            SectionLabel(if (type == TaskType.STUDY) "Time needed" else "Class length")
-            val customLabel = if (customEstimate) fmtMin(estimate) else "Custom"
-            ChipRow(listOf("25m", "45m", "60m", customLabel),
-                when {
-                    customEstimate -> customLabel
-                    estimate == 25 -> "25m"; estimate == 60 -> "60m"
-                    else -> "45m"
-                }) {
-                when (it) {
-                    "25m" -> { estimate = 25; customEstimate = false }
-                    "45m" -> { estimate = 45; customEstimate = false }
-                    "60m" -> { estimate = 60; customEstimate = false }
-                    else -> {
-                        customEstimate = true
-                        customDraft = estimate.coerceIn(1, 1440)
-                        customPickerOpen = true
-                    }
+        SectionLabel("Time needed")
+        val customLabel = if (customEstimate) fmtMin(estimate) else "Custom"
+        ChipRow(listOf("25m", "45m", "60m", customLabel),
+            when {
+                customEstimate -> customLabel
+                estimate == 25 -> "25m"; estimate == 60 -> "60m"
+                else -> "45m"
+            }) {
+            when (it) {
+                "25m" -> { estimate = 25; customEstimate = false }
+                "45m" -> { estimate = 45; customEstimate = false }
+                "60m" -> { estimate = 60; customEstimate = false }
+                else -> {
+                    customEstimate = true
+                    customDraft = estimate.coerceIn(1, 1440)
+                    customPickerOpen = true
                 }
             }
         }
 
-        if (type == TaskType.COUNT) {
-            SectionLabel("Daily goal")
-            NumField("Goal", countGoal) { countGoal = it }
-        }
-
-        if (type == TaskType.LIFE && isCoaching) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    WaveTimeRow("Class starts", coachingTime) { coachingTime = it }
-                }
-                Box(Modifier.weight(1f)) {
-                    WaveTimeRow("Leave home", leaveTime) { leaveTime = it }
-                }
-            }
-        }
-
-        // Everything secondary, collapsed: reminder, lock, repeat,
-        // date, alert, pin, subtasks (+ bag/shield for coaching,
-        // count interval). Summary line shows what is set inside.
-        val coachingNow = type == TaskType.LIFE && isCoaching
-        val moreSummary = listOfNotNull(
-            if (dateKey != today) TaskDates.label(dateKey) else null,
-            if (hasTime && !coachingNow) fmtClockMin(timeMin) else null,
+        SectionLabel("Repeat")
+        SegSmall(listOf("Once", "Daily", "Weekly"),
             when (repeat) {
-                TaskRepeat.DAILY -> "Daily"; TaskRepeat.WEEKLY -> "Weekly"
-                TaskRepeat.NONE -> null
-            },
-            if (lockOn) "Lock 30s" else null,
-            if (pinned) "Pinned" else null,
-            if (subtasks.isNotEmpty()) "${subtasks.size} subtasks" else null,
-            if (coachingNow && bagItems.isNotEmpty()) "Bag ${bagItems.size}" else null
-        ).joinToString(" · ")
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .clickable { moreOpen = !moreOpen }.padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("More options", 15, Ocean.Orange, true)
-                if (moreSummary.isNotEmpty()) T(moreSummary, 12, Ocean.Muted)
+                TaskRepeat.NONE -> "Once"; TaskRepeat.DAILY -> "Daily"
+                TaskRepeat.WEEKLY -> "Weekly"
+            }, Modifier.fillMaxWidth()) {
+            repeat = when (it) {
+                "Daily" -> TaskRepeat.DAILY; "Weekly" -> TaskRepeat.WEEKLY
+                else -> TaskRepeat.NONE
             }
-            Icon(if (moreOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                if (moreOpen) "Hide more options" else "Show more options",
-                tint = Ocean.Orange, modifier = Modifier.size(24.dp))
         }
 
-        if (moreOpen) {
-            if (!coachingNow) {
-                Spacer(Modifier.height(8.dp))
-                SwitchRow("Reminder", hasTime) { hasTime = it }
-                if (hasTime) WaveTimeRow("Time", timeMin) { timeMin = it }
-            }
-            if (type == TaskType.COUNT) {
-                SectionLabel("Remind every")
-                ChipRow(listOf("Off", "1h", "2h", "3h"),
-                    when (countInterval) {
-                        0 -> "Off"; 60 -> "1h"; 180 -> "3h"; else -> "2h"
-                    }) {
-                    countInterval = when (it) {
-                        "Off" -> 0; "1h" -> 60; "3h" -> 180; else -> 120
-                    }
-                }
-            }
+        Spacer(Modifier.height(8.dp))
+        SwitchRow("Carry over if not done", carryOver) { carryOver = it }
 
-            // 30s lock at the reminder time (Task section only).
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (lockOn) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    null, tint = if (lockOn) Ocean.Orange else Ocean.Muted,
-                    modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                T("Lock 30s at reminder", 15, Ocean.Text, false,
-                    Modifier.weight(1f))
-                OceanSwitch(lockOn) { lockOn = it }
+        SectionLabel("Date")
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallBtn(if (dateKey == today || dateKey ==
+                    TaskDates.addDays(today, 1)) TaskDates.label(dateKey)
+                else TaskDates.fullLabel(dateKey)) {
+                val cal = TaskDates.parse(dateKey)
+                DatePickerDialog(ctx, { _, y, m, d ->
+                    dateKey = "%04d-%02d-%02d".format(y, m + 1, d)
+                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
+                    cal.get(Calendar.DAY_OF_MONTH)).show()
             }
-            val lockHasTime = coachingNow || hasTime ||
-                (type == TaskType.COUNT && countInterval > 0)
-            if (lockOn && !lockHasTime)
-                T("Needs a reminder time", 12, Ocean.DeepOrange)
-            else if (lockOn && alertLevel == TaskAlertLevel.SILENT)
-                T("Lock overrides Silent", 12, Ocean.Muted)
-
-            SectionLabel("Repeat")
-            SegSmall(listOf("Once", "Daily", "Weekly"),
-                when (repeat) {
-                    TaskRepeat.NONE -> "Once"; TaskRepeat.DAILY -> "Daily"
-                    TaskRepeat.WEEKLY -> "Weekly"
-                }, Modifier.fillMaxWidth()) {
-                repeat = when (it) {
-                    "Daily" -> TaskRepeat.DAILY; "Weekly" -> TaskRepeat.WEEKLY
-                    else -> TaskRepeat.NONE
-                }
-            }
-            if (repeat == TaskRepeat.WEEKLY) {
-                Spacer(Modifier.height(10.dp))
-                val names = listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (day in 1..7) {
-                        val sel = day in repeatDays
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                            .background(if (sel) Ocean.Orange else Ocean.Bg)
-                            .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
-                                RoundedCornerShape(14.dp))
-                            .clickable {
-                                repeatDays = if (sel) repeatDays - day else repeatDays + day
-                            }
-                            .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center) {
-                            T(names[day - 1], 13,
-                                if (sel) Ocean.OnOrange else Ocean.Muted, sel)
-                        }
-                    }
-                }
-            }
-            if (repeat == TaskRepeat.NONE)
-                SwitchRow("Carry over if not done", carryOver) { carryOver = it }
-
-            SectionLabel("Date")
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallBtn(if (dateKey == today || dateKey ==
-                        TaskDates.addDays(today, 1)) TaskDates.label(dateKey)
-                    else TaskDates.fullLabel(dateKey)) {
-                    val cal = TaskDates.parse(dateKey)
-                    DatePickerDialog(ctx, { _, y, m, d ->
-                        dateKey = "%04d-%02d-%02d".format(y, m + 1, d)
-                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
-                        cal.get(Calendar.DAY_OF_MONTH)).show()
-                }
-                if (dateKey != today) SmallBtn("Today", Ocean.Muted) { dateKey = today }
-            }
-
-            SectionLabel("Alert")
-            SegSmall(listOf("Full", "Notify", "Silent"),
-                when (alertLevel) {
-                    TaskAlertLevel.FULL -> "Full"
-                    TaskAlertLevel.NOTIFICATION -> "Notify"
-                    TaskAlertLevel.SILENT -> "Silent"
-                }, Modifier.fillMaxWidth()) {
-                alertLevel = when (it) {
-                    "Full" -> TaskAlertLevel.FULL
-                    "Silent" -> TaskAlertLevel.SILENT
-                    else -> TaskAlertLevel.NOTIFICATION
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            SwitchRow("Pin to Top 3", pinned) { pinned = it }
-
-            if (coachingNow) {
-                SectionLabel("Bag")
-                EditableLines(bagItems, "Add item") { bagItems = it }
-                Spacer(Modifier.height(8.dp))
-                SwitchRow("Shield routine in class time", shieldRoutine) {
-                    shieldRoutine = it
-                }
-            }
-
-            SectionLabel("Subtasks")
-            EditableLines(subtasks, "Add subtask") { subtasks = it }
+            if (dateKey != today) SmallBtn("Today", Ocean.Muted) { dateKey = today }
         }
+
+        SectionLabel("Time")
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallBtn(if (timeMin >= 0) fmtClockMin(timeMin) else "Set time") {
+                timePickerOpen = true
+            }
+            if (timeMin >= 0) SmallBtn("No time", Ocean.Muted) {
+                timeMin = -1; lockOn = false
+            }
+        }
+
+        SectionLabel("Alert")
+        SegSmall(listOf("Full", "Notify", "Silent"),
+            when (alertLevel) {
+                TaskAlertLevel.FULL -> "Full"
+                TaskAlertLevel.NOTIFICATION -> "Notify"
+                TaskAlertLevel.SILENT -> "Silent"
+            }, Modifier.fillMaxWidth()) {
+            alertLevel = when (it) {
+                "Full" -> TaskAlertLevel.FULL
+                "Silent" -> TaskAlertLevel.SILENT
+                else -> TaskAlertLevel.NOTIFICATION
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        SwitchRow("Lock home 30s", lockOn) {
+            if (it && timeMin < 0) timePickerOpen = true
+            lockOn = it
+        }
+
         Spacer(Modifier.height(20.dp))
         PrimaryBtn("Save", Modifier.fillMaxWidth(),
             enabled = title.isNotBlank()) { save() }
@@ -1923,9 +1713,17 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             }
         }
     }
+    if (timePickerOpen) {
+        val now = Calendar.getInstance()
+        ClockTimePickerSheet("Task time",
+            if (timeMin >= 0) timeMin
+            else now.get(Calendar.HOUR_OF_DAY) * 60 +
+                now.get(Calendar.MINUTE),
+            { timePickerOpen = false }) {
+            timeMin = it; timePickerOpen = false
+        }
+    }
     if (customPickerOpen) {
-        // Shared duration wheel (ShieldStats.DurationPicker): any
-        // custom length, same picker as the rest of the app.
         Sheet("Custom time", { customPickerOpen = false }) {
             DurationPicker(customDraft.coerceIn(0, 1440), 24) {
                 customDraft = it.coerceIn(0, 1440)

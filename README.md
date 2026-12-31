@@ -4,6 +4,14 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Download: https://github.com/miskatulmiskat/blockon/releases/latest/download/blockon.apk · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
+## Version 4.35.1
+
+Small fix, theme unchanged (same dark/orange). See `UPGRADE-NOTES.md`.
+
+- **Task** — pinned Shower/Water reminders moved off Focus/home into the Task section, pinned separately at the top of the task list (same custom shower time, phone-lock duration default 10 min, 2 emergency keys/week, water +1). No pre-made tasks otherwise.
+- **New task form** — one simple screen: name, time needed (25m/45m/60m/Custom), Repeat, Carry over, Date, Alert, Save. Type selector, "More options", reminder/lock toggles, Pin to Top 3 and Subtasks removed; existing tasks keep their saved values.
+- **Bag (Focus)** — boxes a bit smaller (54dp, Phone + 4 in one equal row) and moved up with proper spacing, fully visible above HOLD TO FOCUS, no overlap.
+
 ## Version 4.35.0
 
 Premium + user-friendly cleanup, theme unchanged (same dark/orange). See `UPGRADE-NOTES.md`.
@@ -15,7 +23,7 @@ Premium + user-friendly cleanup, theme unchanged (same dark/orange). See `UPGRAD
 - **Stats** — Block attempts/Focus score/Streak cards removed; one Download option for weekly + monthly reports.
 - **Settings** — compact grouped sections, permissions preview row.
 - **Bug fix** — Study Table never blocked by BlockOn itself.
-- **Task** — no pre-made tasks, empty start. Pinned Shower/Water on Focus; shower time locks the phone (custom duration, default 10 min, 2 emergency keys/week).
+- **Task** — no pre-made tasks, empty start. Pinned Shower/Water (moved to Task in 4.35.1); shower time locks the phone (custom duration, default 10 min, 2 emergency keys/week).
 - **Time pickers** — one consistent premium wheel sheet everywhere, presets + any custom time.
 
 - **Task (new tab)** — Focus · Task · Shield · Stats. Study tasks start a strict Focus session from the play button and bank the studied minutes; life tasks (Shower, Coaching with leave-time reminder + bag checklist) tick off with reminders; count tasks (Drink water x/8, +1). Top 3 pin, subtasks, carry-over, Today/Upcoming/Done, morning/day/evening/night groups, swipe complete/delete with undo. Important tasks alert full-screen for 20 seconds (Done / Snooze 5 min / Skip), then fall back to a notification; alert level is per task and never breaks a Focus/Shield lock. Study tasks create 1/3/7-day revision tasks.

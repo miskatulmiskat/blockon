@@ -1002,7 +1002,6 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                 }
             }
 
-            FriendChallengeCard(refresh)
 
             CreatorSupportCard(onPage)
 

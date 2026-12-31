@@ -1,3 +1,11 @@
+# BlockOn 4.35.1 (versionCode 441)
+
+Small fix, theme unchanged, minimal text:
+- Pinned Shower/Water reminders moved OFF the Focus/home screen INTO the Task section, pinned separately at the top of the task list (visible even when the list is empty). Behaviour unchanged: custom shower time, custom phone-lock duration (default 10 min), 2 emergency keys per 7 days, water count +1. No pre-made/default tasks otherwise — empty start, user adds with +.
+- New task form simplified to one screen, nothing hidden/collapsed: Task name, Time needed (25m/45m/60m/Custom), Repeat (Once/Daily/Weekly), Carry over if not done, Date, Alert (Full/Notify/Silent), Save. Deleted: Type selector (Study/Life/Count), the whole "More options" section (incl. Reminder time and Lock 30s toggles), Pin to Top 3, Subtasks and quick-add chips. New tasks use defaults (study type, no reminder time, unpinned, no subtasks, lock off); existing tasks keep type/reminder/pin/subtasks/lock/count/coaching values when edited — no crash, alerts unchanged.
+- Focus bag: boxes a bit smaller (62dp -> 54dp; Phone + 4 slots = 5 in one equal row, fit width) and the bag row moved up — dial height now budgets for the ends line, presets, bag and a clear gap, so the bag is fully visible above HOLD TO FOCUS with no overlap. Pomodoro cards/total slightly more compact for the same fit.
+- No INTERNET permission, no ads, no account — unchanged. Existing data/settings preserved.
+
 # BlockOn 4.35.0 (versionCode 440)
 
 Premium/user-friendly cleanup, theme unchanged, minimal text:
