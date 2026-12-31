@@ -539,7 +539,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 // one page, no scroll, weight spacers centre it.
                 val small = maxHeight < 540.dp
                 val dialSize = if (small) 220.dp.coerceAtMost(maxWidth - 24.dp)
-                    else (maxHeight - 310.dp).coerceIn(148.dp, 244.dp)
+                    else (maxHeight - 262.dp).coerceIn(190.dp, 330.dp)
                         .coerceAtMost(maxWidth - 24.dp)
                 val body: @Composable ColumnScope.() -> Unit = {
                     if (small) Spacer(Modifier.height(8.dp))
@@ -741,7 +741,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             val goalMinStudy = Prefs.getInt(ctx, "dailyGoalMin", 0)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
-                    val ringSize = minOf(maxWidth, maxHeight - 76.dp, 300.dp).coerceAtLeast(190.dp)
+                    val ringSize = minOf(maxWidth, maxHeight - 8.dp, 348.dp).coerceAtLeast(210.dp)
                     StudyRing(
                         phase = if (pomoPaused) "Paused" else if (pomoRunning) pomoPhase else "Focus",
                         time = "%02d:%02d".format(leftSec / 60, leftSec % 60),
@@ -1243,7 +1243,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 // Today/Goal bar, Add time + Study Table, Start.
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        val ringSize = minOf(maxWidth, maxHeight - 76.dp, 300.dp).coerceAtLeast(190.dp)
+                        val ringSize = minOf(maxWidth, maxHeight - 8.dp, 348.dp).coerceAtLeast(210.dp)
                         val elapsedSec = studyElapsedMs / 1000
                         StudyRing(
                             phase = when {

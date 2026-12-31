@@ -212,6 +212,8 @@ object Habit {
                     totalMs = h.totalMs + ran,
                     relapses = h.relapses + 1,
                     celebrated = -1,
+                    missionDays = MISSION_DAYS.firstOrNull {
+                        it !in h.achievedMissions } ?: 90,
                     history = (listOf(HabitPast(ran / 86400000,
                         reason.trim().take(80), now)) + h.history).take(50))
             }
@@ -427,6 +429,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         val ms = (now - h.startMs).coerceAtLeast(0)
         val hr = (ms % 86400000) / 3600000
         val min = (ms % 3600000) / 60000
+        val sec = (ms % 60000) / 1000
         // Level-up celebration once per level.
         var celebrate by remember(h.id) { mutableStateOf(false) }
         LaunchedEffect(h.id, idx) {
@@ -445,13 +448,25 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             T(Habit.BADGE_NAMES[idx], 28, Ocean.Orange, true)
             Spacer(Modifier.height(2.dp))
             T("Day $days", 32, Ocean.Text, true)
-            T("${hr}h ${min}m", 18, Ocean.Orange, true)
+            T("${hr}h ${min}m ${sec}s", 18, Ocean.Orange, true)
+            T("Started " + SimpleDateFormat("d MMM yyyy · h:mm a", Locale.US)
+                .format(Date(h.startMs)), 12, Ocean.Muted)
         }
         Spacer(Modifier.height(18.dp))
         // ---- Mission card: pick a target, claim it, armor upgrades ----
         val canClaim = Habit.claimable(h, now)
-        val missionFrac = (ms.toFloat() / (h.missionDays * 86400000f))
+        LaunchedEffect(h.id, h.missionDays, h.achievedMissions) {
+            val open = Habit.MISSION_DAYS.firstOrNull {
+                it !in h.achievedMissions }
+            if (open != null && h.missionDays != open &&
+                !Habit.claimable(h)) {
+                Habit.update(ctx, h.copy(missionDays = open)); tick++
+            }
+        }
+        val missionTarget = (ms.toFloat() / (h.missionDays * 86400000f))
             .coerceIn(0f, 1f)
+        val missionFrac by animateFloatAsState(missionTarget,
+            tween(900, easing = EaseOutCubic), label = "missionBar")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Ocean.Bg)
             .border(1.dp, if (canClaim) Color(0xFFFFD24D) else Ocean.Border,
@@ -488,9 +503,12 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                 canClaim)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val nextOpen = Habit.MISSION_DAYS.firstOrNull {
+                    it !in h.achievedMissions }
                 Habit.MISSION_DAYS.forEach { m ->
                     val sel = m == h.missionDays
                     val got = m in h.achievedMissions
+                    val locked = !got && m != nextOpen
                     Box(Modifier.weight(1f).heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (sel) Ocean.Orange else Ocean.Card)
@@ -499,12 +517,12 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                             got -> Color(0xFF6B5210)
                             else -> Ocean.Border
                         }, RoundedCornerShape(999.dp))
-                        .clickable(role = Role.Button) {
+                        .clickable(role = Role.Button, enabled = !locked && !got) {
                             Habit.update(ctx, h.copy(missionDays = m)); tick++
                         }
                         .semantics { contentDescription = "Mission $m days" },
                         contentAlignment = Alignment.Center) {
-                        T(if (got && !sel) "✓ ${m}d" else "${m}d", 13,
+                        T(when { locked -> "🔒${m}d"; got && !sel -> "✓ ${m}d"; else -> "${m}d" }, 13,
                             when {
                                 sel -> Ocean.OnOrange
                                 got -> Color(0xFFFFD24D)

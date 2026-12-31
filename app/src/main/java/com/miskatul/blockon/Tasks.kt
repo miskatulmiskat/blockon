@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +43,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.sin
 
 /**
  * Task section (Focus · Task · Shield · Stats).
@@ -1398,6 +1405,92 @@ private fun CompactCard(icon: ImageVector, title: String, info: String,
 }
 
 
+/** Animated glass: water level rises with a flowing wave and bubbles
+ *  every time a drink is added, so progress feels alive. */
+@Composable
+private fun WaterGlass(frac: Float) {
+    val level by animateFloatAsState(frac,
+        tween(1000, easing = FastOutSlowInEasing), label = "waterLevel")
+    val transition = rememberInfiniteTransition(label = "waterWave")
+    val phase by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
+        infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "waterPhase")
+    val water = Color(0xFF2E9BD6)
+    val waterLight = Color(0xFF6FC7EE)
+    Box(contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(width = 128.dp, height = 148.dp)
+            .semantics {
+                contentDescription = "Water glass ${(frac * 100).toInt()} percent full"
+            }) {
+            val topY = 10.dp.toPx()
+            val botY = size.height - 10.dp.toPx()
+            val cx = size.width / 2f
+            val topHalf = 48.dp.toPx()
+            val botHalf = 36.dp.toPx()
+            val r = 14.dp.toPx()
+            fun glassPath(): Path = Path().apply {
+                moveTo(cx - topHalf, topY)
+                lineTo(cx - botHalf, botY - r)
+                quadraticBezierTo(cx - botHalf, botY, cx - botHalf + r, botY)
+                lineTo(cx + botHalf - r, botY)
+                quadraticBezierTo(cx + botHalf, botY, cx + botHalf, botY - r)
+                lineTo(cx + topHalf, topY)
+            }
+            // soft glow behind the glass
+            drawCircle(Ocean.Orange.copy(alpha = .10f), 62.dp.toPx(),
+                Offset(cx, size.height / 2f))
+            clipPath(glassPath()) {
+                drawRect(Ocean.Bg)
+                if (level > 0.005f) {
+                    val waterTop = botY - level * (botY - topY - 6.dp.toPx())
+                    val amp = (if (level > .97f) 1.5f else 4.5f).dp.toPx()
+                    fun wave(phaseShift: Float, ampScale: Float): Path =
+                        Path().apply {
+                            var x = cx - topHalf - 4f
+                            moveTo(x, size.height)
+                            while (x <= cx + topHalf + 4f) {
+                                val y = waterTop + amp * ampScale *
+                                    sin(x / 26.dp.toPx() + phase + phaseShift)
+                                        .toFloat()
+                                lineTo(x, y)
+                                x += 5f
+                            }
+                            lineTo(cx + topHalf + 4f, size.height)
+                            close()
+                        }
+                    drawPath(wave(2.2f, .7f), waterLight.copy(alpha = .45f))
+                    drawPath(wave(0f, 1f), water.copy(alpha = .88f))
+                    // bubbles rising through the water
+                    for (i in 0 until 7) {
+                        val rise = ((phase / (2 * Math.PI).toFloat()) +
+                            i * 0.143f) % 1f
+                        val bx = cx + (i - 3) * 13.dp.toPx() +
+                            4.dp.toPx() * sin(phase + i).toFloat()
+                        val by = botY - 8.dp.toPx() -
+                            rise * (botY - waterTop - 14.dp.toPx())
+                                .coerceAtLeast(0f)
+                        if (by > waterTop + 6.dp.toPx())
+                            drawCircle(Color.White.copy(alpha = .5f * (1f - rise)),
+                                (1.6f + i % 3).dp.toPx(), Offset(bx, by),
+                                style = Stroke(1.2f))
+                    }
+                }
+                // glass shine
+                drawLine(Color.White.copy(alpha = .16f),
+                    Offset(cx - topHalf + 12.dp.toPx(), topY + 12.dp.toPx()),
+                    Offset(cx - botHalf + 10.dp.toPx(), botY - 18.dp.toPx()),
+                    strokeWidth = 5.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            drawPath(glassPath(), Ocean.Muted.copy(alpha = .75f),
+                style = Stroke(2.5.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        T("${(frac * 100).toInt()}%", 17,
+            if (level > .45f) Color.White else Ocean.Text, true)
+    }
+}
+
 @Composable
 private fun WaterSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
@@ -1407,24 +1500,29 @@ private fun WaterSheet(onClose: () -> Unit) {
     val todayMl = Pinned.waterMlToday(ctx)
     val targetMl = Pinned.waterTargetMl(ctx)
     Sheet("Water", onClose) {
+        val frac = (todayMl.toFloat() / targetMl.coerceAtLeast(1))
+            .coerceIn(0f, 1f)
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.size(64.dp).clip(CircleShape)
-                .background(Ocean.Orange.copy(alpha = .14f)),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
-                    modifier = Modifier.size(32.dp))
-            }
-            Spacer(Modifier.height(10.dp))
+            WaterGlass(frac)
+            Spacer(Modifier.height(8.dp))
             T("${Pinned.fmtLiters(todayMl)} of ${Pinned.fmtLiters(targetMl)}",
                 24, Ocean.Text, true)
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(10.dp)
-                .clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)) {
-                Box(Modifier.fillMaxWidth(
-                    (todayMl.toFloat() / targetMl).coerceIn(0f, 1f))
-                    .height(10.dp).clip(RoundedCornerShape(999.dp))
-                    .background(Ocean.Orange))
+            Spacer(Modifier.height(4.dp))
+            T(when {
+                todayMl >= targetMl ->
+                    "আজকের লক্ষ্য পূরণ 🎉 · Goal complete, well done!"
+                todayMl == 0 ->
+                    "প্রথম চুমুকটা দাও বন্ধু 💧 · Take your first sip"
+                frac < .25f -> "ভালো শুরু! · Good start, keep going"
+                frac < .5f -> "চলতে থাকো, পারবে · Keep sipping, you got this"
+                frac < .75f -> "অর্ধেক পার! · Past halfway, great job"
+                else -> "আর একটুখানি! · Almost there"
+            }, 13, Ocean.Orange, true)
+            if (todayMl < targetMl) {
+                Spacer(Modifier.height(2.dp))
+                T("${Pinned.fmtLiters(targetMl - todayMl)} to go",
+                    12, Ocean.Muted)
             }
         }
         Spacer(Modifier.height(16.dp))

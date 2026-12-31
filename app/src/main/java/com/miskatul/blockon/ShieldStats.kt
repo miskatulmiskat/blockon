@@ -348,9 +348,6 @@ fun routineDurationMin(r: Routine): Int =
     // While a routine / focus / study session is running, Shield
     // cannot be edited or deleted out from under it.
     val shieldLocked = activeRoutineId != null || Prefs.sessionBlockingNow(ctx)
-    var appCycleOn by remember(rk) { mutableStateOf(Prefs.appCycleOn(ctx)) }
-    var appUse by remember(rk) { mutableStateOf(Prefs.appCycleUseMin(ctx)) }
-    var appPause by remember(rk) { mutableStateOf(Prefs.appCyclePauseMin(ctx)) }
     var reelsCycleOn by remember(rk) { mutableStateOf(Prefs.reelsCycleOn(ctx)) }
     var reelsUse by remember(rk) { mutableStateOf(Prefs.reelsCycleUseMin(ctx)) }
     var reelsPause by remember(rk) { mutableStateOf(Prefs.reelsCyclePauseMin(ctx)) }
@@ -448,7 +445,7 @@ fun routineDurationMin(r: Routine): Int =
                     }
                 }
             }
-            PrimaryBtn("+ Add routine", Modifier.fillMaxWidth(), enabled = !shieldLocked) {
+            GhostBtn("+ Add routine", Modifier.fillMaxWidth()) {
                 if (!shieldLocked) newRoutine = true
             }
             if (routines.any { it.on })
@@ -458,29 +455,7 @@ fun routineDurationMin(r: Routine): Int =
             // Cycle section): Use typed /30, Pause typed /10, each
             // app's own limit (default 1h) = fully off for the day.
             SectionTitle("App limits", Icons.Filled.Apps, if (limits.isEmpty()) "" else "${limits.size}")
-            CompactCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T("Cycle · Apps (default)", 17, Ocean.Text, true)
-                    }
-                    OceanSwitch(appCycleOn, "Cycle Apps") { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (v) { Prefs.cancelTurnOff(ctx, "appCycle"); appCycleOn = true; Prefs.setBool(ctx, "appCycleOn", true) }
-                        else guardedOff("appCycle", "Cycle · Apps") { appCycleOn = false; Prefs.setBool(ctx, "appCycleOn", false) }
-                    }
-                }
-                WaitNote("appCycle")
-                if (appCycleOn) CycleRows(appUse, appPause, shieldLocked,
-                    onUse = { v ->
-                        if (v > appUse) guardedWeaken("appCycleUse", "Use") {
-                            appUse = v; Prefs.setInt(ctx, "appCycleUseMin", v) }
-                        else { appUse = v; Prefs.setInt(ctx, "appCycleUseMin", v) } },
-                    onPause = { v ->
-                        if (v < appPause) guardedWeaken("appCyclePause", "Pause") {
-                            appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) }
-                        else { appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) } })
-            }
-            if (appCycleOn || limits.isNotEmpty())
+            if (limits.isNotEmpty())
                 PermWarning(listOf("accessibility", "usage", "overlay"))
             limits.forEach { (pkg, limitMin) ->
                 val usageMs = Apps.usageTodayMs(ctx, pkg) // -1 = Usage access off
@@ -503,9 +478,7 @@ fun routineDurationMin(r: Routine): Int =
                                 "Cycle: ${fmtMin(rule.first)} use · " +
                                     "${fmtMin(rule.second)} pause · " +
                                     "${fmtMin(limitMin)}/day"
-                              else "Cycle: default " +
-                                "${fmtMin(Prefs.appCycleUseMin(ctx))} use · " +
-                                "${fmtMin(Prefs.appCyclePauseMin(ctx))} pause",
+                              else "Cycle: ${fmtMin(limitMin)}/day",
                                 12, Ocean.Orange, true)
                         }
                         T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.DeepOrange else Ocean.Orange, true)
@@ -551,7 +524,7 @@ fun routineDurationMin(r: Routine): Int =
                     }
                 }
             }
-            GhostBtn("+ Add app limit", Modifier.fillMaxWidth()) {
+            PrimaryBtn("+ Add app", Modifier.fillMaxWidth()) {
                 if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                 else showAddLimit = true
             }
@@ -578,7 +551,7 @@ fun routineDurationMin(r: Routine): Int =
                 if (websites.isEmpty()) T(
                     if (websiteBlock) "On, but no sites added — nothing is blocked yet"
                     else "Off · no sites added", 12, Ocean.DeepOrange, true)
-                websites.forEach { site ->
+                if (websiteBlock) websites.forEach { site ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Language, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -589,8 +562,8 @@ fun routineDurationMin(r: Routine): Int =
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (websiteBlock) Spacer(Modifier.height(8.dp))
+                if (websiteBlock) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundedField("example.com", newSite, Modifier.weight(1f), enabled = !shieldLocked) { newSite = it }
                     SmallBtn("Add", Ocean.Orange) {
                         if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
@@ -652,8 +625,8 @@ fun routineDurationMin(r: Routine): Int =
                             if (v < reelsPause) guardedWeaken("reelsCyclePause", "Pause") {
                                 reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) }
                             else { reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) } })
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
-                    BigTimeRow("Daily limit", reelsCap, shieldLocked,
+                    if (reelsCycleOn) Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
+                    if (reelsCycleOn) BigTimeRow("Daily limit", reelsCap, shieldLocked,
                         presetsMin = listOf(30, 60, 120, 180)) { v ->
                         val nv = v.coerceAtLeast(1)
                         if (nv > reelsCap) guardedWeaken("reelsCap", "Daily limit") {
@@ -886,6 +859,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         if (o != null) om[pkg!!] = o else om.remove(pkg!!)
                         Prefs.setOpenLimits(ctx, om)
                         Prefs.setAppCycleRule(ctx, pkg!!, useMin, pauseMin)
+                        Prefs.setBool(ctx, "appCycleOn", true)
                         if (pkg!! in Prefs.bag(ctx))
                             toast(ctx, "In Bag — limit will not apply")
                         onDone()
