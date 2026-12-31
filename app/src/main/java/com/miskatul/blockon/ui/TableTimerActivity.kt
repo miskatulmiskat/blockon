@@ -43,6 +43,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.miskatul.blockon.LogoImage
 import com.miskatul.blockon.Prefs
+import com.miskatul.blockon.StreakFreeze
 import com.miskatul.blockon.advanceLocalPomodoro
 import com.miskatul.blockon.autoSaveStudyKeepingRunning
 import com.miskatul.blockon.saveStudyFinal
