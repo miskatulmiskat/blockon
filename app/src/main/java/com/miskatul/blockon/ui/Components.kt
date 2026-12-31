@@ -132,11 +132,13 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
             })
         }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            // Same ring as Pomodoro/Stopwatch (StudyRing): 10dp ring,
-            // card inner, soft glow — one style across all three.
-            val ring = 10.dp.toPx(); val r = size.minDimension / 2 - ring
-            val inner = r - ring * 0.7f
-            drawCircle(Ocean.Card, inner)
+            val ring = 16.dp.toPx(); val r = size.minDimension / 2 - ring; val inner = r - ring
+            for (i in 0 until 60 step 5) {
+                val a = (i * 6 - 90) * PI.toFloat() / 180f
+                drawLine(if (i <= minutes % 60) Ocean.DeepOrange else Ocean.Muted.copy(alpha = .4f),
+                    Offset(center.x + (r + ring * .8f) * cos(a), center.y + (r + ring * .8f) * sin(a)),
+                    Offset(center.x + (r + ring * 1.25f) * cos(a), center.y + (r + ring * 1.25f) * sin(a)), 3f, StrokeCap.Round)
+            }
             clipPath(Path().apply { addOval(Rect(center, inner)) }) {
                 val top = center.y + inner - 2 * inner * level
                 val water = Path().apply {
@@ -144,14 +146,11 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
                     while (x <= center.x + inner + 8f) { lineTo(x, top + 6.dp.toPx() * sin(x / 36.dp.toPx() + phase)); x += 8f }
                     lineTo(center.x + inner, center.y + inner); close()
                 }
-                // One water layer only — no bubble layer on top.
                 drawPath(water, SolidColor(Ocean.DeepOrange.copy(alpha = .28f)))
             }
-            drawCircle(Ocean.Orange.copy(alpha = .10f), r + ring * .9f)
-            drawCircle(Ocean.Orange.copy(alpha = .06f), r + ring * 1.8f)
-            drawCircle(Ocean.Border, r, style = Stroke(ring))
+            drawCircle(Ocean.Card, r, style = Stroke(ring))
             val sweep = if (minutes % 60 == 0 && minutes > 0) 360f else (minutes % 60) * 6f
-            drawArc(SolidColor(Ocean.Orange), -90f, sweep, false,
+            drawArc(SolidColor(Ocean.DeepOrange), -90f, sweep, false,
                 topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r), style = Stroke(ring, cap = StrokeCap.Round))
             val a = (sweep - 90f) * PI.toFloat() / 180f
             drawCircle(Ocean.Orange, ring * .85f, Offset(center.x + r * cos(a), center.y + r * sin(a)))

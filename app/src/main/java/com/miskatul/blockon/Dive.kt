@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
@@ -751,7 +750,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                                   else 0f,
                         waterFrac = if (goalMinStudy > 0)
                             todayMsStudy.toFloat() / (goalMinStudy * 60000f) else 0f,
-                        size = ringSize, flame = !pomoPaused && (!pomoRunning || pomoPhase == "Focus"))
+                        size = ringSize)
                 }
             }
             Row(Modifier.align(Alignment.CenterHorizontally),
@@ -765,6 +764,13 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                         .background(if (done || cur) Ocean.Orange else Ocean.Card)
                         .border(1.5.dp, Ocean.Orange, CircleShape))
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Total focus above the FOCUS/BREAK/CYCLES cards.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                T("Total focus ", 14, Ocean.Muted)
+                T(fmtMin(totalFocus), 15, Ocean.Orange, true)
+                T("  ·  Ends ${clock(now + totalElapsed * 60000L)}", 14, Ocean.Muted)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -781,12 +787,6 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                         T(value, 20, Ocean.Text, true)
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                T("Total focus ", 14, Ocean.Muted)
-                T(fmtMin(totalFocus), 15, Ocean.Orange, true)
-                T("  ·  Ends ${clock(now + totalElapsed * 60000L)}", 14, Ocean.Muted)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1063,49 +1063,42 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
 }
 
 
-/** Supplied Study ring: deep-orange progress arc + water, light time. */
+/** Original premium ring — identical to Timer DepthDial: thin dark
+ *  track, orange-red arc, tick marks, drag knob, dark inner, wave. */
 @Composable private fun StudyRing(phase: String, time: String, sub: String,
-                                arcFrac: Float, waterFrac: Float, size: androidx.compose.ui.unit.Dp,
-                                flame: Boolean = false) {
-    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "flame")
-    val flameScale by pulse.animateFloat(1f, 1.18f,
-        androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(650,
-                easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            androidx.compose.animation.core.RepeatMode.Reverse), label = "flameScale")
-    // Static wave: an infinite transition here redrew the whole ring
-    // every frame for as long as the Focus tab was open (3GB phone).
+                                arcFrac: Float, waterFrac: Float, size: androidx.compose.ui.unit.Dp) {
     val wavePhase = 0f
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val ring = 10.dp.toPx(); val r = size.toPx() / 2 - ring
-            val inner = r - ring * 0.7f
-            drawCircle(Ocean.Card, inner)
+            val ring = 16.dp.toPx(); val r = this.size.minDimension / 2 - ring; val inner = r - ring
+            val sweep = arcFrac.coerceIn(0f, 1f) * 360f
+            for (i in 0 until 60 step 5) {
+                val a = (i * 6 - 90) * Math.PI.toFloat() / 180f
+                drawLine(if (i * 6 <= sweep) Ocean.DeepOrange else Ocean.Muted.copy(alpha = .4f),
+                    Offset(center.x + (r + ring * .8f) * kotlin.math.cos(a), center.y + (r + ring * .8f) * kotlin.math.sin(a)),
+                    Offset(center.x + (r + ring * 1.25f) * kotlin.math.cos(a), center.y + (r + ring * 1.25f) * kotlin.math.sin(a)), 3f, StrokeCap.Round)
+            }
             clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, inner)) }) {
-                val level = waterFrac.coerceIn(0f, 1f)
+                val level = waterFrac.coerceIn(0.08f, 0.9f)
                 val top = center.y + inner - 2 * inner * level
                 val water = Path().apply {
                     moveTo(center.x - inner, center.y + inner); var x = center.x - inner
                     while (x <= center.x + inner + 8f) {
-                        lineTo(x, top + 5.dp.toPx() * sin(x / 34.dp.toPx() + wavePhase)); x += 8f
+                        lineTo(x, top + 6.dp.toPx() * sin(x / 36.dp.toPx() + wavePhase)); x += 8f
                     }
                     lineTo(center.x + inner, center.y + inner); close()
                 }
-                if (level > 0f) drawPath(water, Ocean.DeepOrange.copy(alpha = .28f))
+                drawPath(water, Ocean.DeepOrange.copy(alpha = .28f))
             }
-            // soft premium glow behind the ring
-            drawCircle(Ocean.Orange.copy(alpha = .10f), r + ring * .9f)
-            drawCircle(Ocean.Orange.copy(alpha = .06f), r + ring * 1.8f)
-            drawCircle(Ocean.Border, r, style = Stroke(ring))
-            val sweep = arcFrac.coerceIn(0f, 1f) * 360f
-            if (sweep > 0f) drawArc(Ocean.Orange, -90f, sweep, false,
+            drawCircle(Ocean.Card, r, style = Stroke(ring))
+            if (sweep > 0f) drawArc(Ocean.DeepOrange, -90f, sweep, false,
                 topLeft = Offset(center.x - r, center.y - r),
                 size = Size(2 * r, 2 * r), style = Stroke(ring, cap = StrokeCap.Round))
+            val a = (sweep - 90f) * Math.PI.toFloat() / 180f
+            drawCircle(Ocean.Orange, ring * .85f, Offset(center.x + r * kotlin.math.cos(a), center.y + r * kotlin.math.sin(a)))
+            drawCircle(Ocean.OnOrange, ring * .55f, Offset(center.x + r * kotlin.math.cos(a), center.y + r * kotlin.math.sin(a)))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (flame) Icon(Icons.Filled.Whatshot, null, tint = Ocean.Orange,
-                modifier = Modifier.size(26.dp).graphicsLayer(
-                    scaleX = flameScale, scaleY = flameScale))
             T(phase, 15, Ocean.Orange, true)
             T(time, if (time.length > 5) 40 else 50, Ocean.Text, true)
             if (sub.isNotEmpty()) T(sub, 13, Ocean.Muted)
@@ -1260,9 +1253,9 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                             },
                             time = fmtHms(elapsedSec),
                             sub = "",
-                            arcFrac = 1f - (elapsedSec % 60) / 60f,
+                            arcFrac = (elapsedSec % 60) / 60f,
                             waterFrac = goalFrac,
-                            size = ringSize, flame = studyActive)
+                            size = ringSize)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp),
