@@ -228,6 +228,7 @@ object BlockerHeartbeat {
             Prefs.openLimits(c).isNotEmpty() ||
             Prefs.getBool(c, "pauseOn") ||
             Prefs.getBool(c, "reelsBlock") ||
+            Prefs.getBool(c, "adultShieldOn") ||
             (Prefs.getBool(c, "websiteBlock", true) &&
                 Prefs.websites(c).isNotEmpty())
 }
@@ -629,6 +630,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             !isEscapeSurface(pkg, cls) &&
             Prefs.routinesActiveNow(this).isEmpty() &&
             !Prefs.getBool(this, "reelsBlock") &&
+            !Prefs.getBool(this, "adultShieldOn") &&
             !(Prefs.getBool(this, "websiteBlock", true) &&
                 Prefs.websites(this).isNotEmpty()) &&
             !Prefs.limits(this).containsKey(pkg)) return
@@ -960,6 +962,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.limits(this).isNotEmpty() ||
             Prefs.openLimits(this).isNotEmpty() ||
             Prefs.getBool(this, "pauseOn") ||
+            Prefs.getBool(this, "adultShieldOn") ||
             Prefs.getBool(this, "reelsBlock") ||
             (Prefs.getBool(this, "websiteBlock", true) &&
                 Prefs.websites(this).isNotEmpty())
@@ -1467,19 +1470,21 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val blockedSites = if (!bagExempt && Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
         val wantSites = blockedSites.isNotEmpty()
         val wantReels = Prefs.getBool(this, "reelsBlock")
-        if (!wantSites && !wantReels) return
+        val wantAdult = AdultShield.on(this)
+        if (!wantSites && !wantReels && !wantAdult) return
         val browser = Apps.isBrowser(this, pkg)
         // Reels-only in an app with no Reels surface and no browser
         // chrome: nothing to find. Still anchor the cycle clock
         // (leaving the surface stops it), then skip the tree walk.
-        if (!wantSites && wantReels && pkg !in reelsApps && !browser) {
+        if (!wantSites && !wantAdult && wantReels && pkg !in reelsApps && !browser) {
             Prefs.cycleAnchor(this, "reels"); return
         }
         // Node cap by need: address bars / in-app browsers may sit
         // deep (keep 1800); a Reels surface (tab/player) is found
         // early in BFS order, so 1100 is plenty and scroll stays smooth.
-        val nodeCap = if (browser || wantSites) 1800 else 1100
+        val nodeCap = if (browser || wantSites || wantAdult) 1800 else 1100
         var siteHit: String? = null
+        var adultHit: String? = null
         var reelsHit = reelsForce
         var sawReelLabel = reelsForce
         var sawActiveReelLabel = reelsForce
@@ -1491,7 +1496,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Cheap prefilter: only nodes mentioning a blocked host (or a
         // short-video host) are ever parsed, so scanning every node of an
         // in-app browser stays fast on a 3GB phone.
-        val needles = (blockedSites + listOf(
+        val needles = (blockedSites +
+            (if (wantAdult) AdultShield.DOMAINS.toList() +
+                listOf("porn", "hentai", "xnxx", "xxx") else emptyList()) + listOf(
             "youtube.com", "youtu.be", "instagram.com", "facebook.com",
             "fb.watch", "tiktok.com", "snapchat.com"
         )).distinct()
@@ -1524,7 +1531,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Window titles of custom tabs / in-app browsers often carry the
         // page URL or host even when the address bar node is not exposed.
         for (title in if (browser) titles else emptyList()) { // title hit: browsers only, never WhatsApp
-            if (siteHit != null || reelsHit) break
+            if (siteHit != null || reelsHit || adultHit != null) break
             val lower = title.lowercase()
             if (!lower.contains('.') || needles.none { lower.contains(it) }) continue
             // Title counts only when it IS a URL/host (custom-tab
@@ -1533,6 +1540,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             for (candidate in urlCandidates(title)) {
                 val host = hostOf(candidate) ?: continue
                 if (wantReels && isShortVideoUrl(host, candidate)) { reelsHit = true; break }
+                if (wantAdult && AdultShield.hostBlocked(host)) { adultHit = host; break }
                 if (wantSites && Prefs.siteBlocked(this, host) &&
                     !Apps.bagHostExempt(this, host)) { siteHit = host; break }
             }
@@ -1641,6 +1649,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 //     (pending, confirmed below).
                 // A site merely mentioned inside a chat sentence, with no
                 // web surface on screen, still does not block.
+                if (wantAdult && adultHit == null && browser) {
+                    val idSearch = id.contains("url") || id.contains("address") ||
+                        id.contains("omnibox") || id.contains("search") ||
+                        id.contains("location")
+                    if ((n.isEditable || idSearch) &&
+                        (AdultShield.keywordHit(text) ||
+                         AdultShield.keywordHit(desc)))
+                        adultHit = "search"
+                }
                 if (siteHit == null && !reelsHit) {
                     val addressId = id.contains("url") || id.contains("address") ||
                         id.contains("omnibox") || id.contains("location_bar") ||
@@ -1675,8 +1692,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         for (candidate in urlCandidates(raw)) {
                             val host = hostOf(candidate) ?: continue
                             val isReels = wantReels && isShortVideoUrl(host, candidate)
+                            val isAdult = wantAdult && AdultShield.hostBlocked(host)
                             val isSite = wantSites && Prefs.siteBlocked(this, host) &&
                                 !Apps.bagHostExempt(this, host)
+                            if (isAdult && strong && sawWebSurface) adultHit = host
                             if (!isReels && !isSite) continue
                             if (strong) {
                                 if (isReels) reelsHit = true
@@ -1720,6 +1739,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             obtained.forEach { try { it.recycle() } catch (_: Exception) {} }
         }
         when {
+            adultHit != null -> showBlock("adult", adultHit!!)
             !reelsHit && wantReels -> {
                 // Left the Reels surface: stop its cycle clock.
                 Prefs.cycleAnchor(this, "reels")

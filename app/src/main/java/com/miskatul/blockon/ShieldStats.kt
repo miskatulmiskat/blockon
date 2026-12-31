@@ -48,7 +48,7 @@ import java.util.*
 
 // ---------- Compact shared bits (Shield + Stats) ----------
 
-@Composable private fun CompactCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
+@Composable fun CompactCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null,
                                   content: @Composable ColumnScope.() -> Unit) {
     var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card)
         .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
@@ -56,7 +56,7 @@ import java.util.*
     Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
 }
 
-@Composable private fun SectionTitle(text: String,
+@Composable fun SectionTitle(text: String,
                                       icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
                                       trailing: String = "") {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -569,6 +569,7 @@ fun routineDurationMin(r: Routine): Int =
                 if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                 else showAddLimit = true
             }
+            AdultShieldCard(shieldLocked, ::guardedOff) { WaitNote(it) }
             // 3) Websites / Reels / 10-second pause — all directly
             // visible on Shield, nothing hidden behind "More".
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")

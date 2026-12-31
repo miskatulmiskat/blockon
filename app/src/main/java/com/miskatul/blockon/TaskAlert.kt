@@ -250,8 +250,7 @@ class TaskAlertReceiver : BroadcastReceiver() {
         val task = TaskStore.find(c, taskId)
         // Carried-over occurrence: no lock (first day only).
         val lockOn = task?.lockOnDate(dateKey) == true
-        if (task == null || task.isDoneOn(dateKey) ||
-            (task.alertLevel == TaskAlertLevel.SILENT && !lockOn)) {
+        if (task == null || task.isDoneOn(dateKey)) {
             TaskScheduler.scheduleAll(c); return
         }
         var state = TaskAlertStates.get(c, taskId, dateKey)
@@ -282,18 +281,7 @@ class TaskAlertReceiver : BroadcastReceiver() {
             TaskAlertStates.put(c, taskId, dateKey, state)
         }
 
-        // Notification level (and every count tick): one notification,
-        // then arm the next occurrence / tick. A locked task always
-        // goes full-screen, whatever its alert level.
-        if (task.alertLevel == TaskAlertLevel.NOTIFICATION && !lockOn) {
-            TaskAlertStates.put(c, taskId, dateKey, state.copy(
-                shown = state.shown + 1,
-                lastShownAt = System.currentTimeMillis()))
-            TaskNotifications.show(c, task, dateKey)
-            TaskScheduler.scheduleAll(c)
-            return
-        }
-
+        // Always full screen + notification.
         // Full screen: at most two showings per occurrence — except
         // a locked count task, where every interval tick is its own
         // reminder and locks again.
@@ -324,7 +312,7 @@ class TaskAlertReceiver : BroadcastReceiver() {
             // enforce (Home/recents/split/other apps relaunch this
             // screen; calls stay exempt; auto-release at expiry).
             Prefs.setTaskLock(c, taskId, dateKey,
-                System.currentTimeMillis() + 30000L)
+                System.currentTimeMillis() + lockMsOf(task))
             FocusService.start(c)
         }
         TaskNotifications.show(c, task, dateKey, fullScreen = true)
@@ -379,9 +367,9 @@ class TaskAlertActivity : ComponentActivity() {
         // activity can never stretch the lock past 30 seconds.
         val firedAtMs = intent?.getLongExtra("firedAtMs", 0L)
             ?.takeIf { it > 0 } ?: System.currentTimeMillis()
-        if (lockOn && firedAtMs + 30000L > System.currentTimeMillis() &&
+        if (lockOn && firedAtMs + lockMsOf(task) > System.currentTimeMillis() &&
             !Prefs.taskLockActive(this)) {
-            Prefs.setTaskLock(this, taskId, dateKey, firedAtMs + 30000L)
+            Prefs.setTaskLock(this, taskId, dateKey, firedAtMs + lockMsOf(task))
             FocusService.start(this)
         }
         alertFeedback(this)
@@ -484,6 +472,9 @@ private fun alertFeedback(c: Context) {
     } catch (_: Exception) {}
 }
 
+fun lockMsOf(task: BlockTask): Long =
+    (if (task.lockSec > 0) task.lockSec else 30) * 1000L
+
 @Composable
 private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
                             lockOn: Boolean,
@@ -493,7 +484,7 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
     var bagItems by remember { mutableStateOf(task.bagItems) }
     // Lock-on tasks: 30s held (buttons + Back), then 20s as the
     // normal alert. Others: the existing 20s alert.
-    val lockMs = if (lockOn) 30000L else 0L
+    val lockMs = if (lockOn) lockMsOf(task) else 0L
     val totalMs = lockMs + 20000L
     var elapsedMs by remember { mutableStateOf(
         (System.currentTimeMillis() - firedAtMs).coerceAtLeast(0)) }
@@ -586,9 +577,11 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
             Row(Modifier.fillMaxWidth()
                     .alpha(if (released) 1f else .35f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GhostBtn("Snooze 5 min", Modifier.weight(1f)) {
-                    if (released) once(onSnooze)
-                }
+                val snoozesUsed = TaskAlertStates.get(ctx, task.id, dateKey).shown - 1
+                if (snoozesUsed < 3)
+                    GhostBtn("Snooze 5 min", Modifier.weight(1f)) {
+                        if (released) once(onSnooze)
+                    }
                 GhostBtn("Skip", Modifier.weight(1f), Ocean.Muted) {
                     if (released) once(onSkip)
                 }

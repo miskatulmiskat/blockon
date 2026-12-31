@@ -479,6 +479,18 @@ fun PrayerSheet(onClose: () -> Unit) {
                 "Phone locks at prayer time, unlocks when you confirm",
                 color = Ocean.Muted, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Text("Namaz lock",
+                    color = Ocean.Text, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
+                Switch(checked = Prayer.on(ctx),
+                    onCheckedChange = { Prayer.setOn(ctx, it); tick++ },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Ocean.Orange))
+            }
+            Spacer(Modifier.height(10.dp))
             Box(Modifier.clip(RoundedCornerShape(999.dp))
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable {

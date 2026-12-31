@@ -569,7 +569,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
  * pill opens animated exam details (name, date, days left, edit).
  */
 @Composable fun Header(title: String, onPage: (String) -> Unit, heart: Boolean = false,
-                       streak: Int? = null, settings: Boolean = false) {
+                       streak: Int? = null, settings: Boolean = false,
+                       onReport: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var unread by remember { mutableStateOf(InboxStore.unread(ctx)) }
     var showInbox by remember { mutableStateOf(false) }
@@ -647,6 +648,14 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(2.dp))
+        }
+        if (onReport != null) {
+            Box(Modifier.size(48.dp).clickable { onReport() }
+                .semantics { contentDescription = "Report" },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.BarChart, "Report", tint = Ocean.Text,
+                    modifier = Modifier.size(24.dp))
+            }
         }
         Box(Modifier.size(48.dp).clickable {
             // Preview first: opening shows previews, nothing is marked

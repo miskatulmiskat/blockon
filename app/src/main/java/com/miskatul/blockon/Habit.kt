@@ -70,8 +70,24 @@ data class HabitPast(val days: Long, val reason: String, val atMs: Long)
 object Habit {
     private const val KEY = "habitsJson"
     val BADGE_DAYS = listOf(0, 3, 7, 15, 30, 60, 90)
-    val BADGE_NAMES = listOf("Start", "Steady", "Strong", "Focused",
-        "Warrior", "Champion", "Legend")
+    val BADGE_NAMES = listOf("Weak", "Fighter", "Warrior", "Knight",
+        "Champion", "Guardian", "Legend")
+    // Warrior story: Bengali + English, rotates by day.
+    val STORY = listOf(
+        "যোদ্ধা আজও দাঁড়িয়ে আছে। বর্মে আঁচড়, কিন্তু মাথা উঁচু।" to
+            "The warrior still stands. Scratched armor, head high.",
+        "নফস আজও হার মানলো। যোদ্ধা এক ধাপ এগিয়ে গেল।" to
+            "The nafs lost again today. One step forward.",
+        "প্রতিটা দিন একটা করে যুদ্ধ, প্রতিটা জয় একটা করে বর্ম।" to
+            "Every day a battle, every win a piece of armor.",
+        "দুর্বলতা ছিল, আছে — কিন্তু যোদ্ধা থামে না।" to
+            "Weakness was there, still is — but he does not stop.",
+        "আজকের জয় আগামীকালের শক্তি।" to
+            "Today's victory is tomorrow's strength.",
+        "শত্রু ভিতরে, যোদ্ধাও ভিতরে। আজ যোদ্ধা জিতলো।" to
+            "The enemy is within, so is the warrior. Today he won.",
+        "ধীরে ধীরে বর্ম ভারী হচ্ছে, মন হালকা হচ্ছে।" to
+            "The armor grows heavier, the heart grows lighter.")
     val BADGE_ICONS: List<ImageVector> = listOf(
         Icons.Filled.Flag, Icons.Filled.DirectionsRun,
         Icons.Filled.Whatshot, Icons.Filled.CenterFocusStrong,
@@ -262,7 +278,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
     if (open) HabitSheet { open = false; tick++ }
 }
 
-@Composable private fun HabitSheet(onClose: () -> Unit) {
+@Composable fun HabitSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     var unlocked by remember { mutableStateOf(!Habit.pinOn(ctx)) }
@@ -273,21 +289,18 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
     var reason by remember { mutableStateOf("") }
     var deleteFor by remember { mutableStateOf<HabitEntry?>(null) }
     var pinSetup by remember { mutableStateOf(false) }
-    var celebrate by remember { mutableStateOf<HabitEntry?>(null) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var historyOpen by remember { mutableStateOf(false) }
     if (tick < 0) T("", 1)
-    // Live streak clock.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(30000); now = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val habits = Habit.all(ctx)
-    // Milestone celebration, once per badge.
-    LaunchedEffect(habits, now) {
-        habits.firstOrNull {
-            Habit.badgeIndex(Habit.daysOf(it, now)) > it.celebrated &&
-                Habit.daysOf(it, now) >= 3
-        }?.let { h ->
-            Habit.update(ctx, h.copy(
-                celebrated = Habit.badgeIndex(Habit.daysOf(h, now))))
-            celebrate = h; tick++
+    val h = habits.firstOrNull { it.id == selectedId } ?: habits.firstOrNull()
+    // Auto check-in on enter.
+    LaunchedEffect(h?.id, unlocked) {
+        if (unlocked && h != null &&
+            TaskDates.todayKey() !in h.checkIns) {
+            Habit.checkIn(ctx, h.id); tick++
         }
     }
     Sheet("Habit Shield", onClose) {
@@ -300,17 +313,102 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             }
             return@Sheet
         }
-        if (habits.isEmpty() && !adding) {
+        if (habits.size > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                habits.forEach { x ->
+                    val sel = h?.id == x.id
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border,
+                            RoundedCornerShape(999.dp))
+                        .clickable { selectedId = x.id; historyOpen = false }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        T(x.name, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        if (h == null && !adding) {
             T("Want to quit a habit? Start the timer.", 14, Ocean.Muted)
             Spacer(Modifier.height(12.dp))
         }
-        habits.forEach { h ->
-            HabitRow(h, now,
-                onUrge = { Habit.startUrge(ctx, h.id); onClose() },
-                onCheckIn = { Habit.checkIn(ctx, h.id); tick++ },
-                onRelapse = { relapseFor = h; reason = "" },
-                onDelete = { deleteFor = h })
-            Spacer(Modifier.height(12.dp))
+        if (h != null) {
+            val days = Habit.daysOf(h, now)
+            val idx = Habit.badgeIndex(days)
+            val nextDays = Habit.BADGE_DAYS.getOrNull(idx + 1)
+            val ms = (now - h.startMs).coerceAtLeast(0)
+            val hr = (ms % 86400000) / 3600000
+            val min = (ms % 3600000) / 60000
+            Column(Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                WarriorArt(idx)
+                T(Habit.BADGE_NAMES[idx], 26, Ocean.Orange, true)
+                T("Day $days · ${hr}h ${min}m", 17, Ocean.Text, true)
+                Spacer(Modifier.height(10.dp))
+                val story = Habit.STORY[(days % Habit.STORY.size).toInt()]
+                androidx.compose.material3.Text("\u201C" + story.first + "\u201D",
+                    color = Ocean.Text, fontSize = 14.sp,
+                    textAlign = TextAlign.Center, lineHeight = 21.sp)
+                androidx.compose.material3.Text(story.second,
+                    color = Ocean.Muted, fontSize = 12.sp,
+                    textAlign = TextAlign.Center, lineHeight = 18.sp)
+                Spacer(Modifier.height(16.dp))
+                val frac = if (nextDays == null) 1f else {
+                    val from = Habit.BADGE_DAYS[idx]
+                    ((days - from).toFloat() / (nextDays - from)).coerceIn(0f, 1f)
+                }
+                Box(Modifier.fillMaxWidth().height(7.dp)
+                    .clip(RoundedCornerShape(99.dp)).background(Ocean.Border)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(frac)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Ocean.DeepOrange))
+                }
+                Spacer(Modifier.height(6.dp))
+                T(if (nextDays != null)
+                    "${Habit.BADGE_NAMES[idx + 1]} in ${nextDays - days} days"
+                  else "Legend — keep going", 12, Ocean.Muted)
+            }
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(androidx.compose.ui.graphics.Color(0xFF12351F))
+                .border(1.dp, androidx.compose.ui.graphics.Color(0xFF1F5A34),
+                    RoundedCornerShape(16.dp)).padding(14.dp),
+                contentAlignment = Alignment.Center) {
+                T("✓ Checked in today", 15,
+                    androidx.compose.ui.graphics.Color(0xFF2ECC71), true)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GhostBtn("⏹ I slipped", Modifier.weight(1f), Ocean.Danger) {
+                    relapseFor = h; reason = ""
+                }
+                GhostBtn("History", Modifier.weight(1f)) {
+                    historyOpen = !historyOpen
+                }
+            }
+            if (historyOpen) {
+                Spacer(Modifier.height(12.dp))
+                T("Best ${Habit.bestDays(h, now)}d · Total ${Habit.totalDays(h, now)}d",
+                    13, Ocean.Muted, true)
+                if (h.history.isEmpty())
+                    T("No slips yet. Keep going.", 13, Ocean.Muted)
+                h.history.take(10).forEach { past ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        T("${past.days} days", 13, Ocean.Text, true)
+                        Spacer(Modifier.width(10.dp))
+                        T(past.reason.ifEmpty {
+                            SimpleDateFormat("d MMM", Locale.US)
+                                .format(Date(past.atMs)) },
+                            13, Ocean.Muted, false, Modifier.weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                GhostBtn("Delete habit", Modifier.fillMaxWidth(), Ocean.Danger) {
+                    deleteFor = h
+                }
+            }
+            Spacer(Modifier.height(14.dp))
         }
         if (adding) {
             TextFieldOcean("Habit name", newName) { newName = it }
@@ -318,7 +416,8 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryBtn("Start", Modifier.weight(1f),
                     enabled = newName.isNotBlank()) {
-                    Habit.add(ctx, newName); newName = ""; adding = false; tick++
+                    val nh = Habit.add(ctx, newName)
+                    selectedId = nh.id; newName = ""; adding = false; tick++
                 }
                 GhostBtn("Cancel") { adding = false; newName = "" }
             }
@@ -336,21 +435,24 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                 checkedTrackColor = Ocean.Orange))
         }
     }
-    relapseFor?.let { h ->
-        Sheet("Restart — ${h.name}", { relapseFor = null }) {
-            T("${streakLabel(h, now)} — saved in history.", 14, Ocean.Muted)
+    relapseFor?.let { x ->
+        Sheet("I slipped — ${x.name}", { relapseFor = null }) {
+            T("পড়ে যাওয়া শেষ না, আবার ওঠাই জয়।\n" +
+              "Falling is not the end. Rising again is the victory.",
+                14, Ocean.Muted)
             Spacer(Modifier.height(10.dp))
-            TextFieldOcean("Trigger (optional)", reason) { reason = it }
+            TextFieldOcean("Why did it happen?", reason) { reason = it }
             Spacer(Modifier.height(12.dp))
-            PrimaryBtn("Restart timer", Modifier.fillMaxWidth()) {
-                Habit.relapse(ctx, h.id, reason); relapseFor = null; tick++
+            PrimaryBtn("Restart", Modifier.fillMaxWidth()) {
+                Habit.relapse(ctx, x.id, reason); relapseFor = null; tick++
             }
         }
     }
-    deleteFor?.let { h ->
-        Sheet("Delete — ${h.name}", { deleteFor = null }) {
+    deleteFor?.let { x ->
+        Sheet("Delete — ${x.name}", { deleteFor = null }) {
             PrimaryBtn("Delete", Modifier.fillMaxWidth()) {
-                Habit.delete(ctx, h.id); deleteFor = null; tick++
+                Habit.delete(ctx, x.id); deleteFor = null
+                selectedId = null; tick++
             }
             Spacer(Modifier.height(8.dp))
             GhostBtn("Keep", Modifier.fillMaxWidth()) { deleteFor = null }
@@ -366,91 +468,67 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             }
         }
     }
-    celebrate?.let { h ->
-        val idx = Habit.badgeIndex(Habit.daysOf(h, now))
-        Sheet("🎉 ${Habit.BADGE_NAMES[idx]}", { celebrate = null }) {
-            T("${h.name} · ${Habit.daysOf(h, now)} days", 16, Ocean.Text, true)
-            Spacer(Modifier.height(6.dp))
-            T("তুমি পারছ। এভাবেই চলুক।\nYou are doing it. Keep going.", 14, Ocean.Muted)
-            Spacer(Modifier.height(12.dp))
-            PrimaryBtn("Continue", Modifier.fillMaxWidth()) { celebrate = null }
-        }
-    }
 }
 
-@Composable private fun HabitRow(h: HabitEntry, now: Long,
-    onUrge: () -> Unit, onCheckIn: () -> Unit,
-    onRelapse: () -> Unit, onDelete: () -> Unit) {
-    val days = Habit.daysOf(h, now)
-    val idx = Habit.badgeIndex(days)
-    val nextDays = Habit.BADGE_DAYS.getOrNull(idx + 1)
-    val checkedToday = TaskDates.todayKey() in h.checkIns
-    var historyOpen by remember(h.id) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusCard))
-        .background(Ocean.Bg).border(1.dp, Ocean.Border,
-            RoundedCornerShape(Ocean.RadiusCard)).padding(16.dp)) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Badge ring: progress to next badge.
-                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    val frac = if (nextDays == null) 1f else {
-                        val from = Habit.BADGE_DAYS[idx]
-                        ((days - from).toFloat() / (nextDays - from))
-                            .coerceIn(0f, 1f)
-                    }
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawArc(Ocean.Border, -90f, 360f, false,
-                            style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-                        drawArc(Ocean.DeepOrange, -90f, 360f * frac, false,
-                            style = Stroke(6.dp.toPx(), cap = StrokeCap.Round))
-                    }
-                    Icon(Habit.BADGE_ICONS[idx], null, tint = Ocean.Orange,
-                        modifier = Modifier.size(26.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    T(h.name, 17, Ocean.Text, true)
-                    T(streakLabel(h, now), 22, Ocean.Orange, true)
-                    T(Habit.BADGE_NAMES[idx] +
-                        if (nextDays != null) " · next $nextDays days" else " · max",
-                        12, Ocean.Muted)
-                }
-                Icon(Icons.Filled.Delete, null, tint = Ocean.Muted,
-                    modifier = Modifier.size(20.dp).clickable(
-                        role = Role.Button) { onDelete() }
-                        .semantics { contentDescription = "Delete habit" }
-                        .padding(2.dp))
+/** Armor warrior drawn in Compose: glow + armor pieces grow
+ *  with level (Weak -> Legend). No image, no meme. */
+@Composable
+private fun WarriorArt(level: Int) {
+    val pulse = rememberInfiniteTransition(label = "warrior")
+    val glow by pulse.animateFloat(0.75f, 1f,
+        infiniteRepeatable(tween(2200, easing = EaseInOutSine),
+            RepeatMode.Reverse), label = "glow")
+    val gold = level >= 4
+    val armor = if (gold) androidx.compose.ui.graphics.Color(0xFFFFC46B)
+        else Ocean.Orange
+    Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val cx = size.width / 2; val cy = size.height / 2
+            drawCircle(Brush.radialGradient(listOf(
+                Ocean.Orange.copy(alpha = .10f + level * .045f * glow),
+                Color.Transparent)), radius = size.minDimension / 2,
+                center = Offset(cx, cy))
+            // Shield body
+            val w = size.width * .34f; val top = cy - size.height * .30f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx - w, top)
+                quadraticBezierTo(cx, top - size.height * .06f, cx + w, top)
+                lineTo(cx + w, cy + size.height * .05f)
+                quadraticBezierTo(cx + w, cy + size.height * .28f,
+                    cx, cy + size.height * .38f)
+                quadraticBezierTo(cx - w, cy + size.height * .28f,
+                    cx - w, cy + size.height * .05f)
+                close()
             }
-            Spacer(Modifier.height(10.dp))
-            T("Best ${Habit.bestDays(h, now)}d · Total ${Habit.totalDays(h, now)}d" +
-                " · Urges won ${h.urgesWon}", 12, Ocean.Muted)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryBtn("Urge", Modifier.weight(1f)) { onUrge() }
-                GhostBtn(if (checkedToday) "✓ Today" else "Check in",
-                    Modifier.weight(1f)) { if (!checkedToday) onCheckIn() }
+            drawPath(path, armor.copy(alpha = .16f + level * .06f))
+            drawPath(path, armor, style = Stroke(3.dp.toPx()))
+            // Helmet crest grows with level
+            if (level >= 1) drawLine(armor,
+                Offset(cx, top - size.height * .10f),
+                Offset(cx, top + size.height * .02f), 5.dp.toPx(),
+                cap = StrokeCap.Round)
+            // Shoulder guards
+            if (level >= 2) {
+                drawCircle(armor, size.width * .075f,
+                    Offset(cx - w - size.width * .04f, top + size.height * .08f))
+                drawCircle(armor, size.width * .075f,
+                    Offset(cx + w + size.width * .04f, top + size.height * .08f))
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostBtn("Restart", Modifier.weight(1f), Ocean.Danger) { onRelapse() }
-                if (h.history.isNotEmpty())
-                    GhostBtn("History ${h.history.size}", Modifier.weight(1f)) {
-                        historyOpen = !historyOpen }
-            }
-            if (historyOpen) {
-                Spacer(Modifier.height(10.dp))
-                h.history.take(10).forEach { p ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        T("${p.days} days", 13, Ocean.Text, true)
-                        Spacer(Modifier.width(10.dp))
-                        T(p.reason.ifEmpty {
-                            SimpleDateFormat("d MMM", Locale.US)
-                                .format(Date(p.atMs)) },
-                            13, Ocean.Muted, false, Modifier.weight(1f))
-                    }
-                }
-            }
+            // Chest emblem
+            if (level >= 3) drawCircle(armor, size.width * .07f,
+                Offset(cx, cy - size.height * .05f))
+            // Sword
+            if (level >= 3) drawLine(armor,
+                Offset(cx, cy + size.height * .10f),
+                Offset(cx, cy + size.height * .30f), 4.dp.toPx(),
+                cap = StrokeCap.Round)
+            // Aura ring at high levels
+            if (level >= 5) drawCircle(
+                armor.copy(alpha = .5f * glow), size.minDimension * .46f,
+                center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
         }
+        Icon(Icons.Filled.Shield, null, tint = armor,
+            modifier = Modifier.size(54.dp))
     }
 }
 

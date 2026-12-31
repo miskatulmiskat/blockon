@@ -434,8 +434,9 @@ class BlockActivity : ComponentActivity() {
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
-                        blockReason.value == "reels" || blockReason.value == "website" -> {
+                        blockReason.value == "reels" || blockReason.value == "website" || blockReason.value == "adult" -> {
                             val isReels = blockReason.value == "reels"
+                            val isAdult = blockReason.value == "adult"
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -446,17 +447,28 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge(if (isReels) Icons.Filled.PlayCircle else Icons.Filled.Language)
+                                    AnimatedBadge(if (isReels) Icons.Filled.PlayCircle else Icons.Filled.Shield)
                                     Spacer(Modifier.height(12.dp))
-                                    BlockPill(if (isReels) "Reels / Shorts" else "Website")
+                                    BlockPill(if (isReels) "Reels / Shorts" else if (isAdult) "Adult Shield" else "Website")
                                     Spacer(Modifier.height(14.dp))
                                     Text(if (isReels) "Reels blocked\nfor focus"
+                                         else if (isAdult) "Blocked.\nYou are stronger."
                                          else "Website blocked",
                                         color = Ocean.Text, fontSize = 29.sp,
                                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
                                         textAlign = TextAlign.Center, lineHeight = 34.sp)
                                     Spacer(Modifier.height(10.dp))
-                                    if (!isReels && blockKey.value.isNotBlank()) {
+                                    if (isAdult) {
+                                        Text("চোখ বাঁচাও, মন বাঁচাও। তুমি এর চেয়ে বড়।",
+                                            color = Ocean.Text, fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center)
+                                        Spacer(Modifier.height(4.dp))
+                                        T("Guard your eyes, guard your heart. You are bigger than this.",
+                                            13, Ocean.Muted)
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    if (!isReels && !isAdult && blockKey.value.isNotBlank()) {
                                         BlockPill(blockKey.value)
                                         Spacer(Modifier.height(10.dp))
                                     }
@@ -556,7 +568,7 @@ class BlockActivity : ComponentActivity() {
         // focus page stays until the session ends or Stop studying.
         if (Prefs.sessionEnd(this) > 0 || Prefs.studyFocusBlocking(this) ||
             Prefs.routineActiveNow(this) != null) return
-        if (blockReason.value in listOf("limit", "cycle", "reels", "website")) {
+        if (blockReason.value in listOf("limit", "cycle", "reels", "website", "adult")) {
             closeToHome(); return
         }
         startActivity(Intent(this, MainActivity::class.java)
