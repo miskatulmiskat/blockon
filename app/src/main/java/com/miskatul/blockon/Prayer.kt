@@ -175,6 +175,29 @@ object Prayer {
         Prefs.setInt(c, "prayerDoneCount",
             Prefs.getInt(c, "prayerDoneCount") + 1)
     }
+    fun weekKey(): String {
+        val cal = Calendar.getInstance()
+        cal.firstDayOfWeek = Calendar.MONDAY
+        return "${cal.get(Calendar.YEAR)}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
+    }
+    fun keysLeft(c: Context): Int {
+        if (Prefs.getStr(c, "prayerKeyWeek") != weekKey()) return 2
+        return (2 - Prefs.getInt(c, "prayerKeyUsed")).coerceIn(0, 2)
+    }
+    fun useKey(c: Context): Boolean {
+        if (keysLeft(c) <= 0) return false
+        if (Prefs.getStr(c, "prayerKeyWeek") != weekKey()) {
+            Prefs.setStr(c, "prayerKeyWeek", weekKey())
+            Prefs.setInt(c, "prayerKeyUsed", 0)
+        }
+        Prefs.setInt(c, "prayerKeyUsed", Prefs.getInt(c, "prayerKeyUsed") + 1)
+        // Missed prayer recorded; this lock only is bypassed,
+        // next prayer locks again on schedule.
+        Prefs.setStr(c, "prayerMissedKey", Prefs.getStr(c, "prayerLockKey"))
+        Prefs.setStr(c, "prayerDoneKey", Prefs.getStr(c, "prayerLockKey"))
+        Prefs.setLong(c, "prayerLockEnd", 0)
+        return true
+    }
     fun doneToday(c: Context): Int =
         if (Prefs.getStr(c, "prayerDoneDay") ==
             Prefs.dayKey(System.currentTimeMillis()))
@@ -323,6 +346,24 @@ fun PrayerLockScreen(onDone: () -> Unit) {
                 color = Ocean.Muted, fontSize = 13.sp)
             Spacer(Modifier.height(10.dp))
         }
+        val keys = Prayer.keysLeft(ctx)
+        if (keys > 0) {
+            var keyHold by remember { mutableStateOf(false) }
+            LaunchedEffect(keyHold) {
+                if (keyHold) { delay(3000); if (keyHold && Prayer.useKey(ctx)) onDone() }
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(20.dp)
+                .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        keyHold = true; tryAwaitRelease(); keyHold = false
+                    })
+                }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                androidx.compose.material3.Text("🔑 $keys",
+                    color = Ocean.Muted, fontSize = 13.sp)
+            }
+        }
     }
 }
 
@@ -357,7 +398,7 @@ fun PrayerPill() {
                 fontWeight = FontWeight.SemiBold)
             if (Prayer.on(ctx))
                 androidx.compose.material3.Text(
-                    "আজ ${Prayer.doneToday(ctx)} of 5",
+                    "আজ ${Prayer.doneToday(ctx)} of 5 · 🔑 ${Prayer.keysLeft(ctx)}",
                     color = Ocean.Muted, fontSize = 12.sp)
         }
         Switch(checked = Prayer.on(ctx),
