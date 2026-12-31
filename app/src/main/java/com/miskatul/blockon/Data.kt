@@ -86,7 +86,7 @@ object BlockOnLogic {
         h = h.substringAfter("://", h).substringAfterLast("@")
         h = h.substringBefore("/").substringBefore("?").substringBefore("#")
         h = h.substringBefore(":").trimEnd('.')
-        return h.removePrefix("www.").removePrefix("m.")
+        return h.removePrefix("*.").removePrefix("www.").removePrefix("m.")
     }
     /** Exact host or any subdomain of a listed site. */
     fun siteMatches(host: String, site: String): Boolean {

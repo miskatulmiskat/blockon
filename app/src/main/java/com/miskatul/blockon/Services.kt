@@ -1564,7 +1564,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     // Tab labels are short; lowercasing long captions
                     // for every node was pure scroll jank.
                     val label = if (text.length + desc.length <= 64)
-                        (text + " " + desc).lowercase() else ""
+                        (text.trim() + " " + desc.trim()).trim().lowercase() else ""
+                    val labelT = text.trim().lowercase()
+                    val labelD = desc.trim().lowercase()
                     val reelWord = id.contains("shorts") || id.contains("reel") ||
                         id.contains("clips") || id.contains("spotlight") ||
                         cls.contains("shorts") || cls.contains("reel") ||
@@ -1572,7 +1574,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     // Exact tab labels only: a caption starting
                     // "Reels are..." or a post mentioning shorts is
                     // not the Reels surface (false-positive guard).
-                    val labelHit = label == "shorts" || label == "reels" ||
+                    val labelHit = labelT in setOf("shorts","reels","clips") ||
+                        labelD in setOf("shorts","reels","clips") ||
+                        label == "shorts" || label == "reels" ||
                         label == "clips" || label.startsWith("shorts,") ||
                         label.startsWith("reels,") ||
                         label.startsWith("clips,") ||
