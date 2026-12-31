@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -1159,6 +1160,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
             Prefs.setBool(ctx, "pinShowerOn", false); Pinned.scheduleAll(ctx)
         }
     }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Header("Tasks", onPage, onReport = { showReport = true })
         Column(Modifier.padding(horizontal = 18.dp)) {
@@ -1196,18 +1198,6 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                         T(f, 14, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(Ocean.Orange)
-                    .clickable { adding = true }
-                    .semantics { contentDescription = "Add task" }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Add, "Add task", tint = Ocean.OnOrange,
-                        modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    T("Add task", 14, Ocean.OnOrange, true)
-                }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -1242,7 +1232,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                         Icon(Icons.Filled.Checklist, null, tint = Ocean.Muted,
                             modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(10.dp))
-                        T("No tasks yet — tap +", 16, Ocean.Muted, true)
+                        T("No tasks yet — tap Add task", 16, Ocean.Muted, true)
                     } else {
                         Icon(Icons.Filled.Checklist, null, tint = Ocean.Muted,
                             modifier = Modifier.size(44.dp))
@@ -1338,8 +1328,24 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 }
             }
         }
-    }
 
+    } // Column
+    // Premium floating pill, always visible above bottom nav.
+    Row(Modifier.align(Alignment.BottomEnd)
+        .padding(end = 18.dp, bottom = 18.dp)
+        .shadow(12.dp, RoundedCornerShape(999.dp))
+        .clip(RoundedCornerShape(999.dp))
+        .background(Ocean.Orange)
+        .clickable { adding = true }
+        .semantics { contentDescription = "Add task" }
+        .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Add, "Add task", tint = Ocean.OnOrange,
+            modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(5.dp))
+        T("Add task", 15, Ocean.OnOrange, true)
+    }
+    } // Box
     if (showReport) ReportSheet { showReport = false; reload() }
     if (showNamaz) PrayerSheet { showNamaz = false; reload() }
     if (showHabit) HabitSheet { showHabit = false; reload() }
