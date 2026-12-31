@@ -53,7 +53,20 @@ object SmartBreak {
     fun reset(c: Context) {
         Prefs.setLong(c, "sbAccumMs", 0); Prefs.setLong(c, "sbLastTickMs", 0)
         Prefs.setLong(c, "sbShowingMs", 0)
+        Prefs.setLong(c, "sbRestUntilMs", 0); Prefs.setLong(c, "sbOffSinceMs", 0)
     }
+    /** Rest rule: after Take a break the phone stays blocked
+     *  until 30 continuous screen-off minutes are done. */
+    fun restActive(c: Context) = Prefs.getLong(c, "sbRestUntilMs") > 0
+    fun restOffLeftMs(c: Context): Long {
+        val off = Prefs.getLong(c, "sbOffSinceMs")
+        val done = if (off > 0) System.currentTimeMillis() - off else 0
+        return (30 * 60000L - done).coerceAtLeast(0)
+    }
+    fun shownOn(c: Context, dayKey: String): Int = try {
+        org.json.JSONObject(Prefs.getStr(c, "sbShownJson", "{}"))
+            .optInt(dayKey)
+    } catch (_: Exception) { 0 }
     private fun dayCount(c: Context, key: String): Int =
         if (Prefs.getStr(c, key + "Day") == Prefs.dayKey(System.currentTimeMillis()))
             Prefs.getInt(c, key) else 0
@@ -67,6 +80,7 @@ object SmartBreak {
 
     fun useMore(c: Context): Boolean {
         if (moreLeft(c) <= 0) return false
+        Prefs.setLong(c, "sbRestUntilMs", 0)
         bumpDay(c, "sbMore")
         // Reappear after exactly 10 more counted minutes.
         Prefs.setLong(c, "sbAccumMs",
@@ -82,7 +96,16 @@ object SmartBreak {
             System.currentTimeMillis() + 60 * 60000L)
         reset(c); return true
     }
-    fun takeBreak(c: Context) = reset(c)
+    fun takeBreak(c: Context) {
+        reset(c)
+        Prefs.setLong(c, "sbRestUntilMs",
+            System.currentTimeMillis() + 30 * 60000L)
+    }
+    fun clearRest(c: Context) {
+        Prefs.setLong(c, "sbRestUntilMs", 0)
+        Prefs.setLong(c, "sbOffSinceMs", 0)
+        Prefs.setLong(c, "sbAccumMs", 0)
+    }
 
     /** Called from the accessibility watchdog. Throttled to 5s. */
     fun tick(c: Context, fg: String) {
@@ -92,9 +115,23 @@ object SmartBreak {
         if (now - last < 5000) return
         Prefs.setLong(c, "sbLastTickMs", now)
         val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (pm?.isInteractive == false) { reset(c); return }
+        if (pm?.isInteractive == false) {
+            if (restActive(c)) {
+                if (Prefs.getLong(c, "sbOffSinceMs") == 0L)
+                    Prefs.setLong(c, "sbOffSinceMs", now)
+            } else reset(c)
+            return
+        }
+        // Back on screen: 30+ min off completes the rest.
+        val offSince = Prefs.getLong(c, "sbOffSinceMs")
+        if (offSince > 0) {
+            if (now - offSince >= 30 * 60000L) clearRest(c)
+            else Prefs.setLong(c, "sbOffSinceMs", 0)
+        }
         // Long gap = screen was off / service dead: not continuous.
         if (last == 0L || now - last > 90000) {
+            if (restActive(c) && last > 0 && now - last >= 30 * 60000L)
+                clearRest(c)
             Prefs.setLong(c, "sbAccumMs", 0); return
         }
         if (now < Prefs.getLong(c, "sbPauseUntilMs")) return
@@ -112,11 +149,30 @@ object SmartBreak {
             Prefs.showerLockActive(c) || Prefs.urgeLockActive(c) ||
             Prayer.locked(c)
         if (exempt) return // timer pauses, does not count
+        if (restActive(c)) {
+            // Rest not done: stay blocked, re-show the rest card.
+            if (showing == 0L || now - showing > 15000) {
+                Prefs.setLong(c, "sbShowingMs", now)
+                try { c.startActivity(Intent(c,
+                    SmartBreakActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                } catch (_: Exception) {}
+            }
+            return
+        }
         val accum = Prefs.getLong(c, "sbAccumMs") + (now - last)
         Prefs.setLong(c, "sbAccumMs", accum)
         if (accum >= minutes(c) * 60000L) {
             Prefs.setLong(c, "sbShowingMs", now)
             bumpDay(c, "sbShown")
+            val day = Prefs.dayKey(now)
+            val o = try { org.json.JSONObject(
+                Prefs.getStr(c, "sbShownJson", "{}")) }
+                catch (_: Exception) { org.json.JSONObject() }
+            o.put(day, o.optInt(day) + 1)
+            Prefs.setStr(c, "sbShownJson", o.toString())
             try {
                 c.startActivity(Intent(c, SmartBreakActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -147,7 +203,7 @@ fun SmartBreakCard() {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(SmartBreak.on(ctx)) }
     var mins by remember { mutableStateOf(SmartBreak.minutes(ctx)) }
-    OceanCard {
+    Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape)
                 .background(Ocean.Orange.copy(alpha = .14f)),
@@ -160,6 +216,7 @@ fun SmartBreakCard() {
                 T("Smart Break", 16, Ocean.Text, true)
                 T(if (on) "Every $mins min · today ${SmartBreak.shownToday(ctx)}"
                   else "Off", 13, Ocean.Muted)
+                T("Rest 30 min screen-off", 12, Ocean.Muted)
             }
             Switch(checked = on, onCheckedChange = {
                 on = it; SmartBreak.setOn(ctx, it)
@@ -210,8 +267,69 @@ class SmartBreakActivity : ComponentActivity() {
                     } catch (_: Exception) {}
                     finish()
                 }
-                BackHandler { goHome() }
+                BackHandler {
+                    if (SmartBreak.restActive(ctx)) {
+                        try { startActivity(Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_HOME)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {}
+                        finish()
+                    } else goHome()
+                }
                 OceanBg {
+                    if (SmartBreak.restActive(ctx)) {
+                        var nowMs by remember {
+                            mutableStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(Unit) {
+                            while (true) {
+                                kotlinx.coroutines.delay(1000)
+                                nowMs = System.currentTimeMillis()
+                                if (!SmartBreak.restActive(ctx)) finish()
+                            }
+                        }
+                        Column(Modifier.fillMaxSize().padding(22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            Icon(Icons.Filled.SelfImprovement, null,
+                                tint = Ocean.Orange,
+                                modifier = Modifier.size(52.dp))
+                            Spacer(Modifier.height(18.dp))
+                            T("Rest time", 26, Ocean.Text, true)
+                            Spacer(Modifier.height(8.dp))
+                            androidx.compose.material3.Text(
+                                "৩০ মিনিট screen বন্ধ রাখলেই খুলবে।",
+                                color = Ocean.Text,
+                                textAlign = TextAlign.Center)
+                            androidx.compose.material3.Text(
+                                "Screen off for 30 minutes to unlock.",
+                                color = Ocean.Muted,
+                                textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(14.dp))
+                            val left = SmartBreak.restOffLeftMs(ctx)
+                            T("%d:%02d".format(left / 60000,
+                                (left % 60000) / 1000), 34, Ocean.Orange, true)
+                            if (nowMs < 0) T("", 1)
+                            Spacer(Modifier.height(26.dp))
+                            GhostBtn("Start focus",
+                                Modifier.fillMaxWidth()) {
+                                SmartBreak.clearRest(ctx)
+                                startActivity(Intent(ctx,
+                                    QuickFocusActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                finish()
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            var keysLeft by remember {
+                                mutableStateOf(Prefs.unifiedKeysLeft(ctx)) }
+                            if (keysLeft > 0) GhostBtn("🔑 $keysLeft",
+                                Modifier.fillMaxWidth()) {
+                                if (Prefs.useUnifiedKey(ctx)) {
+                                    SmartBreak.clearRest(ctx); finish()
+                                } else keysLeft = Prefs.unifiedKeysLeft(ctx)
+                            }
+                        }
+                        return@OceanBg
+                    }
                     Column(Modifier.fillMaxSize().padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {

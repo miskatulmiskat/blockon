@@ -207,7 +207,19 @@ object Prayer {
         }
         Prefs.setInt(c, "prayerDoneCount",
             Prefs.getInt(c, "prayerDoneCount") + 1)
+        val o = try { org.json.JSONObject(
+            Prefs.getStr(c, "prayerDoneJson", "{}")) }
+            catch (_: Exception) { org.json.JSONObject() }
+        o.put(day, o.optInt(day) + 1)
+        val keys = o.keys().asSequence().sorted().toList()
+        if (keys.size > 400) keys.dropLast(400).forEach { o.remove(it) }
+        Prefs.setStr(c, "prayerDoneJson", o.toString())
     }
+    fun doneOn(c: Context, dayKey: String): Int =
+        if (dayKey == Prefs.dayKey(System.currentTimeMillis())) doneToday(c)
+        else try { org.json.JSONObject(
+            Prefs.getStr(c, "prayerDoneJson", "{}")).optInt(dayKey) }
+            catch (_: Exception) { 0 }
     fun weekKey(): String {
         val cal = Calendar.getInstance()
         cal.firstDayOfWeek = Calendar.MONDAY

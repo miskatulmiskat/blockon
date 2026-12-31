@@ -50,19 +50,45 @@ object Pinned {
     fun showerTimeMin(c: Context) = Prefs.getInt(c, "pinShowerTimeMin", 18 * 60).coerceIn(0, 1439)
     fun showerLockMin(c: Context) = Prefs.getInt(c, "pinShowerLockMin", 10).coerceIn(1, 120)
     fun waterOn(c: Context) = Prefs.getBool(c, "pinWaterOn")
-    /** Fixed simple rule (user): water reminder every 4 hours. */
-    fun waterIntervalMin(c: Context) = 240
-    fun waterGoal(c: Context) = Prefs.getInt(c, "pinWaterGoal", 8).coerceIn(1, 30)
-    fun waterCount(c: Context): Int {
-        val today = Prefs.dayKey(System.currentTimeMillis())
-        return if (Prefs.getStr(c, "pinWaterDay") == today)
-            Prefs.getInt(c, "pinWaterCount") else 0
-    }
-    fun addWater(c: Context) {
-        Prefs.setStr(c, "pinWaterDay", Prefs.dayKey(System.currentTimeMillis()))
-        Prefs.setInt(c, "pinWaterCount", (waterCount(c) + 1).coerceAtMost(99))
+    /** Reminder interval chosen by user: 1/2/3/4 hours. */
+    fun waterIntervalH(c: Context) =
+        Prefs.getInt(c, "pinWaterIntervalH", 4).let { if (it in 1..4) it else 4 }
+    fun waterIntervalMin(c: Context) = waterIntervalH(c) * 60
+    fun setWaterIntervalH(c: Context, h: Int) {
+        Prefs.setInt(c, "pinWaterIntervalH", h.coerceIn(1, 4))
         if (waterOn(c)) scheduleAll(c, resetWater = true)
     }
+    /** Daily target in ml, user-selectable, default 2.5L. */
+    fun waterTargetMl(c: Context) =
+        Prefs.getInt(c, "pinWaterTargetMl", 2500).coerceIn(500, 5000)
+    fun setWaterTargetMl(c: Context, ml: Int) =
+        Prefs.setInt(c, "pinWaterTargetMl", ml.coerceIn(500, 5000))
+    fun waterGoal(c: Context) = (waterTargetMl(c) + 249) / 250
+    fun waterMlOn(c: Context, dayKey: String): Int = try {
+        org.json.JSONObject(Prefs.getStr(c, "pinWaterMlJson", "{}"))
+            .optInt(dayKey)
+    } catch (_: Exception) { 0 }
+    fun waterMlToday(c: Context) =
+        waterMlOn(c, Prefs.dayKey(System.currentTimeMillis()))
+    fun waterCount(c: Context) = waterMlToday(c) / 250
+    fun fmtLiters(ml: Int): String =
+        if (ml % 1000 == 0) "${ml / 1000}L"
+        else "%.2fL".format(ml / 1000f).trimEnd('0').trimEnd('.')
+    fun addWaterMl(c: Context, ml: Int) {
+        val day = Prefs.dayKey(System.currentTimeMillis())
+        val o = try { org.json.JSONObject(
+            Prefs.getStr(c, "pinWaterMlJson", "{}")) }
+            catch (_: Exception) { org.json.JSONObject() }
+        o.put(day, (o.optInt(day) + ml).coerceAtMost(10000))
+        // Keep last ~400 days only.
+        val keys = o.keys().asSequence().sorted().toList()
+        if (keys.size > 400) keys.dropLast(400).forEach { o.remove(it) }
+        Prefs.setStr(c, "pinWaterMlJson", o.toString())
+        Prefs.setStr(c, "pinWaterDay", day)
+        Prefs.setInt(c, "pinWaterCount", waterCount(c))
+        if (waterOn(c)) scheduleAll(c, resetWater = true)
+    }
+    fun addWater(c: Context) = addWaterMl(c, 250)
 
     private fun weekKey(): String {
         val cal = Calendar.getInstance()
@@ -238,6 +264,11 @@ object Pinned {
 class PinnedReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent?) {
         when (intent?.action) {
+            "com.miskatul.blockon.PIN_WATER_DRANK" -> {
+                Pinned.addWaterMl(c, 250)
+                try { c.getSystemService(android.app.NotificationManager::class.java)
+                    ?.cancel(9104) } catch (_: Exception) {}
+            }
             "com.miskatul.blockon.PIN_SHOWER" ->
                 if (Pinned.showerOn(c)) Pinned.startShowerLock(c)
             "com.miskatul.blockon.PIN_WATER" -> {
@@ -249,8 +280,9 @@ class PinnedReceiver : BroadcastReceiver() {
                         Pinned.waterQuietDefer(System.currentTimeMillis()))
                     Pinned.scheduleAll(c); return
                 }
-                Notify.show(c, 9104, "Drink water",
-                    "${Pinned.waterCount(c)} of ${Pinned.waterGoal(c)} today", high = true)
+                Notify.showWater(c,
+                    "${Pinned.fmtLiters(Pinned.waterMlToday(c))} of " +
+                    "${Pinned.fmtLiters(Pinned.waterTargetMl(c))} today")
                 // Advance from this firing, then re-arm (preserving
                 // the stored next time scheduleAll just computed).
                 Prefs.setLong(c, "pinWaterNextMs",

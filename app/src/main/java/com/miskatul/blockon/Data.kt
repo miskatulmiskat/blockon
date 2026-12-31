@@ -2467,6 +2467,26 @@ object Notify {
             .build()
         try { c.getSystemService(NotificationManager::class.java)?.notify(id, n) } catch (_: Exception) {}
     }
+    fun showWater(c: Context, text: String) {
+        channel(c)
+        val pi = PendingIntent.getActivity(c, 9104,
+            Intent(c, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val drank = PendingIntent.getBroadcast(c, 9105,
+            Intent(c, PinnedReceiver::class.java)
+                .setAction("com.miskatul.blockon.PIN_WATER_DRANK"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(c, "blockon_alerts")
+            .setSmallIcon(R.drawable.ic_stat_blockon)
+            .setColor(Ocean.Orange.toArgb())
+            .setContentTitle("Drink water").setContentText(text)
+            .setContentIntent(pi).setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .addAction(0, "I drink", drank).build()
+        try { c.getSystemService(NotificationManager::class.java)
+            ?.notify(9104, n) } catch (_: Exception) {}
+    }
     fun floatingNotification(c: Context, text: String): Notification {
         channel(c)
         val pi = PendingIntent.getActivity(c, 8, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
