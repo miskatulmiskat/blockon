@@ -50,19 +50,8 @@ object Pinned {
     fun showerTimeMin(c: Context) = Prefs.getInt(c, "pinShowerTimeMin", 18 * 60).coerceIn(0, 1439)
     fun showerLockMin(c: Context) = Prefs.getInt(c, "pinShowerLockMin", 10).coerceIn(1, 120)
     fun waterOn(c: Context) = Prefs.getBool(c, "pinWaterOn")
-    fun waterGoal(c: Context) = Prefs.getInt(c, "pinWaterGoal", 8).coerceIn(1, 30)
-    fun waterIntervalMin(c: Context) = Prefs.getInt(c, "pinWaterIntervalMin", 120).coerceIn(15, 720)
-    fun waterCount(c: Context): Int {
-        val today = Prefs.dayKey(System.currentTimeMillis())
-        return if (Prefs.getStr(c, "pinWaterDay") == today)
-            Prefs.getInt(c, "pinWaterCount") else 0
-    }
-    fun addWater(c: Context) {
-        Prefs.setStr(c, "pinWaterDay", Prefs.dayKey(System.currentTimeMillis()))
-        Prefs.setInt(c, "pinWaterCount", (waterCount(c) + 1).coerceAtMost(99))
-        // Drinking restarts the interval (opening the tab does not).
-        if (waterOn(c)) scheduleAll(c, resetWater = true)
-    }
+    /** Fixed simple rule (user): water reminder every 4 hours. */
+    fun waterIntervalMin(c: Context) = 240
 
     private fun weekKey(): String {
         val cal = Calendar.getInstance()
@@ -173,17 +162,6 @@ object Pinned {
                 !inWaterQuietHours(now)) now + 10000L
             else now + waterIntervalMin(c) * 60000L
         }
-        if (waterCount(c) >= waterGoal(c)) {
-            // Goal met: next reminder tomorrow after quiet hours,
-            // one interval in (not a 07:00 wake-up call).
-            val cal = Calendar.getInstance().apply {
-                add(Calendar.DATE, 1)
-                set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }
-            next = maxOf(next, cal.timeInMillis +
-                waterIntervalMin(c) * 60000L)
-        }
         next = waterQuietDefer(next)
         Prefs.setLong(c, "pinWaterNextMs", next)
         alarm(c, 9102, "com.miskatul.blockon.PIN_WATER", next)
@@ -266,9 +244,7 @@ class PinnedReceiver : BroadcastReceiver() {
                         Pinned.waterQuietDefer(System.currentTimeMillis()))
                     Pinned.scheduleAll(c); return
                 }
-                if (Pinned.waterCount(c) < Pinned.waterGoal(c))
-                    Notify.show(c, 9104, "Drink water",
-                        "${Pinned.waterCount(c)}/${Pinned.waterGoal(c)} today", high = true)
+                Notify.show(c, 9104, "Drink water", "Time for water", high = true)
                 // Advance from this firing, then re-arm (preserving
                 // the stored next time scheduleAll just computed).
                 Prefs.setLong(c, "pinWaterNextMs",
@@ -379,13 +355,8 @@ class ShowerLockActivity : ComponentActivity() {
             Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
                 modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            T(if (Pinned.waterOn(ctx))
-                "${Pinned.waterCount(ctx)}/${Pinned.waterGoal(ctx)}" else "Water",
+            T(if (Pinned.waterOn(ctx)) "Water · 4h" else "Water",
                 13, Ocean.Text, true, Modifier.weight(1f))
-            if (Pinned.waterOn(ctx)) T("+", 20, Ocean.Orange, true,
-                Modifier.clickable { Pinned.addWater(ctx); tick++ }
-                    .semantics { contentDescription = "Add water" }
-                    .padding(horizontal = 8.dp))
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -434,7 +405,6 @@ class ShowerLockActivity : ComponentActivity() {
         }
     }
     if (setup == "water") {
-        var pickInterval by remember { mutableStateOf(false) }
         Sheet("Water", { setup = null }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 T("Reminder", 16, Ocean.Text, true, Modifier.weight(1f))
@@ -446,30 +416,12 @@ class ShowerLockActivity : ComponentActivity() {
                     checkedTrackColor = Ocean.Orange))
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                T("Today", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T("${Pinned.waterCount(ctx)}/${Pinned.waterGoal(ctx)}",
-                    16, Ocean.Orange, true)
-                Spacer(Modifier.width(12.dp))
-                T("+", 24, Ocean.Orange, true,
-                    Modifier.clickable { Pinned.addWater(ctx); tick++ }
-                        .padding(horizontal = 10.dp))
-            }
-            Row(Modifier.fillMaxWidth().clickable { pickInterval = true }
+            Row(Modifier.fillMaxWidth()
                 .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 T("Every", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T(fmtMin(Pinned.waterIntervalMin(ctx)), 16, Ocean.Orange, true)
+                T("4 hours", 16, Ocean.Orange, true)
             }
-        }
-        if (pickInterval) DurationPickerSheet("Water reminder",
-            Pinned.waterIntervalMin(ctx), maxHours = 12,
-            presetsMin = listOf(30, 60, 90, 120, 180), minMin = 15,
-            onDismiss = { pickInterval = false }) {
-            Prefs.setInt(ctx, "pinWaterIntervalMin", it)
-            Prefs.setBool(ctx, "pinWaterOn", true)
-            Pinned.scheduleAll(ctx, resetWater = true)
-            pickInterval = false; tick++
         }
     }
 }

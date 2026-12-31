@@ -933,6 +933,7 @@ object Prefs {
         if (on) e.putBoolean("studyTimerOnly", false)
         e.commit()
         FloatingTimerService.sync(c)
+        if (on) FocusService.syncGuard(c)
     }
     /** Study Table timer without the lock-hold (essential permissions
      *  missing): time counts, nothing is blocked. Live state only. */
@@ -1235,6 +1236,7 @@ object Prefs {
             e.commit()
         } else if (!studyFocusOn(c) && !studyTimerOnly(c)) setStudyFocusOn(c, true)
         FloatingTimerService.sync(c)
+        FocusService.syncGuard(c)
     }
     @Synchronized fun pauseStudyTimer(c: Context, at: Long = System.currentTimeMillis()) {
         if (!getBool(c, "studyTimerRunning")) return
@@ -2178,8 +2180,17 @@ object Apps {
      */
     fun isBagExempt(c: Context, pkg: String, bag: Set<String> = Prefs.bag(c)): Boolean {
         if (pkg in bag) return true
+        // A browser in the Bag exempts ONLY itself (exact match
+        // above); a TWA/PWA in the Bag exempts only the browser
+        // that hosts it. Any-browser-exempts-all was a bypass.
         if (bag.isEmpty() || !isBrowser(c, pkg)) return false
-        return bag.any { it == pkg || isBrowser(c, it) || isTwaLike(it) }
+        if (bag.none { isTwaLike(it) }) return false
+        val def = try {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://example.com"))
+            c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName
+        } catch (_: Exception) { null }
+        return pkg == def
     }
     /**
      * A blocked host that belongs to a Bag web app is never

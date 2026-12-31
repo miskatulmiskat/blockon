@@ -706,7 +706,18 @@ object TaskStats {
             coachingTitles = tasks.filter { it.isCoaching }.map { it.title })
     }
 
-
+    /** Done/total over the last 7 days incl. today (Task report). */
+    fun weekSummary(c: Context): Pair<Int, Int> {
+        var done = 0; var total = 0
+        val cal = Calendar.getInstance()
+        repeat(7) {
+            val key = TaskDates.keyOf(cal.timeInMillis)
+            val day = daySummary(c, key)
+            done += day.done; total += day.total
+            cal.add(Calendar.DATE, -1)
+        }
+        return done to total
+    }
 }
 
 /* ---------------- Alert state (live, never in backup) ---------------- */
@@ -1137,6 +1148,8 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
 
     Column(Modifier.fillMaxSize()) {
         Header("Tasks", onPage)
+        // Shower + Water at the very top, beautiful spot.
+        PinnedRow()
         Column(Modifier.padding(horizontal = 18.dp)) {
             // Progress: one compact card.
             OceanCard {
@@ -1172,6 +1185,14 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                         if (nextTask.alertMinOfDay() >= 0)
                             " · ${fmtClockMin(nextTask.alertMinOfDay())}" else "",
                         13, Ocean.Muted, true)
+                }
+                // Task report at a glance: today + last 7 days.
+                val week = remember(tasks, today) { TaskStats.weekSummary(ctx) }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("✓ ${summary.done} done today", 13, Ocean.Orange, true,
+                        Modifier.weight(1f))
+                    T("Week ${week.first}/${week.second}", 13, Ocean.Muted, true)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1220,7 +1241,6 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
             }
         }
         Spacer(Modifier.height(4.dp))
-        PinnedRow()
 
         Box(Modifier.weight(1f)) {
             // Rows: (section, task, dateKey) in display order.
