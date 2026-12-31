@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,36 +79,6 @@ object Habit {
     val BADGE_DAYS = listOf(0, 3, 7, 15, 30, 60, 90)
     val BADGE_NAMES = listOf("Weak", "Fighter", "Warrior", "Knight",
         "Champion", "Guardian", "Legend")
-    // Warrior story: Bengali + English, rotates by day.
-    val STORY = listOf(
-        "যোদ্ধা আজও দাঁড়িয়ে আছে। বর্মে আঁচড়, কিন্তু মাথা উঁচু।" to
-            "The warrior still stands. Scratched armor, head high.",
-        "নফস আজও হার মানলো। যোদ্ধা এক ধাপ এগিয়ে গেল।" to
-            "The nafs lost again today. One step forward.",
-        "প্রতিটা দিন একটা করে যুদ্ধ, প্রতিটা জয় একটা করে বর্ম।" to
-            "Every day a battle, every win a piece of armor.",
-        "দুর্বলতা ছিল, আছে — কিন্তু যোদ্ধা থামে না।" to
-            "Weakness was there, still is — but he does not stop.",
-        "আজকের জয় আগামীকালের শক্তি।" to
-            "Today's victory is tomorrow's strength.",
-        "শত্রু ভিতরে, যোদ্ধাও ভিতরে। আজ যোদ্ধা জিতলো।" to
-            "The enemy is within, so is the warrior. Today he won.",
-        "ধীরে ধীরে বর্ম ভারী হচ্ছে, মন হালকা হচ্ছে।" to
-            "The armor grows heavier, the heart grows lighter.",
-        "যোদ্ধার চোখ এখন লক্ষ্যে স্থির।" to
-            "The warrior's eyes are fixed on the goal.",
-        "আজ আরেকটা দিন জয়, আরেকটা ধাপ উপরে।" to
-            "Another day won, another step up.",
-        "নফস ফিসফিস করে, যোদ্ধা শোনে না।" to
-            "The nafs whispers; the warrior does not listen.",
-        "শক্তি আসে ধৈর্য থেকে, ধৈর্য আসে বিশ্বাস থেকে।" to
-            "Strength comes from patience, patience from faith.",
-        "যোদ্ধা জানে, আসল যুদ্ধ নিজের সাথে।" to
-            "The warrior knows the real battle is within.",
-        "প্রতিটা ভোর নতুন সুযোগ, যোদ্ধা তা কাজে লাগায়।" to
-            "Every dawn is a new chance; he uses it.",
-        "বর্মে আলো পড়ছে, অন্ধকার পিছিয়ে যাচ্ছে।" to
-            "Light falls on the armor; darkness retreats.")
     val BADGE_ICONS: List<ImageVector> = listOf(
         Icons.Filled.Flag, Icons.Filled.DirectionsRun,
         Icons.Filled.Whatshot, Icons.Filled.CenterFocusStrong,
@@ -424,17 +398,11 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             if (celebrate)
                 T("🎉 Level up — ${Habit.BADGE_NAMES[idx]}!",
                     16, Ocean.Orange, true)
-            T(Habit.BADGE_NAMES[idx], 26, Ocean.Orange, true)
-            T("Day $days · ${hr}h ${min}m", 17, Ocean.Text, true)
-            Spacer(Modifier.height(10.dp))
-            val story = Habit.STORY[((days + idx * 3) % Habit.STORY.size).toInt()]
-            androidx.compose.material3.Text("\u201C" + story.first + "\u201D",
-                color = Ocean.Text, fontSize = 14.sp,
-                textAlign = TextAlign.Center, lineHeight = 21.sp)
-            androidx.compose.material3.Text(story.second,
-                color = Ocean.Muted, fontSize = 12.sp,
-                textAlign = TextAlign.Center, lineHeight = 18.sp)
-            Spacer(Modifier.height(16.dp))
+            T(Habit.BADGE_NAMES[idx], 28, Ocean.Orange, true)
+            Spacer(Modifier.height(2.dp))
+            T("Day $days", 22, Ocean.Text, true)
+            T("${hr}h ${min}m", 13, Ocean.Muted)
+            Spacer(Modifier.height(18.dp))
             val frac = if (nextDays == null) 1f else {
                 val from = Habit.BADGE_DAYS[idx]
                 ((days - from).toFloat() / (nextDays - from)).coerceIn(0f, 1f)
@@ -589,8 +557,7 @@ private fun HabitCalendar(h: HabitEntry) {
     }
 }
 
-/** Warrior character drawn in Compose: clothing/armor pieces
- *  appear level by level (Weak -> Legend), glow grows. */
+/** Real warrior artwork per level: Weak -> Legend, glow grows. */
 @Composable
 private fun WarriorArt(level: Int, celebrate: Boolean = false) {
     val pulse = rememberInfiniteTransition(label = "warrior")
@@ -598,115 +565,34 @@ private fun WarriorArt(level: Int, celebrate: Boolean = false) {
         infiniteRepeatable(tween(2200, easing = EaseInOutSine),
             RepeatMode.Reverse), label = "glow")
     val bounce by animateFloatAsState(
-        if (celebrate) 1.12f else 1f, tween(600), label = "celebrate")
-    val gold = level >= 4
-    val armor = if (gold) Color(0xFFFFC46B) else Ocean.Orange
-    val cloth = Color(0xFF4A3423)
-    val skin = Color(0xFFC98A5E)
-    Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2
-            val u = size.minDimension / 100f * bounce
-            fun x(v: Float) = cx + v * u
-            fun y(v: Float) = size.height / 2 + v * u
-            // Aura
+        if (celebrate) 1.06f else 1f, tween(600), label = "celebrate")
+    val ctx = LocalContext.current
+    val asset = when (level) {
+        0 -> "warrior_weak.b64"
+        1 -> "warrior_fighter.b64"
+        2, 3 -> "warrior_warrior.b64"
+        else -> "warrior_legend.b64"
+    }
+    val bmp = remember(asset) {
+        try {
+            val bytes = android.util.Base64.decode(
+                ctx.assets.open(asset).bufferedReader().readText(),
+                android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?.asImageBitmap()
+        } catch (_: Exception) { null }
+    }
+    Box(Modifier.height(320.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(300.dp)) {
             drawCircle(Brush.radialGradient(listOf(
-                Ocean.Orange.copy(alpha = (.08f + level * .05f) * glow),
+                Ocean.Orange.copy(alpha = (.10f + level * .05f) * glow),
                 Color.Transparent)), radius = size.minDimension / 2,
-                center = Offset(cx, size.height / 2))
-            if (level >= 5) drawCircle(armor.copy(alpha = .55f * glow),
-                size.minDimension * .47f,
-                center = Offset(cx, size.height / 2),
-                style = Stroke(2.dp.toPx()))
-            // Cape (Warrior+)
-            if (level >= 2) {
-                val cape = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x(-16f), y(-18f)); lineTo(x(16f), y(-18f))
-                    lineTo(x(24f), y(42f)); lineTo(x(-24f), y(42f)); close()
-                }
-                drawPath(cape, Color(0xFF7A2E12).copy(alpha = .85f))
-            }
-            // Legs + boots
-            drawLine(cloth, Offset(x(-7f), y(16f)), Offset(x(-9f), y(40f)),
-                9f * u, cap = StrokeCap.Round)
-            drawLine(cloth, Offset(x(7f), y(16f)), Offset(x(9f), y(40f)),
-                9f * u, cap = StrokeCap.Round)
-            if (level >= 1) { // greaves
-                drawLine(armor, Offset(x(-9f), y(30f)), Offset(x(-9f), y(40f)),
-                    10f * u, cap = StrokeCap.Round)
-                drawLine(armor, Offset(x(9f), y(30f)), Offset(x(9f), y(40f)),
-                    10f * u, cap = StrokeCap.Round)
-            }
-            // Torso: plain cloth, then chest armor
-            val torso = androidx.compose.ui.graphics.Path().apply {
-                moveTo(x(-15f), y(-16f)); lineTo(x(15f), y(-16f))
-                lineTo(x(11f), y(18f)); lineTo(x(-11f), y(18f)); close()
-            }
-            drawPath(torso, if (level >= 1) armor.copy(alpha = .92f) else cloth)
-            if (level >= 3) drawCircle(Ocean.Bg, 5f * u, Offset(cx, y(-4f)))
-            if (level >= 4) drawCircle(armor, 3f * u, Offset(cx, y(-4f)))
-            // Belt
-            drawLine(Color(0xFF2A1A0D), Offset(x(-12f), y(15f)),
-                Offset(x(12f), y(15f)), 5f * u, cap = StrokeCap.Round)
-            // Arms
-            drawLine(if (level >= 2) armor else skin,
-                Offset(x(-15f), y(-13f)), Offset(x(-26f), y(8f)),
-                8f * u, cap = StrokeCap.Round)
-            drawLine(if (level >= 2) armor else skin,
-                Offset(x(15f), y(-13f)), Offset(x(26f), y(8f)),
-                8f * u, cap = StrokeCap.Round)
-            // Shoulder guards (Knight+)
-            if (level >= 3) {
-                drawCircle(armor, 8f * u, Offset(x(-17f), y(-15f)))
-                drawCircle(armor, 8f * u, Offset(x(17f), y(-15f)))
-            }
-            // Shield in left hand (Fighter+)
-            if (level >= 1) {
-                val sh = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x(-38f), y(-2f)); lineTo(x(-20f), y(-2f))
-                    lineTo(x(-20f), y(12f))
-                    quadraticBezierTo(x(-20f), y(24f), x(-29f), y(28f))
-                    quadraticBezierTo(x(-38f), y(24f), x(-38f), y(12f))
-                    close()
-                }
-                drawPath(sh, armor.copy(alpha = .95f))
-                drawPath(sh, Ocean.Bg, style = Stroke(1.5f * u))
-            }
-            // Sword in right hand (Warrior+), flaming at Legend
-            if (level >= 2) {
-                drawLine(if (level >= 6) Color(0xFFFF6B2B) else Color(0xFFD8DEE6),
-                    Offset(x(26f), y(8f)), Offset(x(38f), y(-22f)),
-                    4.5f * u, cap = StrokeCap.Round)
-                drawLine(armor, Offset(x(21f), y(2f)), Offset(x(31f), y(2f)),
-                    3.5f * u, cap = StrokeCap.Round)
-            }
-            // Head
-            drawCircle(skin, 11f * u, Offset(cx, y(-29f)))
-            // Helmet (Knight+), crest grows
-            if (level >= 3) {
-                drawArc(armor, 180f, 180f, true,
-                    topLeft = Offset(x(-12f), y(-41f)),
-                    size = androidx.compose.ui.geometry.Size(24f * u, 24f * u))
-                drawLine(armor, Offset(cx, y(-46f)), Offset(cx, y(-38f)),
-                    5f * u, cap = StrokeCap.Round)
-            } else if (level >= 1) { // headband
-                drawLine(armor, Offset(x(-11f), y(-34f)), Offset(x(11f), y(-34f)),
-                    4f * u, cap = StrokeCap.Round)
-            }
-            // Crown (Legend)
-            if (level >= 6) {
-                val crown = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x(-10f), y(-42f)); lineTo(x(-10f), y(-50f))
-                    lineTo(x(-4f), y(-44f)); lineTo(cx, y(-52f))
-                    lineTo(x(4f), y(-44f)); lineTo(x(10f), y(-50f))
-                    lineTo(x(10f), y(-42f)); close()
-                }
-                drawPath(crown, Color(0xFFFFC46B))
-            }
-            // Eyes
-            drawCircle(Color(0xFF1A1005), 1.4f * u, Offset(x(-4f), y(-29f)))
-            drawCircle(Color(0xFF1A1005), 1.4f * u, Offset(x(4f), y(-29f)))
+                center = Offset(size.width / 2, size.height / 2))
         }
+        if (bmp != null) Image(bmp, contentDescription = "Warrior",
+            contentScale = ContentScale.FillHeight,
+            modifier = Modifier.height(320.dp).scale(bounce)
+                .clip(RoundedCornerShape(24.dp)))
     }
 }
 
