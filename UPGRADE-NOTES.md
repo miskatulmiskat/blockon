@@ -1,3 +1,12 @@
+# BlockOn 4.34.0 (versionCode 439)
+
+Cleanup release, theme unchanged (same dark/orange), no feature removed except Wind-down:
+- Wind-down deleted entirely (Shield card, routine-editor toggle, limit/open-count/cycle-pause tightening). Old `f433_windDown*` prefs are ignored (key kept in backup-import allowlist so old backups still import).
+- Shield health "Uninstall protection" Fix now routes through the same device-admin flow as Settings/onboarding (`openPermission` index 6, Activity launch, Security-settings fallback); the old resolveActivity/NEW_TASK path could silently do nothing.
+- Reels/Shorts Always block → Cycle is instant (mode switch, not protection off). Turning Reels blocking off, and all other blocker off-waits, unchanged.
+- Declutter: Shield shows Routines + App limits first; Websites/Reels/10-second pause under expandable "More" (status shown on the header); summary card removed; health/smart-suggestion cards compact. Routine editor: compact Start/End buttons opening the hour/minute/AM-PM picker dialog (any custom time), Study/Sleep/Coaching name chips, total duration kept. Add app limit: 30m/1h/2h presets + Custom wheel (any time), open-count under "More options". New/edit task: name + type + time first; date/reminder/repeat/alert/pin/subtasks (bag/shield, count interval) under "More options" with a summary line; untouched defaults/existing values save exactly as before. App pickers (limit, pause, Bag) sort most-used-today first and show today's usage; alphabetical when Usage access is off.
+- No INTERNET permission, no ads, no account — unchanged.
+
 # BlockOn 4.33.0 (versionCode 437)
 
 Boss-selected update 2026-12-31, theme unchanged (same dark background, flat cards, orange accent; no new colours, gradients or emoji UI):

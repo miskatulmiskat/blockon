@@ -149,50 +149,70 @@ import java.util.*
 
 // ---------- Scroll time (routine) / duration (Study manual) ----------
 
-/** Routine time: old scroll style — hour + minute scroll wheels
- *  side by side, AM/PM toggle. No wave slider, no Hour/Minute buttons.
- *  Value is minutes from midnight. */
+/** Compact time button: shows the time, tap opens the picker dialog
+ *  (hour + minute wheels + AM/PM, so ANY custom time is possible).
+ *  Value is minutes from midnight. Used by the routine editor and
+ *  task coaching/reminder times — no huge inline wheels any more. */
 @Composable fun WaveTimeRow(label: String, mins: Int, onChange: (Int) -> Unit) {
-    val h24 = (mins / 60).coerceIn(0, 23); val minute = mins % 60
-    val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-    fun emit(h: Int, m: Int, isPm: Boolean) = onChange(((h % 12) + if (isPm) 12 else 0) * 60 + m)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
+    var open by remember(label) { mutableStateOf(false) }
+    var draft by remember(label) { mutableStateOf(mins) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
         .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
-        .padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                T(label, 12, Ocean.Muted, true)
-                T(fmtClockMin(mins), 18, Ocean.Text, true)
-            }
-            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))) {
-                listOf("AM", "PM").forEach { ap ->
-                    val sel = (ap == "PM") == pm
-                    Box(Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
-                        .clickable { emit(h12, minute, ap == "PM") }
-                        .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        T(ap, 12, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+        .clickable { draft = mins; open = true }
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T(label, 12, Ocean.Muted, true)
+            T(fmtClockMin(mins), 18, Ocean.Orange, true)
+        }
+        Icon(Icons.Filled.ExpandMore, "Pick $label time", tint = Ocean.Orange,
+            modifier = Modifier.size(22.dp))
+    }
+    if (open) {
+        val h24 = (draft / 60).coerceIn(0, 23); val minute = draft % 60
+        val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+        fun emit(h: Int, m: Int, isPm: Boolean) {
+            draft = ((h % 12) + if (isPm) 12 else 0) * 60 + m
+        }
+        Sheet("$label time", { open = false }) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                T(fmtClockMin(draft), 22, Ocean.Text, true, Modifier.weight(1f))
+                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))) {
+                    listOf("AM", "PM").forEach { ap ->
+                        val sel = (ap == "PM") == pm
+                        Box(Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
+                            .clickable { emit(h12, minute, ap == "PM") }
+                            .heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center) {
+                            T(ap, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically) {
-            val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
-            val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
-            WheelPicker(hourValues, h12 - 1,
-                { emit(it + 1, minute, pm) }, Modifier.width(112.dp).height(176.dp))
-            Box(Modifier.width(24.dp).height(176.dp), contentAlignment = Alignment.Center) {
-                T(":", 30, Ocean.Muted, true)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically) {
+                val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
+                val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
+                WheelPicker(hourValues, h12 - 1,
+                    { emit(it + 1, minute, pm) }, Modifier.width(112.dp).height(176.dp))
+                Box(Modifier.width(24.dp).height(176.dp), contentAlignment = Alignment.Center) {
+                    T(":", 30, Ocean.Muted, true)
+                }
+                WheelPicker(minuteValues, minute,
+                    { emit(h12, it, pm) }, Modifier.width(112.dp).height(176.dp))
             }
-            WheelPicker(minuteValues, minute,
-                { emit(h12, it, pm) }, Modifier.width(112.dp).height(176.dp))
+            Spacer(Modifier.height(12.dp))
+            PrimaryBtn("Done", Modifier.fillMaxWidth()) { onChange(draft); open = false }
         }
     }
 }
+
+/** " · 1h 20m today" for picker rows; empty when unused/unknown. */
+fun usageTodayLabel(usageMs: Long): String =
+    if (usageMs >= 60000L) " · ${fmtMin((usageMs / 60000).toInt())} today" else ""
 
 /** Routine length in minutes; overnight routines (end before start) wrap past midnight. */
 fun routineDurationMin(r: Routine): Int =
@@ -229,6 +249,7 @@ fun routineDurationMin(r: Routine): Int =
     var reelsBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
     var pauseOn by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
     var pauseExpanded by remember { mutableStateOf(false) } // app list collapsed by default
+    var moreOpen by remember { mutableStateOf(false) } // Websites/Reels/Pause live under "More"
     var pauseApps by remember(rk) { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
     val activeRoutineId = remember(routines, rk) { Prefs.routineActiveNow(ctx)?.id }
     // While a routine / focus / study session is running, Shield
@@ -270,22 +291,6 @@ fun routineDurationMin(r: Routine): Int =
             }
             ShieldHealthCard(rk)
             SmartSuggestionCard(rk) { _, _ -> limits = Prefs.limits(ctx); bump() }
-            WindDownCard(rk)
-            // At-a-glance summary
-            CompactCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf(
-                        "${routines.count { it.on }}" to "Routines",
-                        "${limits.size}" to "Limits",
-                        (if (websiteBlock) "On" else "Off") to "Websites",
-                        (if (reelsBlock) "On" else "Off") to "Reels").forEach { (v, l) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            T(v, 19, Ocean.Orange, true)
-                            T(l, 11, Ocean.Muted)
-                        }
-                    }
-                }
-            }
             // 1) Routines first
             SectionTitle("Routines", Icons.Filled.Schedule,
                 if (routines.isEmpty()) "" else "${routines.count { it.on }} on")
@@ -419,7 +424,23 @@ fun routineDurationMin(r: Routine): Int =
                 if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                 else showAddLimit = true
             }
-            // 3) Websites
+            // 3) More: Websites / Reels / 10-second pause, collapsed
+            // by default so Routines + App limits stay prominent.
+            // Everything inside stays fully functional.
+            CompactCard(onClick = { moreOpen = !moreOpen }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("More", 17, Ocean.Text, true)
+                        T("Websites ${if (websiteBlock) "On" else "Off"} · " +
+                            "Reels ${if (reelsBlock) "On" else "Off"} · " +
+                            "Pause ${if (pauseOn) "On" else "Off"}", 12, Ocean.Muted)
+                    }
+                    Icon(if (moreOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        if (moreOpen) "Hide more" else "Show more",
+                        tint = Ocean.Orange, modifier = Modifier.size(26.dp))
+                }
+            }
+            if (moreOpen) {
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -468,7 +489,7 @@ fun routineDurationMin(r: Routine): Int =
                         else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) }
                     }
                 }
-                WaitNote("reels"); WaitNote("reelsCycle")
+                WaitNote("reels")
                 if (reelsBlock) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -482,7 +503,11 @@ fun routineDurationMin(r: Routine): Int =
                                     else if (!cycle) {
                                         Prefs.cancelTurnOff(ctx, "reelsCycle")
                                         reelsCycleOn = false; Prefs.setBool(ctx, "reelsCycleOn", false)
-                                    } else if (!reelsCycleOn) guardedOff("reelsCycle", "Always block") {
+                                    } else if (!reelsCycleOn) {
+                                        // Always block -> Cycle is a mode switch,
+                                        // not turning protection off: instant,
+                                        // no 5-minute wait.
+                                        Prefs.cancelTurnOff(ctx, "reelsCycle")
                                         reelsCycleOn = true; Prefs.setBool(ctx, "reelsCycleOn", true)
                                     }
                                 }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -524,6 +549,7 @@ fun routineDurationMin(r: Routine): Int =
                     if (pauseExpanded) PauseAppsEditor(pauseApps, shieldLocked) { pauseApps = it }
                 }
             }
+            } // end More
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -543,15 +569,22 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
 @Composable fun PauseAppsEditor(selected: Set<String>, locked: Boolean = false, onChange: (MutableSet<String>) -> Unit) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
-    val apps = remember { Apps.launchable(ctx) }
+    // Most-used today first, so the apps worth pausing are on top.
+    val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     RoundedField("Search pause apps", query) { query = it }
     Spacer(Modifier.height(6.dp))
     val debounced = rememberDebounced(query)
-    val shown = remember(debounced, apps) { apps.filter { it.label.contains(debounced, true) }.take(12) }
-    shown.forEach { app ->
+    val shown = remember(debounced, apps) {
+        apps.filter { it.first.label.contains(debounced, true) }.take(12)
+    }
+    shown.forEach { (app, usageMs) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(app.pkg, 30); Spacer(Modifier.width(10.dp))
-            T(app.label, 14, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                T(app.label, 14)
+                val u = usageTodayLabel(usageMs)
+                if (u.isNotEmpty()) T(u.removePrefix(" · "), 12, Ocean.Orange, true)
+            }
             OceanSwitch(app.pkg in selected) { v ->
                 if (locked) { toast(ctx, "Locked while routine / focus is running"); return@OceanSwitch }
                 val next = if (v) (selected + app.pkg).toMutableSet() else (selected - app.pkg).toMutableSet()
@@ -567,18 +600,26 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var minutes by remember { mutableStateOf(existingPkg?.let { Prefs.limits(ctx)[it] } ?: 60) }
     var opens by remember { mutableStateOf(existingPkg?.let { Prefs.openLimits(ctx)[it]?.toString() } ?: "") }
     var query by remember { mutableStateOf("") }
-    val apps = remember { Apps.launchable(ctx) }
+    var customOpen by remember { mutableStateOf(false) }
+    // Open-count is secondary: hidden unless already set on this limit.
+    var moreOpen by remember { mutableStateOf(opens.isNotBlank()) }
+    // Most-used today first, so the apps worth limiting are on top.
+    val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
         if (pkg == null) {
             RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
             val debounced = rememberDebounced(query)
-            val shown = remember(debounced, apps) { apps.filter { it.label.contains(debounced, true) }.take(20) }
-            shown.forEach { app ->
+            val shown = remember(debounced, apps) {
+                apps.filter { it.first.label.contains(debounced, true) }.take(20)
+            }
+            shown.forEach { (app, usageMs) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
                     .clickable { pkg = app.pkg }.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(app.pkg, 32); Spacer(Modifier.width(10.dp))
                     T(app.label, 14, modifier = Modifier.weight(1f))
+                    val u = usageTodayLabel(usageMs)
+                    if (u.isNotEmpty()) T(u.removePrefix(" · "), 12, Ocean.Orange, true)
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -588,37 +629,63 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 T(Apps.label(ctx, pkg!!), 17, Ocean.Text, true, Modifier.weight(1f))
                 if (existingPkg == null) SmallBtn("Change", Ocean.Orange) { pkg = null }
             }
-            Spacer(Modifier.height(12.dp))
-            T("Daily limit · fully off when reached", 14, Ocean.Text, true)
-            Spacer(Modifier.height(6.dp))
-            // Type exact minutes, or use the hours + minutes wheels.
-            var typedLimit by remember(pkg) { mutableStateOf(minutes.toString()) }
-            LaunchedEffect(minutes) {
-                if (typedLimit.toIntOrNull() != minutes) typedLimit = minutes.toString()
-            }
-            RoundedField("Limit · type minutes (60 = 1h)", typedLimit, numeric = true) { raw ->
-                val n = raw.take(4).toIntOrNull()
-                when {
-                    n == null -> typedLimit = ""
-                    n > 5940 -> { typedLimit = "5940"; minutes = 5940 } // clamp, never silently ignore
-                    else -> { typedLimit = n.toString(); if (n >= 5) minutes = n }
+            Spacer(Modifier.height(14.dp))
+            T("Daily limit", 14, Ocean.Text, true)
+            Spacer(Modifier.height(8.dp))
+            // Presets + Custom (wheel dialog, any hour/minute).
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(30 to "30m", 60 to "1h", 120 to "2h").forEach { (m, label) ->
+                    val sel = minutes == m
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { minutes = m }
+                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        T(label, 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+                    }
+                }
+                val customSel = minutes !in listOf(30, 60, 120)
+                Box(Modifier.weight(1.4f).clip(RoundedCornerShape(999.dp))
+                    .background(if (customSel) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (customSel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { customOpen = true }
+                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    T(if (customSel) fmtMin(minutes) else "Custom", 14,
+                        if (customSel) Ocean.OnOrange else Ocean.Muted, true)
                 }
             }
-            T(if ((typedLimit.toIntOrNull() ?: 0) < 5) "Type 5+ min · 60 = 1h, then fully off till tomorrow"
-              else "Fully off till tomorrow when reached", 11,
-              if ((typedLimit.toIntOrNull() ?: 0) < 5) Ocean.DeepOrange else Ocean.Muted)
-            Spacer(Modifier.height(8.dp))
-            DurationPicker(minutes.coerceIn(0, 5940), 99) { minutes = it.coerceIn(0, 5940) }
-            Spacer(Modifier.height(10.dp))
-            RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
-                val n = raw.take(4).toIntOrNull()
-                opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
+            if (customOpen) {
+                var draft by remember { mutableStateOf(minutes) }
+                Sheet("Custom limit", { customOpen = false }) {
+                    DurationPicker(draft.coerceIn(0, 5940), 99) { draft = it.coerceIn(0, 5940) }
+                    Spacer(Modifier.height(12.dp))
+                    PrimaryBtn("Done", Modifier.fillMaxWidth()) {
+                        if (draft < 5) toast(ctx, "Pick at least 5 min")
+                        else { minutes = draft; customOpen = false }
+                    }
+                }
             }
-            T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .clickable { moreOpen = !moreOpen }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                T("More options", 14, Ocean.Orange, true, Modifier.weight(1f))
+                Icon(if (moreOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (moreOpen) "Hide more options" else "Show more options",
+                    tint = Ocean.Orange, modifier = Modifier.size(22.dp))
+            }
+            if (moreOpen) {
+                RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
+                    val n = raw.take(4).toIntOrNull()
+                    opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
+                }
+                Spacer(Modifier.height(4.dp))
+                T("Opens today: ${Prefs.opensToday(ctx, pkg!!)}", 12, Ocean.Muted)
+            }
             Spacer(Modifier.height(12.dp))
             PrimaryBtn("Save limit", Modifier.fillMaxWidth()) {
                 if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
-                else if (minutes < 5) toast(ctx, "Type a limit of at least 5 min")
+                else if (minutes < 5) toast(ctx, "Pick a limit of at least 5 min")
                 else {
                     val m = Prefs.limits(ctx); m[pkg!!] = minutes; Prefs.setLimits(ctx, m)
                     val om = Prefs.openLimits(ctx)
@@ -647,10 +714,6 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var sleep by remember {
         mutableStateOf(existing != null && isSleepRoutineUi(ctx, existing))
     }
-    var windDown by remember {
-        mutableStateOf(existing?.let { WindDown.isForRoutine(ctx, it) }
-            ?: WindDown.isEnabled(ctx))
-    }
     var confirmOverlap by remember { mutableStateOf(false) }
     LaunchedEffect(start, end, days) { confirmOverlap = false }
     val totalMin = if (end > start) end - start else end + 1440 - start
@@ -667,11 +730,29 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             T(if (existing == null) "New routine" else "Edit routine", 20, Ocean.Text, true)
             Spacer(Modifier.height(12.dp))
             RoundedField("Routine name", name) { name = it }
-            Spacer(Modifier.height(10.dp))
-            WaveTimeRow("Start", start) { start = it }
             Spacer(Modifier.height(8.dp))
-            WaveTimeRow("End", end) { end = it }
-            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Study", "Sleep", "Coaching").forEach { chip ->
+                    val sel = name.trim().equals(chip, ignoreCase = true)
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable {
+                            name = chip
+                            if (chip == "Sleep") sleep = true
+                            else if (existing == null) sleep = false
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)) {
+                        T(chip, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { WaveTimeRow("Start", start) { start = it } }
+                Box(Modifier.weight(1f)) { WaveTimeRow("End", end) { end = it } }
+            }
+            Spacer(Modifier.height(8.dp))
             T("Total ${fmtMin(totalMin)}" + if (end <= start) " · ends next day" else "",
                 13, Ocean.Orange, true)
             if (start == end) T("Start and end cannot be the same time.", 12, Ocean.DeepOrange, true)
@@ -693,13 +774,9 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 }
             }
             Spacer(Modifier.height(6.dp))
-            T(if (sleep) "No Bag, no Home — fully blocked. Key: 1h, 2/week (Reels/Website stay blocked)."
-              else "Bag apps stay usable. Home blocks within 1 second.",
+            T(if (sleep) "No Bag, no Home — fully blocked."
+              else "Bag apps stay usable.",
                 12, Ocean.Muted)
-            if (sleep) {
-                Spacer(Modifier.height(6.dp))
-                WindDownRow(windDown) { windDown = it }
-            }
             Spacer(Modifier.height(10.dp))
             T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -729,7 +806,6 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 else { sleepIds.remove(r.id.toString()); nonSleepIds.add(r.id.toString()) }
                 Prefs.setSet(ctx, "sleepRoutineIds", sleepIds)
                 Prefs.setSet(ctx, "nonSleepRoutineIds", nonSleepIds)
-                if (sleep) WindDown.setForRoutine(ctx, r.id, windDown)
                 onDone()
             }
             if (confirmOverlap) {

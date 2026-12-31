@@ -2,7 +2,10 @@ package com.miskatul.blockon
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.Activity
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -36,12 +39,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Shield
@@ -87,11 +88,10 @@ import kotlin.math.sqrt
  *
  * Coordinator wiring summary (details in each section):
  *  - Services.kt showBlock(): BlockAttempts.recordBlockAttempt(this, key, reason)
- *  - Shield tab: ShieldHealthCard(), SmartSuggestionCard(), WindDownCard()
+ *  - Shield tab: ShieldHealthCard(), SmartSuggestionCard()
  *  - Stats tab: FocusScoreCard(), BlockAttemptsCard(), StreakFreezeCard(),
  *    MonthlyReportCard(), FriendChallengeCard()
  *  - Settings: MorningReportRow(), RevisionReminderRow(), FlipToFocusRow()
- *  - Routine editor: WindDownRow(...) + WindDown.setForRoutine(...)
  *  - Study/task finish: RevisionReminder.schedule(...)
  *  - BlockOnReceiver boot branch + MainActivity onCreate: Features433.onBoot/onAppOpen
  *  - AndroidManifest: QuickFocusTileService (QuickTile.kt),
@@ -406,15 +406,30 @@ object ShieldHealth {
     /** Open the fix screen; fall back to BlockOn's app-info page on
      *  OEMs that hide the direct screen. */
     fun openFix(c: Context, item: ShieldHealthItem) {
-        try {
-            c.startActivity(item.fixIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            try {
-                c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + c.packageName))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) { toast(c, "Open Settings to fix ${item.label}") }
+        // Uninstall protection uses the exact flow Settings/onboarding
+        // use (openPermission index 6): it launches the device-admin
+        // add screen from the Activity with no NEW_TASK flag (that
+        // flag makes some OEMs silently finish it — the old Shield
+        // Fix button appeared to do nothing) and falls back to
+        // Security settings itself.
+        val activity = generateSequence(c) {
+            (it as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<Activity>().firstOrNull()
+        if (item.id == "deviceAdmin") {
+            openPermission(activity ?: c, 6)
+            return
         }
+        // No resolveActivity() gate: package-visibility filtering can
+        // report a Settings screen as unresolvable even though
+        // startActivity would open it fine.
+        fun launch(intent: Intent): Boolean = try {
+            if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            (activity ?: c).startActivity(intent); true
+        } catch (_: Exception) { false }
+        if (launch(Intent(item.fixIntent))) return
+        if (!launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + c.packageName))))
+            toast(c, "Open Settings to fix ${item.label}")
     }
 }
 
@@ -434,8 +449,7 @@ object ShieldHealth {
             if (missing.isEmpty()) "Shield healthy" else "Shield needs fixing",
             "$okCount/${items.size}")
         if (missing.isEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            T("All permissions on.", 12, Ocean.Muted)
+            // Healthy: title line only, nothing else to read.
         } else {
             Spacer(Modifier.height(6.dp))
             missing.forEach { item ->
@@ -1102,6 +1116,41 @@ object SmartSuggestion {
         return day > cutoff
     }
 
+    /** Today's foreground opens per package from UsageStats events,
+     *  the same source as screen time, so the two never disagree
+     *  (the accessibility counter misses opens from before BlockOn
+     *  was installed / its service was on). */
+    private fun usageOpensToday(c: Context): Map<String, Int> {
+        if (!Perms.usage(c)) return emptyMap()
+        val usm = try { c.getSystemService(UsageStatsManager::class.java) }
+            catch (_: Exception) { null } ?: return emptyMap()
+        val start = f433DayStart(System.currentTimeMillis())
+        val counts = mutableMapOf<String, Int>()
+        var current = ""
+        try {
+            val events = usm.queryEvents(start, System.currentTimeMillis())
+            val e = UsageEvents.Event(); var guard = 0
+            while (events.hasNextEvent() && guard++ < 300000) {
+                events.getNextEvent(e)
+                val pkg = e.packageName ?: continue
+                if (pkg.isEmpty()) continue
+                when (e.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND,
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        if (pkg != current) {
+                            current = pkg
+                            counts[pkg] = (counts[pkg] ?: 0) + 1
+                        }
+                    }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND,
+                    UsageEvents.Event.ACTIVITY_PAUSED ->
+                        if (pkg == current) current = ""
+                }
+            }
+        } catch (_: Exception) {}
+        return counts
+    }
+
     /** Call off the main thread (screen time query). */
     fun find(c: Context): LimitSuggestion? {
         val screenMin = mutableMapOf<String, Int>()
@@ -1115,6 +1164,8 @@ object SmartSuggestion {
                 "opens_" + Prefs.dayKey(System.currentTimeMillis()), "{}"))
             opens.keys().forEach { candidates.add(it) }
         } catch (_: Exception) {}
+        val usageOpens = usageOpensToday(c)
+        candidates.addAll(usageOpens.keys)
         val limits = Prefs.limits(c)
         val bag = Prefs.bag(c)
         var best: LimitSuggestion? = null
@@ -1124,7 +1175,7 @@ object SmartSuggestion {
             if (Apps.isLauncher(c, pkg) || Apps.isKeyboard(c, pkg) ||
                 Apps.isSystemSafe(c, pkg) || Apps.isEscapePackage(pkg)) continue
             if (isDismissed(c, pkg)) continue
-            val opens = Prefs.opensToday(c, pkg)
+            val opens = maxOf(Prefs.opensToday(c, pkg), usageOpens[pkg] ?: 0)
             val mins = screenMin[pkg] ?: 0
             if (opens < 20 && mins < 60) continue
             val score = opens + mins / 5.0
@@ -1177,20 +1228,21 @@ object SmartSuggestion {
     val s = suggestion
     if (s == null || hidden) return
     OceanCard {
-        F433Title(Icons.Filled.Lightbulb, "Smart suggestion")
-        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(s.pkg, 40); Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 T(s.label, 15, Ocean.Text, true)
-                T("Opened ${s.opensToday} times today" +
-                    (if (s.screenMinToday > 0) " · ${fmtMin(s.screenMinToday)}" else ""),
-                    12, Ocean.Muted)
+                T(when {
+                    s.opensToday > 0 -> "Opened ${s.opensToday} times today" +
+                        (if (s.screenMinToday > 0) " · ${fmtMin(s.screenMinToday)}" else "")
+                    s.screenMinToday > 0 -> "Used ${fmtMin(s.screenMinToday)} today"
+                    else -> "Used a lot today"
+                }, 12, Ocean.Muted)
                 T("Set a ${fmtMin(s.suggestedLimitMin)} daily limit?",
                     13, Ocean.Orange, true)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryBtn("Set limit", Modifier.weight(1f)) {
                 if (SmartSuggestion.accept(ctx, s, onAccept)) {
@@ -1200,139 +1252,6 @@ object SmartSuggestion {
             GhostBtn("Not now", Modifier.weight(1f), Ocean.Orange) {
                 SmartSuggestion.dismiss(ctx, s.pkg); hidden = true
             }
-        }
-    }
-}
-
-// =====================================================================
-// 8) Wind-down mode
-// =====================================================================
-
-/**
- * In the 30 minutes before a Sleep routine starts, app limits get
- * tighter step by step: 75% -> 50% -> 25% of the normal limit
- * (never below 5 min). Global toggle, with a per-routine override
- * from the routine editor.
- *
- * Integration (enforcement lives in Services.kt, not here):
- *  - enforce() daily-limit check: compare used time against
- *    WindDown.effectiveLimitMin(this, pkg, limit) instead of limit,
- *    and the open-count check against effectiveOpenLimit(...).
- *  - BlockerHeartbeat.backupEnforce(): same swap for its limit check.
- *  - Cycle pause length is inside Prefs.cycleTick; to lengthen it in
- *    wind-down, Data.kt cyclePauseMinFor can return
- *    WindDown.effectiveCyclePauseMin(c, base). Without that one-line
- *    hook the daily cap still tightens via enforce() — only the
- *    pause length stays normal.
- */
-object WindDown {
-    const val WINDOW_MIN = 30
-
-    fun isEnabled(c: Context) = Prefs.getBool(c, "f433_windDownOn", false)
-    fun setEnabled(c: Context, on: Boolean) = Prefs.setBool(c, "f433_windDownOn", on)
-
-    /** Per-routine override: explicit on/off sets win over the global. */
-    fun setForRoutine(c: Context, routineId: Long, on: Boolean) {
-        val onIds = Prefs.getSet(c, "f433_windDownRoutineIds")
-        val offIds = Prefs.getSet(c, "f433_windDownOffIds")
-        if (on) { onIds.add(routineId.toString()); offIds.remove(routineId.toString()) }
-        else { onIds.remove(routineId.toString()); offIds.add(routineId.toString()) }
-        Prefs.setSet(c, "f433_windDownRoutineIds", onIds)
-        Prefs.setSet(c, "f433_windDownOffIds", offIds)
-    }
-
-    fun isForRoutine(c: Context, r: Routine): Boolean = when {
-        r.id.toString() in Prefs.getSet(c, "f433_windDownRoutineIds") -> true
-        r.id.toString() in Prefs.getSet(c, "f433_windDownOffIds") -> false
-        else -> isEnabled(c) && Prefs.isSleepRoutine(c, r)
-    }
-
-    /** Next Sleep routine (wind-down enabled) and when it starts. */
-    fun nextSleep(c: Context, nowMs: Long = System.currentTimeMillis()):
-            Pair<Routine, Long>? =
-        Prefs.routines(c)
-            .filter { it.on && Prefs.isSleepRoutine(c, it) && isForRoutine(c, it) }
-            .mapNotNull { r ->
-                val at = Prefs.nextRoutineEdge(r, true, nowMs)
-                if (at > nowMs) r to at else null
-            }
-            .minByOrNull { it.second }
-
-    /** Minutes until Sleep starts, only inside the wind-down window. */
-    fun minutesToSleep(c: Context, nowMs: Long = System.currentTimeMillis()): Int? {
-        if (Prefs.sleepRoutineActiveNow(c) != null) return null // already sleeping
-        val (_, at) = nextSleep(c, nowMs) ?: return null
-        val mins = ((at - nowMs + 59999) / 60000).toInt()
-        return if (mins in 1..WINDOW_MIN) mins else null
-    }
-
-    fun isActive(c: Context, nowMs: Long = System.currentTimeMillis()): Boolean =
-        minutesToSleep(c, nowMs) != null
-
-    /** 1.0 normally; 0.75 / 0.5 / 0.25 as Sleep gets closer. */
-    fun factor(c: Context, nowMs: Long = System.currentTimeMillis()): Double =
-        when (val m = minutesToSleep(c, nowMs)) {
-            null -> 1.0
-            else -> when {
-                m > 20 -> 0.75
-                m > 10 -> 0.5
-                else -> 0.25
-            }
-        }
-
-    fun effectiveLimitMin(c: Context, pkg: String, baseLimitMin: Int): Int {
-        if (baseLimitMin <= 0 || pkg in Prefs.bag(c)) return baseLimitMin
-        val f = factor(c)
-        if (f >= 1.0) return baseLimitMin
-        return (baseLimitMin * f).roundToInt().coerceIn(5, baseLimitMin)
-    }
-
-    fun effectiveOpenLimit(c: Context, pkg: String, baseOpenLimit: Int): Int {
-        if (baseOpenLimit <= 0 || pkg in Prefs.bag(c)) return baseOpenLimit
-        val f = factor(c)
-        if (f >= 1.0) return baseOpenLimit
-        return (baseOpenLimit * f).roundToInt().coerceIn(3, baseOpenLimit)
-    }
-
-    fun effectiveCyclePauseMin(c: Context, basePauseMin: Int): Int =
-        if (isActive(c)) basePauseMin * 2 else basePauseMin
-
-    /** True when [pkg] has already used up its tightened allowance. */
-    fun shouldBlockNow(c: Context, pkg: String): Boolean {
-        if (!isActive(c) || pkg == c.packageName || pkg in Prefs.bag(c)) return false
-        if (Apps.isSystemSafe(c, pkg) || Apps.isLauncher(c, pkg) ||
-            Apps.isKeyboard(c, pkg) || CallGuard.isCallScreen(c, pkg)) return false
-        val limit = Prefs.limits(c)[pkg] ?: return false
-        val used = Apps.usageTodayMs(c, pkg)
-        return used >= 0 && used >= effectiveLimitMin(c, pkg, limit) * 60000L
-    }
-}
-
-/** Routine-editor toggle row (pure UI; editor saves via setForRoutine). */
-@Composable fun WindDownRow(checked: Boolean, onChange: (Boolean) -> Unit) {
-    F433SwitchRow("Wind-down", "Limits get tighter 30 min before Sleep",
-        checked, onChange)
-}
-
-/** Shield card: global toggle + tonight's status. */
-@Composable fun WindDownCard(refresh: Int = 0) {
-    val ctx = LocalContext.current
-    var resumeTick by remember { mutableStateOf(0) }
-    OnResumeEffect { resumeTick++ }
-    var on by remember(refresh, resumeTick) { mutableStateOf(WindDown.isEnabled(ctx)) }
-    val mins = remember(refresh, resumeTick, on) { WindDown.minutesToSleep(ctx) }
-    val next = remember(refresh, resumeTick, on) { WindDown.nextSleep(ctx) }
-    OceanCard {
-        F433Title(Icons.Filled.Bedtime, "Wind-down",
-            if (mins != null) "On · ${mins}m" else "")
-        Spacer(Modifier.height(4.dp))
-        F433SwitchRow("Wind-down mode",
-            when {
-                mins != null -> "Sleep in $mins min · limits tighter now"
-                next != null -> "Sleep ${next.first.name} at ${clock(next.second)}"
-                else -> "Needs a Sleep routine"
-            }, on) {
-            on = it; WindDown.setEnabled(ctx, it)
         }
     }
 }

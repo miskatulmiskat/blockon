@@ -245,7 +245,13 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                 "Stops BlockOn being uninstalled during focus. You can switch it off here any time outside a session.")
     }
-    try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {
+    // Device-admin add screen silently finishes on some OEMs when
+    // launched with FLAG_ACTIVITY_NEW_TASK; launch it directly.
+    try {
+        if (index != 6 || ctx !is android.app.Activity)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+    } catch (_: Exception) {
         try {
             val fallback = when (index) {
                 5 -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -261,7 +267,8 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     val ctx = LocalContext.current
     var bag by remember { mutableStateOf(Prefs.bag(ctx)) }
     var query by remember { mutableStateOf("") }
-    val apps = remember { Apps.launchable(ctx) }
+    // Most-used today first, with today's usage beside the name.
+    val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     val phone = Apps.defaultPhone(ctx)
     // Commit synchronously (not apply): select + Done must persist even
     // if the process dies right after, and Dive re-reads on close.
@@ -308,14 +315,21 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     Spacer(Modifier.height(8.dp))
     val debounced = rememberDebounced(query)
     val shown = remember(debounced, apps, bag) {
-        apps.filter { it.label.contains(debounced, true) && it.pkg !in bag && it.pkg != phone }.take(30)
+        apps.filter { it.first.label.contains(debounced, true) &&
+            it.first.pkg !in bag && it.first.pkg != phone }.take(30)
     }
-    shown.forEach { app ->
+    shown.forEach { (app, usageMs) ->
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
             else saveBag((bag + app.pkg).toMutableSet())
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp)); T(app.label, 16, modifier = Modifier.weight(1f)); T("+ Add", 14, Ocean.DeepOrange, true)
+            AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T(app.label, 16)
+                val u = usageTodayLabel(usageMs)
+                if (u.isNotEmpty()) T(u.removePrefix(" · "), 12, Ocean.Orange, true)
+            }
+            T("+ Add", 14, Ocean.DeepOrange, true)
         }
         Spacer(Modifier.height(6.dp))
     }

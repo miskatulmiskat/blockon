@@ -606,8 +606,7 @@ object Prefs {
     fun cycleUseMinFor(c: Context, key: String) =
         if (key == "reels") reelsCycleUseMin(c) else appCycleUseMin(c)
     fun cyclePauseMinFor(c: Context, key: String) =
-        WindDown.effectiveCyclePauseMin(c,
-            if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c))
+        if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c)
     fun cycleCapMinFor(c: Context, key: String): Int =
         if (key == "reels") reelsCycleCapMin(c)
         else limits(c)[key.removePrefix("app:")]?.coerceIn(1, 5940) ?: 60
@@ -1896,6 +1895,37 @@ object Apps {
             usageCache[pkg] = nowMs to v
         }
         return v
+    }
+    /** Today's foreground ms for every package, one UsageStats query
+     *  (app pickers sort most-used first). Empty when Usage access is
+     *  off — pickers then keep their alphabetical order, no fake 0s. */
+    fun usageTodayByPkg(c: Context): Map<String, Long> {
+        if (!Perms.usage(c)) return emptyMap()
+        return try {
+            val usm = c.getSystemService(UsageStatsManager::class.java)
+                ?: return emptyMap()
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            val out = mutableMapOf<String, Long>()
+            usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY,
+                cal.timeInMillis, System.currentTimeMillis())
+                .forEach { st ->
+                    if (st.totalTimeInForeground > 0)
+                        out[st.packageName] = (out[st.packageName] ?: 0L) +
+                            st.totalTimeInForeground
+                }
+            out
+        } catch (_: Exception) { emptyMap() }
+    }
+    /** [apps] most-used-today first (ties alphabetical), each paired
+     *  with today's foreground ms (0 = unused today / no access). */
+    fun byUsageToday(c: Context, apps: List<AppInfo>): List<Pair<AppInfo, Long>> {
+        val usage = usageTodayByPkg(c)
+        return apps.map { it to (usage[it.pkg] ?: 0L) }
+            .sortedWith(compareByDescending<Pair<AppInfo, Long>> { it.second }
+                .thenBy { it.first.label.lowercase() })
     }
     // ---- Screen time (Stats) ----
     // Real foreground time from UsageEvents pairs, cached for a

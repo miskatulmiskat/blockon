@@ -4,12 +4,15 @@ Free native Android (Kotlin, Jetpack Compose) app blocker + study timer for stud
 
 Website: https://blockon.pages.dev · Download: https://github.com/miskatulmiskat/blockon/releases/latest/download/blockon.apk · Developer: Miskatul Islam Miskat (https://miskatulmiskat.pages.dev)
 
-## Version 4.33.0
+## Version 4.34.0
 
-Task section + 12 selected features, theme unchanged (same dark/orange premium). See `UPGRADE-NOTES.md`.
+Cleanup, theme unchanged (same dark/orange premium). See `UPGRADE-NOTES.md`.
+
+- **Simpler screens** — Wind-down removed. Shield: Routines + App limits first, Websites/Reels/10-second pause under "More". New routine: compact Start/End buttons, tap for the time picker (any custom time), quick name chips. Add app limit: 30m/1h/2h presets + Custom, open-count under "More options". New task: name, type and time first, the rest under "More options". App pickers list most-used-today first with today's usage.
+- **Fixes** — Shield health "Uninstall protection" Fix opens the device-admin screen. Reels/Shorts Always block → Cycle switches instantly (no 5-minute wait; turning Reels blocking off still waits).
 
 - **Task (new tab)** — Focus · Task · Shield · Stats. Study tasks start a strict Focus session from the play button and bank the studied minutes; life tasks (Shower, Coaching with leave-time reminder + bag checklist) tick off with reminders; count tasks (Drink water x/8, +1). Top 3 pin, subtasks, carry-over, Today/Upcoming/Done, morning/day/evening/night groups, swipe complete/delete with undo. Important tasks alert full-screen for 20 seconds (Done / Snooze 5 min / Skip), then fall back to a notification; alert level is per task and never breaks a Focus/Shield lock. Study tasks create 1/3/7-day revision tasks.
-- **Also new** — block-attempts stats, Quick Settings tile, Shield health check, revision + morning report notifications, monthly report, smart limit suggestion, wind-down before Sleep, flip-to-focus, focus score, monthly streak freeze, offline friend challenge code.
+- **Also new** — block-attempts stats, Quick Settings tile, Shield health check, revision + morning report notifications, monthly report, smart limit suggestion, flip-to-focus, focus score, monthly streak freeze, offline friend challenge code.
 
 - **Focus (one section)** — Timer / Pomodoro / Stopwatch, always strict, no pause, no early end. Only Bag apps (Phone + up to 4) open during a session; Home/Back/Recents/split-screen return to the focus page, with a floating back-to-focus pill over Bag apps
 - **Start Study** — permanent focus page until Stop studying; study keeps counting across kill/reboot (timestamp-based), floating time pill over other apps
