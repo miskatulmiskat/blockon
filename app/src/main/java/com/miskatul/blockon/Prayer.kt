@@ -89,9 +89,45 @@ object Prayer {
     }
     /** Lock window: from prayer time, max 45 minutes. */
     fun lockEnd(c: Context) = Prefs.getLong(c, "prayerLockEnd")
-    fun locked(c: Context) = on(c) &&
-        System.currentTimeMillis() < lockEnd(c) &&
-        Prefs.getStr(c, "prayerDoneKey") != Prefs.getStr(c, "prayerLockKey")
+    fun locked(c: Context): Boolean {
+        if (!on(c)) return false
+        val now = System.currentTimeMillis()
+        if (now < Prefs.getLong(c, "prayerSnoozeUntil")) return false
+        if (now >= lockEnd(c)) {
+            // Auto-release (sunrise/next-prayer window passed):
+            // missed recorded, phone never trapped all day.
+            val k = Prefs.getStr(c, "prayerLockKey")
+            if (k.isNotBlank() && Prefs.getStr(c, "prayerDoneKey") != k)
+                Prefs.setStr(c, "prayerMissedKey", k)
+            return false
+        }
+        return Prefs.getStr(c, "prayerDoneKey") !=
+            Prefs.getStr(c, "prayerLockKey")
+    }
+    fun snoozesLeft(c: Context) =
+        (3 - Prefs.getInt(c, "prayerSnoozeCount")).coerceIn(0, 3)
+    fun snooze(c: Context): Boolean {
+        if (snoozesLeft(c) <= 0) return false
+        Prefs.setInt(c, "prayerSnoozeCount",
+            Prefs.getInt(c, "prayerSnoozeCount") + 1)
+        Prefs.setLong(c, "prayerSnoozeUntil",
+            System.currentTimeMillis() + 5 * 60000L)
+        // Extend lock window so it re-locks after snooze.
+        if (lockEnd(c) < System.currentTimeMillis() + 6 * 60000L)
+            Prefs.setLong(c, "prayerLockEnd",
+                System.currentTimeMillis() + 20 * 60000L)
+        val am = c.getSystemService(AlarmManager::class.java)
+        val pi = PendingIntent.getBroadcast(c, 9210,
+            Intent(c, PrayerReceiver::class.java)
+                .setAction("com.miskatul.blockon.PRAYER_SNOOZE")
+                .putExtra("idx", -1),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            am?.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + 5 * 60000L, pi)
+        } catch (_: Exception) {}
+        return true
+    }
     fun currentName(c: Context) =
         Prefs.getStr(c, "prayerLockName").ifBlank { "Namaz" }
 
@@ -149,6 +185,8 @@ object Prayer {
         if (!on(c) || !prayerOn(c, i)) { scheduleAll(c); return }
         val key = Prefs.dayKey(System.currentTimeMillis()) + "-$i"
         Prefs.setStr(c, "prayerLockKey", key)
+        Prefs.setInt(c, "prayerSnoozeCount", 0)
+        Prefs.setLong(c, "prayerSnoozeUntil", 0)
         Prefs.setStr(c, "prayerLockName", nameBnToday(i))
         Prefs.setLong(c, "prayerLockEnd",
             System.currentTimeMillis() + 45 * 60000L)
@@ -198,7 +236,9 @@ object Prayer {
 
 class PrayerReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
-        Prayer.fire(c, intent.getIntExtra("idx", 0))
+        val idx = intent.getIntExtra("idx", 0)
+        if (idx < 0) { if (Prayer.locked(c)) Prayer.showLock(c) }
+        else Prayer.fire(c, idx)
     }
 }
 
@@ -218,7 +258,7 @@ class PrayerLockActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 BackHandler { }
-                PrayerLockScreen { Prayer.confirmDone(this); finish() }
+                PrayerLockScreen(onDone = { Prayer.confirmDone(this); finish() }, onExit = { finish() })
             }
         }
     }
@@ -229,7 +269,7 @@ class PrayerLockActivity : ComponentActivity() {
 }
 
 @Composable
-fun PrayerLockScreen(onDone: () -> Unit) {
+fun PrayerLockScreen(onDone: () -> Unit, onExit: () -> Unit = onDone) {
     val ctx = LocalContext.current
     val name = remember { Prayer.currentName(ctx) }
     val verse = remember {
@@ -259,7 +299,7 @@ fun PrayerLockScreen(onDone: () -> Unit) {
         while (true) {
             left = (Prayer.lockEnd(ctx) - System.currentTimeMillis())
                 .coerceAtLeast(0)
-            if (left <= 0) { onDone(); break }
+            if (left <= 0) { onExit(); break }
             delay(1000)
         }
     }
@@ -333,6 +373,18 @@ fun PrayerLockScreen(onDone: () -> Unit) {
                     fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(14.dp))
+            val snoozes = Prayer.snoozesLeft(ctx)
+            if (snoozes > 0) {
+                Box(Modifier.clip(RoundedCornerShape(999.dp))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { if (Prayer.snooze(ctx)) onExit() }
+                    .padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    androidx.compose.material3.Text(
+                        "Snooze 5 min · $snoozes",
+                        color = Ocean.Muted, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             androidx.compose.material3.Text(
                 "%d:%02d".format(left / 60000, (left / 1000) % 60),
                 color = Ocean.Muted, fontSize = 13.sp)
@@ -342,7 +394,7 @@ fun PrayerLockScreen(onDone: () -> Unit) {
         if (keys > 0) {
             var keyHold by remember { mutableStateOf(false) }
             LaunchedEffect(keyHold) {
-                if (keyHold) { delay(3000); if (keyHold && Prayer.useKey(ctx)) onDone() }
+                if (keyHold) { delay(3000); if (keyHold && Prayer.useKey(ctx)) onExit() }
             }
             Box(Modifier.align(Alignment.TopEnd).padding(20.dp)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
