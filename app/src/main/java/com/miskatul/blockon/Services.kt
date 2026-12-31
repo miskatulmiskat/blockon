@@ -143,7 +143,7 @@ object BlockerHeartbeat {
                             .putExtra("dateKey",
                                 Prefs.getStr(c, "taskLockDateKey"))
                             .putExtra("firedAtMs",
-                                Prefs.taskLockUntilMs(c) - 30000L)
+                                Prefs.taskLockFiredAtMs(c).takeIf { it > 0 } ?: System.currentTimeMillis())
                     pausePkg.isNotEmpty() ->
                         Intent(c, PauseActivity::class.java)
                             .putExtra("pkg", pausePkg)
@@ -505,7 +505,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             startActivity(Intent(this, TaskAlertActivity::class.java)
                 .putExtra("taskId", Prefs.getStr(this, "taskLockTaskId"))
                 .putExtra("dateKey", Prefs.getStr(this, "taskLockDateKey"))
-                .putExtra("firedAtMs", Prefs.taskLockUntilMs(this) - 30000L)
+                .putExtra("firedAtMs", Prefs.taskLockFiredAtMs(this).takeIf { it > 0 } ?: System.currentTimeMillis())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -2112,6 +2112,7 @@ class BlockOnReceiver : BroadcastReceiver() {
             "rearm" -> {
                 Prefs.scheduleRoutines(c); TaskScheduler.scheduleAll(c)
                 Prayer.scheduleAll(c); Pinned.onBoot(c); Features433.onBoot(c)
+                Habit.scheduleCheckIn(c)
                 Prefs.scheduleRearm(c); FocusService.syncGuard(c)
                 BlockerHeartbeat.backupEnforce(c, force = true)
             }

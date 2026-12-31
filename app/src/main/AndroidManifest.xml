@@ -65,5 +65,6 @@
  </service>
  <provider android:name="androidx.core.content.FileProvider" android:authorities="com.miskatul.blockon.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
   <receiver android:name=".PrayerReceiver" android:exported="false"/>
+ <receiver android:name=".HabitCheckInReceiver" android:exported="false"/>
 </application>
 </manifest>

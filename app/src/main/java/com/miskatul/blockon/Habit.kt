@@ -74,6 +74,9 @@ data class HabitEntry(
     val missionDays: Int = 7,
     val achievedMissions: Set<Int> = emptySet(),
     val claimedKeys: Set<String> = emptySet(),
+    /** Timer counts only after the user turns it on himself.
+     *  Absent in old saves = true, so existing streaks keep running. */
+    val running: Boolean = true,
 )
 data class HabitPast(val days: Long, val reason: String, val atMs: Long)
 
@@ -155,7 +158,8 @@ object Habit {
                     achievedMissions = (0 until ach.length())
                         .map { ach.optInt(it) }.filter { it in MISSION_DAYS }.toSet(),
                     claimedKeys = (0 until clm.length())
-                        .map { clm.optString(it) }.filter { it.isNotEmpty() }.toSet())
+                        .map { clm.optString(it) }.filter { it.isNotEmpty() }.toSet(),
+                    running = o.optBoolean("run", true))
             }
         } catch (e: Exception) {
             Prefs.quarantine(c, KEY, raw); emptyList()
@@ -181,7 +185,7 @@ object Habit {
                 .put("total", h.totalMs).put("rel", h.relapses)
                 .put("won", h.urgesWon).put("chk", chk).put("hist", hist)
                 .put("cel", h.celebrated).put("mission", h.missionDays)
-                .put("ach", ach).put("clm", clm))
+                .put("ach", ach).put("clm", clm).put("run", h.running))
         }
         Prefs.setStr(c, KEY, a.toString())
     }
@@ -191,12 +195,21 @@ object Habit {
             id = System.currentTimeMillis().toString(36) +
                 (0..9999).random().toString(),
             name = name.trim().take(40).ifEmpty { "Habit" },
-            startMs = System.currentTimeMillis())
+            startMs = System.currentTimeMillis(), running = false)
         save(c, all(c) + h); return h
     }
 
     @Synchronized fun update(c: Context, h: HabitEntry) =
         save(c, all(c).map { if (it.id == h.id) h else it })
+
+    /** User turns the timer on himself: counting starts now. */
+    @Synchronized fun startTimer(c: Context, id: String) {
+        save(c, all(c).map {
+            if (it.id == id && !it.running)
+                it.copy(running = true, startMs = System.currentTimeMillis())
+            else it })
+        scheduleCheckIn(c)
+    }
 
     @Synchronized fun delete(c: Context, id: String) =
         save(c, all(c).filter { it.id != id })
@@ -206,8 +219,9 @@ object Habit {
         val now = System.currentTimeMillis()
         save(c, all(c).map { h ->
             if (h.id != id) h else {
-                val ran = (now - h.startMs).coerceAtLeast(0)
-                h.copy(startMs = now,
+                val ran = if (h.running)
+                    (now - h.startMs).coerceAtLeast(0) else 0L
+                h.copy(startMs = now, running = false,
                     bestMs = maxOf(h.bestMs, ran),
                     totalMs = h.totalMs + ran,
                     relapses = h.relapses + 1,
@@ -230,12 +244,45 @@ object Habit {
             if (it.id == id) it.copy(checkIns = it.checkIns + today) else it })
     }
 
+    fun elapsedMs(h: HabitEntry, now: Long = System.currentTimeMillis()): Long =
+        if (h.running) (now - h.startMs).coerceAtLeast(0) else 0L
     fun daysOf(h: HabitEntry, now: Long = System.currentTimeMillis()): Long =
-        ((now - h.startMs).coerceAtLeast(0)) / 86400000
+        elapsedMs(h, now) / 86400000
     fun bestDays(h: HabitEntry, now: Long = System.currentTimeMillis()): Long =
-        maxOf(h.bestMs, (now - h.startMs).coerceAtLeast(0)) / 86400000
+        maxOf(h.bestMs, elapsedMs(h, now)) / 86400000
     fun totalDays(h: HabitEntry, now: Long = System.currentTimeMillis()): Long =
-        (h.totalMs + (now - h.startMs).coerceAtLeast(0)) / 86400000
+        (h.totalMs + elapsedMs(h, now)) / 86400000
+
+    // ---- daily check-in notification (9 PM) ----
+    const val CHECKIN_ACTION = "com.miskatul.blockon.HABIT_CHECKIN"
+    fun scheduleCheckIn(c: Context) {
+        val pi = android.app.PendingIntent.getBroadcast(c, 9106,
+            Intent(c, HabitCheckInReceiver::class.java)
+                .setAction(CHECKIN_ACTION),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                android.app.PendingIntent.FLAG_IMMUTABLE)
+        val am = c.getSystemService(android.app.AlarmManager::class.java)
+            ?: return
+        if (all(c).none { it.running }) { try { am.cancel(pi) } catch (_: Exception) {}; return }
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 21); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis())
+                add(Calendar.DATE, 1)
+        }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                !am.canScheduleExactAlarms())
+                am.setAndAllowWhileIdle(
+                    android.app.AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            else am.setExactAndAllowWhileIdle(
+                android.app.AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+        } catch (_: Exception) {
+            try { am.setAndAllowWhileIdle(
+                android.app.AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            } catch (_: Exception) {}
+        }
+    }
 
     // ---- optional PIN privacy (salted hash, never plain) ----
     fun pinOn(c: Context) = Prefs.getStr(c, "habitPinHash").isNotEmpty()
@@ -265,6 +312,7 @@ object Habit {
 }
 
 private fun streakLabel(h: HabitEntry, now: Long): String {
+    if (!h.running) return "Start"
     val ms = (now - h.startMs).coerceAtLeast(0)
     val d = ms / 86400000
     val hr = (ms % 86400000) / 3600000
@@ -426,7 +474,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             }
         }
         val idx = maxOf(Habit.badgeIndex(days), Habit.missionLevel(h))
-        val ms = (now - h.startMs).coerceAtLeast(0)
+        val ms = Habit.elapsedMs(h, now)
         val hr = (ms % 86400000) / 3600000
         val min = (ms % 3600000) / 60000
         val sec = (ms % 60000) / 1000
@@ -449,8 +497,15 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             Spacer(Modifier.height(2.dp))
             T("Day $days", 32, Ocean.Text, true)
             T("${hr}h ${min}m ${sec}s", 18, Ocean.Orange, true)
-            T("Started " + SimpleDateFormat("d MMM yyyy · h:mm a", Locale.US)
-                .format(Date(h.startMs)), 12, Ocean.Muted)
+            if (h.running) T("Started " +
+                SimpleDateFormat("d MMM yyyy · h:mm a", Locale.US)
+                    .format(Date(h.startMs)), 12, Ocean.Muted)
+        }
+        if (!h.running) {
+            Spacer(Modifier.height(16.dp))
+            PrimaryBtn("Start timer", Modifier.fillMaxWidth()) {
+                Habit.startTimer(ctx, h.id); tick++
+            }
         }
         Spacer(Modifier.height(18.dp))
         // ---- Mission card: pick a target, claim it, armor upgrades ----
@@ -693,8 +748,8 @@ private fun HabitCalendar(h: HabitEntry) {
                 } else {
                     val key = "%04d-%02d-%02d".format(year, month + 1, dayNum)
                     val clean = key in h.checkIns ||
-                        (key >= TaskDates.keyOf(h.startMs) && key <= todayKey &&
-                            key !in slipped)
+                        (h.running && key >= TaskDates.keyOf(h.startMs) &&
+                            key <= todayKey && key !in slipped)
                     val bad = key in slipped
                     Box(Modifier.weight(1f).aspectRatio(1f).clip(CircleShape)
                         .background(when {
@@ -763,5 +818,18 @@ class HabitUrgeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.clearUrgeLock(this); finish()
+    }
+}
+
+/** Daily 9 PM: "আজও clean?" for running habits not checked in. */
+class HabitCheckInReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(c: Context, intent: Intent?) {
+        val today = TaskDates.todayKey()
+        val due = Habit.all(c).filter { it.running && today !in it.checkIns }
+        if (due.isNotEmpty())
+            Notify.show(c, 9106, "আজও clean?",
+                due.joinToString(", ") { it.name } +
+                    " · Still clean today? Tap to check in.", high = true)
+        Habit.scheduleCheckIn(c)
     }
 }

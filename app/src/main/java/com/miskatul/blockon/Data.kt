@@ -192,15 +192,22 @@ object Prefs {
     // recreated activity all enforce the same remaining time and
     // auto-release at the same instant. Live state: never in backup.
     fun taskLockUntilMs(c: Context) = getLong(c, "taskLockUntilMs")
+    fun taskLockFiredAtMs(c: Context) = getLong(c, "taskLockFiredAtMs")
     fun taskLockActive(c: Context) =
         taskLockUntilMs(c) > System.currentTimeMillis()
-    fun setTaskLock(c: Context, taskId: String, dateKey: String, untilMs: Long) {
+    /** Lock-on task: focus holds until Done / Snooze / Skip —
+     *  no countdown release. [untilMs] is only a far safety cap
+     *  (12h) so a dead phone state can never trap forever. */
+    fun setTaskLock(c: Context, taskId: String, dateKey: String, untilMs: Long,
+                    firedAtMs: Long = System.currentTimeMillis()) {
         p(c).edit().putString("taskLockTaskId", taskId)
             .putString("taskLockDateKey", dateKey)
+            .putLong("taskLockFiredAtMs", firedAtMs)
             .putLong("taskLockUntilMs", untilMs).commit()
     }
     fun clearTaskLock(c: Context) {
         p(c).edit().remove("taskLockTaskId").remove("taskLockDateKey")
+            .remove("taskLockFiredAtMs")
             .putLong("taskLockUntilMs", 0).commit()
     }
     fun showerLockActive(c: Context) =

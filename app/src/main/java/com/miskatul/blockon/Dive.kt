@@ -537,9 +537,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 // readable size, Bag + HOLD reachable) instead of
                 // squashing/cutting Bag or the button. Tall screen:
                 // one page, no scroll, weight spacers centre it.
-                val small = maxHeight < 540.dp
+                val small = maxHeight < 620.dp
+                // Original smaller premium ring.
                 val dialSize = if (small) 220.dp.coerceAtMost(maxWidth - 24.dp)
-                    else (maxHeight - 262.dp).coerceIn(190.dp, 330.dp)
+                    else (maxHeight - 340.dp).coerceIn(190.dp, 264.dp)
                         .coerceAtMost(maxWidth - 24.dp)
                 val body: @Composable ColumnScope.() -> Unit = {
                     if (small) Spacer(Modifier.height(8.dp))
@@ -568,14 +569,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                     }
                     Spacer(Modifier.height(12.dp))
                     BagCard(launch = false, slot = 54, bagVersion = bagVersion + refresh) { showBag = true }
-                    if (small) {
-                        Spacer(Modifier.height(16.dp))
-                        HoldButton("HOLD TO FOCUS", 1, onShortTap = { toast(ctx, "Press and hold to start") }) { confirm = true }
-                        Spacer(Modifier.height(16.dp))
-                    } else {
-                        // Fixed clearance for the HOLD button below.
-                        Spacer(Modifier.height(90.dp))
-                    }
+                    // HOLD in the flow below Bag — never overlaps it.
+                    Spacer(Modifier.height(16.dp))
+                    HoldButton("HOLD TO FOCUS", 1, onShortTap = { toast(ctx, "Press and hold to start") }) { confirm = true }
+                    Spacer(Modifier.height(16.dp))
                 }
                 if (small) Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -585,10 +582,6 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 else Column(Modifier.fillMaxSize().padding(horizontal = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     content = body)
-                if (!small) Column(Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 18.dp).padding(bottom = 14.dp)) {
-                    HoldButton("HOLD TO FOCUS", 1, onShortTap = { toast(ctx, "Press and hold to start") }) { confirm = true }
-                }
             }
         }
     }
@@ -741,7 +734,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             val goalMinStudy = Prefs.getInt(ctx, "dailyGoalMin", 0)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
-                    val ringSize = minOf(maxWidth, maxHeight - 8.dp, 348.dp).coerceAtLeast(210.dp)
+                    val ringSize = minOf(maxWidth, maxHeight - 8.dp, 264.dp).coerceAtLeast(200.dp)
                     StudyRing(
                         phase = if (pomoPaused) "Paused" else if (pomoRunning) pomoPhase else "Focus",
                         time = "%02d:%02d".format(leftSec / 60, leftSec % 60),
@@ -1067,7 +1060,13 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
  *  track, orange-red arc, tick marks, drag knob, dark inner, wave. */
 @Composable private fun StudyRing(phase: String, time: String, sub: String,
                                 arcFrac: Float, waterFrac: Float, size: androidx.compose.ui.unit.Dp) {
-    val wavePhase = 0f
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(
+        label = "ringWave")
+    val wavePhase by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(2600,
+                easing = androidx.compose.animation.core.LinearEasing)),
+        label = "ringPhase")
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val ring = 16.dp.toPx(); val r = this.size.minDimension / 2 - ring; val inner = r - ring
@@ -1079,7 +1078,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                     Offset(center.x + (r + ring * 1.25f) * kotlin.math.cos(a), center.y + (r + ring * 1.25f) * kotlin.math.sin(a)), 3f, StrokeCap.Round)
             }
             clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, inner)) }) {
-                val level = waterFrac.coerceIn(0.08f, 0.9f)
+                val level = waterFrac.coerceIn(0.04f, 0.92f)
                 val top = center.y + inner - 2 * inner * level
                 val water = Path().apply {
                     moveTo(center.x - inner, center.y + inner); var x = center.x - inner
@@ -1243,7 +1242,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 // Today/Goal bar, Add time + Study Table, Start.
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        val ringSize = minOf(maxWidth, maxHeight - 8.dp, 348.dp).coerceAtLeast(210.dp)
+                        val ringSize = minOf(maxWidth, maxHeight - 8.dp, 264.dp).coerceAtLeast(200.dp)
                         val elapsedSec = studyElapsedMs / 1000
                         StudyRing(
                             phase = when {
@@ -1254,7 +1253,10 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                             time = fmtHms(elapsedSec),
                             sub = "",
                             arcFrac = (elapsedSec % 60) / 60f,
-                            waterFrac = goalFrac,
+                            // Wave rises as time grows: goal if set,
+                            // else one hour fills the ring.
+                            waterFrac = if (goalMin > 0) goalFrac
+                                else (elapsedSec / 3600f).coerceIn(0f, 1f),
                             size = ringSize)
                     }
                 }

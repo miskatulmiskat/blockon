@@ -741,7 +741,9 @@ data class TaskAlertState(
     val shown: Int = 0,
     val lastShownAt: Long = 0,
     val skipped: Boolean = false,
-    val deferredSince: Long = 0
+    val deferredSince: Long = 0,
+    /** Snoozes used for this occurrence (max 3). */
+    val snoozes: Int = 0
 )
 
 object TaskAlertStates {
@@ -759,7 +761,8 @@ object TaskAlertStates {
                     shown = v.optInt("shown", 0),
                     lastShownAt = v.optLong("last", 0),
                     skipped = v.optBoolean("skipped"),
-                    deferredSince = v.optLong("deferred", 0))
+                    deferredSince = v.optLong("deferred", 0),
+                    snoozes = v.optInt("snoozes", 0))
             }
         } catch (_: Exception) {}
         return out
@@ -785,7 +788,8 @@ object TaskAlertStates {
             val date = k.substringAfterLast('|')
             if (date >= cutoff) o.put(k, JSONObject()
                 .put("shown", v.shown).put("last", v.lastShownAt)
-                .put("skipped", v.skipped).put("deferred", v.deferredSince))
+                .put("skipped", v.skipped).put("deferred", v.deferredSince)
+                    .put("snoozes", v.snoozes))
         }
         Prefs.setStr(c, KEY, o.toString())
     }
@@ -941,7 +945,10 @@ object TaskScheduler {
             val date = TaskDates.addDays(today, add)
             if (!task.occursOn(date) || task.isDoneOn(date)) continue
             val state = states["${task.id}|$date"]
-            if (state?.skipped == true) continue
+            // Skipped today: main alert for today is spent (the
+            // 1-hour skip-remind extra alarm covers the reminder),
+            // but tomorrow / next repeat still arms normally.
+            if (state?.skipped == true && date == today) continue
             if (countTicks) {
                 if (task.countGoal > 0 && task.countOn(date) >= task.countGoal) continue
                 val start = if (task.timeMin >= 0) task.timeMin else 8 * 60
@@ -970,7 +977,7 @@ object TaskScheduler {
         return null
     }
 
-    /** Snooze 5 minutes; does not spend a repeat attempt. */
+    /** Snooze (10/15/30 chosen on the lock screen, max 3). */
     fun scheduleSnooze(c: Context, taskId: String, dateKey: String,
                        attempt: Int, minutes: Int = 5) {
         setAlarm(c, System.currentTimeMillis() + minutes * 60000L,
@@ -989,8 +996,14 @@ object TaskScheduler {
             pending(c, extraCode(taskId, "deferred"), taskId, dateKey, "deferred", attempt))
     }
 
+    /** Skipped task reminds again later (1 hour). */
+    fun scheduleSkipRemind(c: Context, taskId: String, dateKey: String) {
+        setAlarm(c, System.currentTimeMillis() + 60 * 60000L,
+            pending(c, extraCode(taskId, "skip"), taskId, dateKey, "skip", 0))
+    }
+
     fun cancelTaskExtras(c: Context, taskId: String) {
-        for (kind in listOf("snooze", "repeat", "deferred"))
+        for (kind in listOf("snooze", "repeat", "deferred", "skip"))
             cancel(c, pending(c, extraCode(taskId, kind), taskId, "", kind, 0))
     }
 
@@ -1486,7 +1499,7 @@ private fun WaterGlass(frac: Float) {
                 style = Stroke(2.5.dp.toPx(),
                     cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
-        T("${(frac * 100).toInt()}%", 17,
+        T("${(frac.coerceIn(0f, 1f) * 100).toInt()}%", 17,
             if (level > .45f) Color.White else Ocean.Text, true)
     }
 }
@@ -1496,6 +1509,7 @@ private fun WaterSheet(onClose: () -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     var targetCustom by remember { mutableStateOf(false) }
+    var drinkCustom by remember { mutableStateOf(false) }
     if (tick < 0) T("", 1)
     val todayMl = Pinned.waterMlToday(ctx)
     val targetMl = Pinned.waterTargetMl(ctx)
@@ -1508,34 +1522,23 @@ private fun WaterSheet(onClose: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             T("${Pinned.fmtLiters(todayMl)} of ${Pinned.fmtLiters(targetMl)}",
                 24, Ocean.Text, true)
-            Spacer(Modifier.height(4.dp))
-            T(when {
-                todayMl >= targetMl ->
-                    "আজকের লক্ষ্য পূরণ 🎉 · Goal complete, well done!"
-                todayMl == 0 ->
-                    "প্রথম চুমুকটা দাও বন্ধু 💧 · Take your first sip"
-                frac < .25f -> "ভালো শুরু! · Good start, keep going"
-                frac < .5f -> "চলতে থাকো, পারবে · Keep sipping, you got this"
-                frac < .75f -> "অর্ধেক পার! · Past halfway, great job"
-                else -> "আর একটুখানি! · Almost there"
-            }, 13, Ocean.Orange, true)
-            if (todayMl < targetMl) {
-                Spacer(Modifier.height(2.dp))
-                T("${Pinned.fmtLiters(targetMl - todayMl)} to go",
-                    12, Ocean.Muted)
-            }
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(250, 500, 1000).forEach { ml ->
+            listOf(250, 500, 1000, 0).forEach { ml ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
                     .background(Ocean.Bg)
                     .border(1.dp, Ocean.Border, RoundedCornerShape(14.dp))
-                    .clickable { Pinned.addWaterMl(ctx, ml); tick++ }
-                    .semantics { contentDescription = "Add ${ml}ml water" }
+                    .clickable {
+                        if (ml == 0) drinkCustom = true
+                        else { Pinned.addWaterMl(ctx, ml); tick++ }
+                    }
+                    .semantics { contentDescription =
+                        if (ml == 0) "Custom amount" else "Add ${ml}ml water" }
                     .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center) {
-                    T(if (ml == 1000) "+1L" else "+${ml}ml", 15, Ocean.Text, true)
+                    T(when (ml) { 0 -> "Custom"; 1000 -> "+1L"
+                        else -> "+${ml}ml" }, 15, Ocean.Text, true)
                 }
             }
         }
@@ -1596,6 +1599,11 @@ private fun WaterSheet(onClose: () -> Unit) {
             }
         }
     }
+    if (drinkCustom) WaveSelectSheet("Add water", 250, 50, 2000,
+        "ml", Ocean.Orange, listOf(100, 250, 500, 1000),
+        { drinkCustom = false }) { ml ->
+        Pinned.addWaterMl(ctx, ml); drinkCustom = false; tick++
+    }
     if (targetCustom) WaveSelectSheet("Daily target", targetMl, 500, 5000,
         "ml", Ocean.Orange, listOf(2000, 2500, 3000),
         { targetCustom = false }) { ml ->
@@ -1638,7 +1646,6 @@ private fun ReportSheet(onClose: () -> Unit) {
     val namaz = days.sumOf { Prayer.doneOn(ctx, it) }
     val taskDone = days.sumOf { TaskStats.daySummary(ctx, it).done }
     val taskTotal = days.sumOf { TaskStats.daySummary(ctx, it).total }
-    val breaks = days.sumOf { SmartBreak.shownOn(ctx, it) }
     val waterMl = days.sumOf { Pinned.waterMlOn(ctx, it) }
     val habits = Habit.all(ctx)
     Sheet("Report", onClose) {
@@ -1683,8 +1690,12 @@ private fun ReportSheet(onClose: () -> Unit) {
                 if (habits.isEmpty()) "—"
                 else "Day ${habits.maxOf { Habit.daysOf(it) }}",
                 "Habit streak", Modifier.weight(1f))
-            ReportCard(Icons.Filled.SelfImprovement, "$breaks",
-                "Breaks", Modifier.weight(1f))
+            ReportCard(Icons.Filled.LocalDrink,
+                if (tab == "Daily")
+                    "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))} / " +
+                        Pinned.fmtLiters(Pinned.waterTargetMl(ctx))
+                else Pinned.fmtLiters(waterMl),
+                "Water", Modifier.weight(1f))
         }
         if (tab == "Weekly") {
             Spacer(Modifier.height(16.dp))
@@ -1712,27 +1723,6 @@ private fun ReportSheet(onClose: () -> Unit) {
                             11, Ocean.Muted, true)
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        // Water summary only; editing lives in the Water sheet.
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(Ocean.Bg)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
-            .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(CircleShape)
-                .background(Ocean.Orange.copy(alpha = .14f)),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
-                    modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                T("Water", 15, Ocean.Text, true)
-                T(if (tab == "Daily")
-                    "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))} of " +
-                        Pinned.fmtLiters(Pinned.waterTargetMl(ctx))
-                  else Pinned.fmtLiters(waterMl), 13, Ocean.Orange, true)
             }
         }
     }
@@ -2028,15 +2018,13 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
     }) }
     var dateKey by remember { mutableStateOf(existing?.dateKey ?: today) }
     var timeMin by remember { mutableStateOf(existing?.timeMin ?: -1) }
-    var lockSec by remember { mutableStateOf(existing?.lockSec ?: 0) }
+    var lockOn by remember { mutableStateOf(existing?.lockOn == true) }
     var timePickerOpen by remember { mutableStateOf(false) }
-    var customOpen by remember { mutableStateOf(false) }
-    var customDraft by remember { mutableStateOf(5) }
 
     fun save() {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) { toast(ctx, "Write a task name"); return }
-        if (lockSec > 0 && timeMin < 0 &&
+        if (lockOn && timeMin < 0 &&
             !(existing?.isCoaching == true && existing.leaveTimeMin >= 0)) {
             toast(ctx, "Lock needs a time — set time first")
             timePickerOpen = true; return
@@ -2058,8 +2046,8 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             repeatDays = repeatDays,
             carryOver = true,
             timeMin = timeMin,
-            lockOn = lockSec > 0,
-            lockSec = lockSec,
+            lockOn = lockOn,
+            lockSec = if (lockOn) 30 else 0,
             alertLevel = TaskAlertLevel.FULL)
         TaskStore.upsert(ctx, task)
         onSaved()
@@ -2135,21 +2123,10 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             }
         }
         }
-        SectionLabel("🔒 Lock")
-        val lockLabel = when (lockSec) {
-            0 -> "Off"; 30 -> "30s"; 300 -> "5 min"; 900 -> "15 min"
-            else -> if (lockSec < 60) "${lockSec}s" else "${lockSec / 60} min"
-        }
-        ChipRow(listOf("Off", "30s", "5 min", "15 min", "Custom"), lockLabel) {
-            when (it) {
-                "Off" -> lockSec = 0
-                "30s" -> lockSec = 30
-                "5 min" -> lockSec = 300
-                "15 min" -> lockSec = 900
-                else -> { customDraft = (lockSec / 60).coerceIn(1, 120)
-                    if (customDraft == 0) customDraft = 5; customOpen = true }
-            }
-            // Preset tap only selects; time is set via Set time / Save prompt.
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T("🔒 Lock", 15, Ocean.Text, true, Modifier.weight(1f))
+            OceanSwitch(lockOn, "Lock") { lockOn = it }
         }
         Spacer(Modifier.height(20.dp))
         PrimaryBtn("Save", Modifier.fillMaxWidth(),
@@ -2171,16 +2148,5 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             timeMin = it; timePickerOpen = false
         }
     }
-    if (customOpen) {
-        Sheet("Lock minutes", { customOpen = false }) {
-            DurationPicker(customDraft.coerceIn(0, 120), 2) {
-                customDraft = it.coerceIn(0, 120)
-            }
-            Spacer(Modifier.height(12.dp))
-            PrimaryBtn("Done", Modifier.fillMaxWidth(),
-                enabled = customDraft >= 1) {
-                lockSec = customDraft * 60; customOpen = false
-            }
-        }
-    }
+
 }

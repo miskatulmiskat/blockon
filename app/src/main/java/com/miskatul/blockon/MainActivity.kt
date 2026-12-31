@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         Prefs.scheduleRoutines(this)
         Prefs.scheduleRearm(this)
         TaskScheduler.scheduleAll(this)
+        Habit.scheduleCheckIn(this)
         Features433.onAppOpen(this)
         TaskStats.daySummary(this).let {
             MorningReport.setTaskSnapshot(this, it.total, it.done,
