@@ -32,6 +32,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -521,7 +522,7 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
                 Icon(Icons.Filled.Favorite,
                     null, tint = Ocean.DeepOrange,
                     modifier = Modifier.size(96.dp)
-                        .androidx.compose.ui.draw.scale(scale))
+                        .scale(scale))
                 Spacer(Modifier.height(22.dp))
                 T("শ্বাস নাও বন্ধু। তুমি পারবে।", 20, Ocean.Text, true)
                 Spacer(Modifier.height(6.dp))
