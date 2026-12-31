@@ -86,11 +86,13 @@ class TableTimerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Prefs.setBool(this, "tableTimerFg", true)
         Prefs.setOwnForeground(this, true)
         hideSystemBars()
     }
 
     override fun onPause() {
+        Prefs.setBool(this, "tableTimerFg", false)
         Prefs.setOwnForeground(this, false)
         super.onPause()
     }

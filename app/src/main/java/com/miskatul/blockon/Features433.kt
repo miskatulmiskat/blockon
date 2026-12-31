@@ -31,19 +31,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.Settings
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
@@ -53,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -63,7 +55,6 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.FileProvider
 import com.miskatul.blockon.ui.Ocean
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,8 +80,8 @@ import kotlin.math.sqrt
  * Coordinator wiring summary (details in each section):
  *  - Services.kt showBlock(): BlockAttempts.recordBlockAttempt(this, key, reason)
  *  - Shield tab: ShieldHealthCard(), SmartSuggestionCard()
- *  - Stats tab: FocusScoreCard(), BlockAttemptsCard(), StreakFreezeCard(),
- *    MonthlyReportCard(), FriendChallengeCard()
+ *  - Stats tab: FriendChallengeCard(); MonthlyReport is used by the
+ *    single Download sheet in ShieldStats.kt
  *  - Settings: MorningReportRow(), RevisionReminderRow(), FlipToFocusRow()
  *  - Study/task finish: RevisionReminder.schedule(...)
  *  - BlockOnReceiver boot branch + MainActivity onCreate: Features433.onBoot/onAppOpen
@@ -308,48 +299,6 @@ object BlockAttempts {
                 week = n,
                 topReason = perReason[key]?.maxByOrNull { it.value }?.key ?: ""
             )
-        }
-    }
-}
-
-/** Stats card: top blocked apps, Today / Week. */
-@Composable fun BlockAttemptsCard(refresh: Int = 0) {
-    val ctx = LocalContext.current
-    var resumeTick by remember { mutableStateOf(0) }
-    OnResumeEffect { resumeTick++ }
-    var period by remember { mutableStateOf("Today") }
-    val days = if (period == "Today") 1 else 7
-    val rows = remember(refresh, resumeTick, period) { BlockAttempts.stats(ctx, days) }
-    val total = rows.sumOf { if (days == 1) it.today else it.week }
-    val maxN = rows.maxOfOrNull { if (days == 1) it.today else it.week } ?: 1
-    OceanCard {
-        F433Title(Icons.Filled.Block, "Block attempts", "$total")
-        Spacer(Modifier.height(10.dp))
-        Seg(listOf("Today", "Week"), period) { period = it }
-        Spacer(Modifier.height(8.dp))
-        if (rows.isEmpty() || total == 0) T("Nothing blocked yet. Good.", 13, Ocean.Muted)
-        rows.filter { (if (days == 1) it.today else it.week) > 0 }.take(5).forEach { r ->
-            val n = if (days == 1) r.today else r.week
-            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                val hasIcon = remember(r.key) { Apps.icon(ctx, r.key) != null }
-                if (hasIcon) AppIcon(r.key, 32)
-                else Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Ocean.Bg).border(1.dp, Ocean.Border, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Block, null, tint = Ocean.Orange,
-                        modifier = Modifier.size(17.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    T(r.label, 14, Ocean.Text, true)
-                    T(BlockAttempts.reasonLabel(r.topReason), 11, Ocean.Muted)
-                    Spacer(Modifier.height(4.dp))
-                    F433Bar(n.toFloat() / maxN.coerceAtLeast(1))
-                }
-                Spacer(Modifier.width(10.dp))
-                T("$n", 16, Ocean.Orange, true)
-            }
         }
     }
 }
@@ -790,7 +739,7 @@ data class MonthlyStats(
  * Month version of buildWeeklyReportBitmap: same 1080x1350 flat card,
  * Ocean colours, Download to Downloads/BlockOn, Share via FileProvider.
  * bitmap()/share()/download() read a month of UsageStats for the
- * screen-time line — call them off the main thread (the card does).
+ * screen-time line — call them off the main thread (the sheet does).
  * Task summary is passed in by the coordinator (Task section owns it).
  */
 object MonthlyReport {
@@ -1000,68 +949,6 @@ object MonthlyReport {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             c.startActivity(Intent.createChooser(i, "Share monthly report"))
         } catch (_: Exception) { toast(c, "Could not create report card") }
-    }
-}
-
-/** Stats card next to the weekly report card: tap to expand,
- *  preview, Download / Share. */
-@Composable fun MonthlyReportCard(taskDone: Int? = null, taskTotal: Int? = null) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
-    val s = remember(expanded) { MonthlyReport.stats(ctx, 0, taskDone, taskTotal) }
-    OceanCard {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .clickable { expanded = !expanded }.padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("Monthly report", 15, Ocean.Text, true)
-                if (expanded) T("${s.monthLabel} · Study ${fmtMs(s.studyMs)} · " +
-                    "${s.activeDays} active days", 12, Ocean.Muted)
-            }
-            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                if (expanded) "Hide monthly report" else "Show monthly report",
-                tint = Ocean.Orange, modifier = Modifier.size(24.dp))
-        }
-        if (expanded) {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryBtn("Download", Modifier.weight(1f)) { showPreview = true }
-                GhostBtn("Share", Modifier.weight(1f), Ocean.Orange) { showPreview = true }
-            }
-        }
-    }
-    if (showPreview) {
-        val bmp by produceState<Bitmap?>(null) {
-            value = withContext(Dispatchers.IO) {
-                MonthlyReport.bitmap(ctx, 0, taskDone, taskTotal) }
-        }
-        Sheet("Monthly report", { showPreview = false }) {
-            val b = bmp
-            if (b == null) T("Loading", 14, Ocean.Muted)
-            else {
-                Image(b.asImageBitmap(), "Monthly report preview",
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1080f / 1350f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp)))
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryBtn("Download", Modifier.weight(1f)) {
-                        showPreview = false
-                        scope.launch(Dispatchers.IO) {
-                            MonthlyReport.download(ctx, 0, taskDone, taskTotal) }
-                    }
-                    GhostBtn("Share", Modifier.weight(1f), Ocean.Orange) {
-                        showPreview = false
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                MonthlyReport.share(ctx, 0, taskDone, taskTotal) }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1446,7 +1333,7 @@ data class FocusScore(
     val blockAttempts: Int,
     val taskDone: Int?,
     val taskTotal: Int?,
-    val studyFrac: Float,      // 0..1 components, for the card bars
+    val studyFrac: Float,      // 0..1 components
     val blockFrac: Float,
     val taskFrac: Float?
 )
@@ -1485,52 +1372,6 @@ object FocusScores {
         forDay(c, Prefs.dayKey(System.currentTimeMillis()), taskDone, taskTotal)
 }
 
-/** Stats card. Coordinator passes today's task counts when ready. */
-@Composable fun FocusScoreCard(taskDone: Int? = null, taskTotal: Int? = null,
-                             refresh: Int = 0) {
-    val ctx = LocalContext.current
-    var resumeTick by remember { mutableStateOf(0) }
-    OnResumeEffect { resumeTick++ }
-    val s = remember(refresh, resumeTick, taskDone, taskTotal) {
-        FocusScores.today(ctx, taskDone, taskTotal) }
-    OceanCard {
-        F433Title(Icons.Filled.EmojiEvents, "Focus score", "${s.total}/100")
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("${s.total}", 34, Ocean.Orange, true)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T(when {
-                    s.total >= 80 -> "Strong day"
-                    s.total >= 50 -> "Good, keep going"
-                    s.total > 0 -> "Small start counts"
-                    else -> "Start studying to score"
-                }, 14, Ocean.Text, true)
-                T("Study ${fmtMin(s.studyMin)}" +
-                    (if (s.goalMin > 0) " of ${fmtMin(s.goalMin)}" else "") +
-                    " · ${s.blockAttempts} blocks", 12, Ocean.Muted)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        F433Bar(s.total / 100f, deep = true)
-        Spacer(Modifier.height(10.dp))
-        @Composable fun ScoreRow(label: String, frac: Float, value: String) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T(label, 12, Ocean.Muted, modifier = Modifier.width(64.dp))
-                Box(Modifier.weight(1f)) { F433Bar(frac) }
-                Spacer(Modifier.width(10.dp))
-                T(value, 12, Ocean.Orange, true, Modifier.width(52.dp))
-            }
-        }
-        ScoreRow("Study", s.studyFrac, "${(s.studyFrac * 100).roundToInt()}%")
-        ScoreRow("Resist", s.blockFrac, "${s.blockAttempts} blocks")
-        val taskFrac = s.taskFrac
-        if (taskFrac != null)
-            ScoreRow("Tasks", taskFrac, "${s.taskDone ?: 0}/${s.taskTotal ?: 0}")
-    }
-}
-
 // =====================================================================
 // 11) Streak freeze
 // =====================================================================
@@ -1538,8 +1379,8 @@ object FocusScores {
 /**
  * One missed day per calendar month does not break the streak.
  * A freeze day counts as a streak day (10+ min rule waived) but adds
- * no study minutes anywhere else. Applied explicitly from the card,
- * or automatically on app open/boot when yesterday was missed after
+ * no study minutes anywhere else. Applied automatically on app
+ * open/boot when yesterday was missed after
  * a real streak (maybeAutoFreeze) — viewing Stats alone never spends
  * it silently without that hook, and it can never be spent twice in
  * one month or on today/future days.
@@ -1612,43 +1453,6 @@ object StreakFreeze {
             "Yesterday was covered by your monthly freeze. Streak " +
                 "${streakWithFreeze(c)} days.")
         return true
-    }
-}
-
-/** Stats card: streak, freeze status, manual use for yesterday. */
-@Composable fun StreakFreezeCard(refresh: Int = 0) {
-    val ctx = LocalContext.current
-    var resumeTick by remember { mutableStateOf(0) }
-    OnResumeEffect { resumeTick++ }
-    var tick by remember { mutableStateOf(0) }
-    val streak = remember(refresh, resumeTick, tick) {
-        StreakFreeze.streakWithFreeze(ctx) }
-    val used = remember(refresh, resumeTick, tick) {
-        StreakFreeze.usedInMonth(ctx,
-            Prefs.dayKey(System.currentTimeMillis()).substring(0, 7)) }
-    val canUse = remember(refresh, resumeTick, tick) {
-        StreakFreeze.canFreezeYesterday(ctx) }
-    OceanCard {
-        F433Title(Icons.Filled.LocalFireDepartment, "Streak", "$streak days")
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.AcUnit, null, tint = Ocean.Orange,
-                modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            T(when {
-                canUse -> "Yesterday missed · freeze can save it"
-                used != null -> "Freeze used this month ($used)"
-                else -> "Freeze ready · 1 missed day this month"
-            }, 13, Ocean.Muted, modifier = Modifier.weight(1f))
-        }
-        if (canUse) {
-            Spacer(Modifier.height(10.dp))
-            PrimaryBtn("Use freeze for yesterday", Modifier.fillMaxWidth()) {
-                if (StreakFreeze.applyFreeze(ctx, f433DayKeyOffset(-1))) {
-                    toast(ctx, "Streak saved"); tick++
-                } else toast(ctx, "Freeze not available")
-            }
-        }
     }
 }
 

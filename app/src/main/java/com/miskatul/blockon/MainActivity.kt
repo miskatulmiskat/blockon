@@ -127,7 +127,9 @@ class MainActivity : ComponentActivity() {
                             repeat(3) { i -> Box(Modifier.size(if (i == step - 1) 22.dp else 8.dp, 8.dp).clip(RoundedCornerShape(99.dp)).background(if (i == step - 1) Ocean.Orange else Ocean.Muted.copy(alpha = .4f))) }
                         }
                     }
-                    else -> PermissionStep(step - 4, autoAdvance = !backwards,
+                    else -> PermissionStep(
+                        listOf(0, 1, 2, 4, 3, 5, 6)[step - 4], step - 3,
+                        autoAdvance = !backwards,
                         onNext = { if (step >= 10) finish() else go(step + 1) })
                 }
             }
@@ -141,7 +143,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable fun PermissionStep(index: Int, autoAdvance: Boolean, onNext: () -> Unit) {
+@Composable fun PermissionStep(index: Int, position: Int, autoAdvance: Boolean, onNext: () -> Unit) {
     val ctx = LocalContext.current
     val names = listOf("Accessibility", "Usage access", "Display over other apps", "Notifications", "Alarms and reminders", "Battery unrestricted", "Uninstall protection")
     val reasons = listOf(
@@ -215,17 +217,17 @@ class MainActivity : ComponentActivity() {
         // already have set `advanced`, and finish() is idempotent, so a tap
         // here must never be a dead button.
         PrimaryBtn("Continue", Modifier.fillMaxWidth()) {
-            if (!advanced || index >= 5) { advanced = true; onNext() }
+            if (!advanced || position >= 6) { advanced = true; onNext() }
         }
     } else {
         PrimaryBtn(if (index == 6) "Allow (optional)" else "Allow", Modifier.fillMaxWidth()) { awaitingReturn = true; openPermission(ctx, index) }
         Spacer(Modifier.height(12.dp))
         SmallBtn(if (index == 6) "Skip — optional" else "Skip this permission", Ocean.Muted) {
-            if (!advanced || index >= 5) { advanced = true; onNext() }
+            if (!advanced || position >= 6) { advanced = true; onNext() }
         }
     }
     Spacer(Modifier.height(12.dp))
-    T(if (index < 6) "Permission ${index + 1} of 6" else "Optional last step", 13, Ocean.Muted)
+    T(if (index < 6) "Permission $position of 6" else "Optional last step", 13, Ocean.Muted)
 }
 
 fun openPermission(ctx: android.content.Context, index: Int) {

@@ -1268,7 +1268,8 @@ object Prefs {
     /** Process restart: no BlockOn activity is resumed yet. */
     fun resetOwnForeground(c: Context) {
         ownCount = 0
-        p(c).edit().putBoolean("ownForeground", false).apply()
+        p(c).edit().putBoolean("ownForeground", false)
+            .putBoolean("tableTimerFg", false).apply()
     }
     fun ownForeground(c: Context) = getBool(c, "ownForeground")
     fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))

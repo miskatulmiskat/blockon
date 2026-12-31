@@ -1,3 +1,17 @@
+# BlockOn 4.35.0 (versionCode 440)
+
+Premium/user-friendly cleanup, theme unchanged, minimal text:
+- Bag slots fixed at full size (62dp on Focus) with requiredSize so the no-scroll Focus page can never squash them into pills; dial shrinks instead.
+- Permissions: essential first in onboarding + Settings (Accessibility, Usage, overlay, alarms), optional later (notifications, battery, device admin). Optional permissions missing/revoked never block or nag — only that feature is off (inexact-alarm fallback already existed). Focus permission note is one slim dismissible line, only when an essential permission is missing.
+- Task: decluttered list/form; new per-task lock toggle — at the task alert time the task holds full screen for 30 seconds with countdown, Done/Snooze, never beyond 30s, emergency dialer never blocked.
+- Shield: "Shield healthy" card deleted (fix info only when broken), empty "No routines/limits yet" cards removed, smart suggestion compact + "Not now" hides for the day, Cycle Use/Pause one line.
+- Stats: Block attempts, Focus score and Streak cards deleted; Weekly/Monthly report rows replaced by one Download option containing both; extra duplicates removed.
+- Settings: compact premium grouped sections; permissions as one summary preview row expanding to details; duplicates removed, all functions kept.
+- Bug fix: Study Table never blocked by BlockOn itself (lock cover/block screen suppressed while TableTimerActivity is foreground).
+- Task: no pre-made tasks — fresh install starts empty, user adds with +. Pinned Shower/Water reminders on Focus (user-enabled, custom time/interval; shower lock duration custom, default 10 min, whole-phone strict session + full-screen countdown, 2 emergency keys/week, emergency call always available).
+- Time selection: one consistent premium wheel picker sheet everywhere (routine, cycle, app limit, task), presets + full custom, AM/PM where relevant.
+- No INTERNET permission, no ads, no account — unchanged. Existing data/settings preserved.
+
 # BlockOn 4.34.0 (versionCode 439)
 
 Cleanup release, theme unchanged (same dark/orange), no feature removed except Wind-down:

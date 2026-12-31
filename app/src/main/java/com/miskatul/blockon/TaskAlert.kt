@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -17,14 +18,18 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,6 +46,13 @@ import kotlinx.coroutines.delay
  * Skip), then a notification, then one repeat after 10 minutes —
  * never more than two showings. A focus/Shield lock or a live call
  * defers the alert instead of breaking the lock.
+ *
+ * A task with its lock on (Task section only) instead holds the
+ * full screen for 30 seconds with the task in front: Done / Snooze
+ * / Skip unlock only when the countdown ends, Back is held during
+ * it, and the view then behaves like the normal alert (auto-close
+ * 20s later). It never traps beyond 30s, and an Emergency call
+ * button opens the dialer at any moment — calls are never blocked.
  *
  * Sound / vibration respect the phone ringer and two prefs the
  * coordinator can surface in Settings:
@@ -106,6 +118,7 @@ object TaskNotifications {
             val fs = PendingIntent.getActivity(c, id + 3,
                 Intent(c, TaskAlertActivity::class.java)
                     .putExtra("taskId", task.id).putExtra("dateKey", dateKey)
+                    .putExtra("firedAtMs", System.currentTimeMillis())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -147,7 +160,7 @@ class TaskAlertReceiver : BroadcastReceiver() {
     private fun fire(c: Context, taskId: String, dateKey: String, attempt: Int) {
         val task = TaskStore.find(c, taskId)
         if (task == null || task.isDoneOn(dateKey) ||
-            task.alertLevel == TaskAlertLevel.SILENT) {
+            (task.alertLevel == TaskAlertLevel.SILENT && !task.lockOn)) {
             TaskScheduler.scheduleAll(c); return
         }
         var state = TaskAlertStates.get(c, taskId, dateKey)
@@ -179,8 +192,9 @@ class TaskAlertReceiver : BroadcastReceiver() {
         }
 
         // Notification level (and every count tick): one notification,
-        // then arm the next occurrence / tick.
-        if (task.alertLevel == TaskAlertLevel.NOTIFICATION) {
+        // then arm the next occurrence / tick. A locked task always
+        // goes full-screen, whatever its alert level.
+        if (task.alertLevel == TaskAlertLevel.NOTIFICATION && !task.lockOn) {
             TaskAlertStates.put(c, taskId, dateKey, state.copy(
                 shown = state.shown + 1,
                 lastShownAt = System.currentTimeMillis()))
@@ -189,8 +203,12 @@ class TaskAlertReceiver : BroadcastReceiver() {
             return
         }
 
-        // Full screen: at most two showings per occurrence.
-        if (state.shown >= 2) {
+        // Full screen: at most two showings per occurrence — except
+        // a locked count task, where every interval tick is its own
+        // reminder and locks again.
+        val countTicks = task.lockOn && task.type == TaskType.COUNT &&
+            task.countIntervalMin > 0
+        if (state.shown >= 2 && !countTicks) {
             TaskNotifications.show(c, task, dateKey)
             TaskScheduler.scheduleAll(c)
             return
@@ -202,6 +220,7 @@ class TaskAlertReceiver : BroadcastReceiver() {
         try {
             c.startActivity(Intent(c, TaskAlertActivity::class.java)
                 .putExtra("taskId", taskId).putExtra("dateKey", dateKey)
+                .putExtra("firedAtMs", System.currentTimeMillis())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -213,9 +232,11 @@ class TaskAlertReceiver : BroadcastReceiver() {
 }
 
 /**
- * 20-second full-screen task alert, same flat Ocean look as the
- * block screen. Timeout / Back leaves a notification and, if this
- * was the first showing, one repeat after 10 minutes.
+ * Full-screen task alert, same flat Ocean look as the block
+ * screen: 20 seconds normally, or a 30-second lock (task in front,
+ * buttons held) for lock-on tasks, then the normal alert. Timeout
+ * / Back leaves a notification and, if this was the first showing,
+ * one repeat after 10 minutes.
  */
 class TaskAlertActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -233,14 +254,22 @@ class TaskAlertActivity : ComponentActivity() {
             ?.takeIf { it.length == 10 } ?: TaskDates.todayKey()
         val task = TaskStore.find(this, taskId)
         if (task == null || task.isDoneOn(dateKey)) { finish(); return }
+        // Countdown runs from the fire instant, so a recreated
+        // activity can never stretch the lock past 30 seconds.
+        val firedAtMs = intent?.getLongExtra("firedAtMs", 0L)
+            ?.takeIf { it > 0 } ?: System.currentTimeMillis()
         alertFeedback(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Ocean.Orange, secondary = Ocean.DeepOrange,
                 background = Ocean.Bg, surface = Ocean.Card)) {
-                TaskAlertScreen(task, dateKey,
+                TaskAlertScreen(task, dateKey, firedAtMs,
                     onDone = {
-                        TaskStore.setDone(this, taskId, dateKey, true)
+                        // Locked count task: Done means one more,
+                        // not the whole goal (same as its notification).
+                        if (task.lockOn && task.type == TaskType.COUNT)
+                            TaskStore.addCount(this, taskId, dateKey, 1)
+                        else TaskStore.setDone(this, taskId, dateKey, true)
                         TaskNotifications.cancel(this, taskId)
                         TaskScheduler.cancelTaskExtras(this, taskId)
                         TaskScheduler.scheduleAll(this)
@@ -267,7 +296,11 @@ class TaskAlertActivity : ComponentActivity() {
                         if (fresh != null && !fresh.isDoneOn(dateKey)) {
                             TaskNotifications.show(this, fresh, dateKey)
                             val state = TaskAlertStates.get(this, taskId, dateKey)
-                            if (state.shown < 2)
+                            // Count-interval tasks repeat at the next
+                            // tick; no extra 10-minute repeat for them.
+                            val countTicks = fresh.type == TaskType.COUNT &&
+                                fresh.countIntervalMin > 0
+                            if (state.shown < 2 && !countTicks)
                                 TaskScheduler.scheduleRepeat(
                                     this, taskId, dateKey, state.shown)
                         }
@@ -303,26 +336,38 @@ private fun alertFeedback(c: Context) {
 }
 
 @Composable
-private fun TaskAlertScreen(task: BlockTask, dateKey: String,
+private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
                             onDone: () -> Unit, onSnooze: () -> Unit,
                             onSkip: () -> Unit, onTimeout: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var bagItems by remember { mutableStateOf(task.bagItems) }
-    var remainingMs by remember { mutableStateOf(20000L) }
+    // Lock-on tasks: 30s held (buttons + Back), then 20s as the
+    // normal alert. Others: the existing 20s alert.
+    val lockMs = if (task.lockOn) 30000L else 0L
+    val totalMs = lockMs + 20000L
+    var elapsedMs by remember { mutableStateOf(
+        (System.currentTimeMillis() - firedAtMs).coerceAtLeast(0)) }
     var finished by remember { mutableStateOf(false) }
+    val released = elapsedMs >= lockMs
+    val lockLeftMs = (lockMs - elapsedMs).coerceAtLeast(0)
+    // Ring counts down the phase the user is waiting on.
+    val ringFrac = if (!released) lockLeftMs / lockMs.toFloat()
+        else ((totalMs - elapsedMs).coerceAtLeast(0) / 20000f)
     fun once(action: () -> Unit) {
         if (!finished) { finished = true; action() }
     }
     LaunchedEffect(Unit) {
-        val start = System.currentTimeMillis()
         while (true) {
-            remainingMs = (20000L - (System.currentTimeMillis() - start))
+            elapsedMs = (System.currentTimeMillis() - firedAtMs)
                 .coerceAtLeast(0)
-            if (remainingMs <= 0) { once(onTimeout); break }
+            if (elapsedMs >= totalMs) { once(onTimeout); break }
             delay(100)
         }
     }
-    BackHandler { once(onTimeout) }
+    // Back is held only during the 30s lock; after that (and for
+    // normal alerts) it leaves like a timeout. Home / recents /
+    // incoming calls are the system's — never blocked here.
+    BackHandler { if (released) once(onTimeout) }
     OceanBg {
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -333,7 +378,7 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String,
                     val r = size.minDimension / 2 - stroke
                     drawCircle(Ocean.Card, r, style = Stroke(stroke))
                     drawArc(SolidColor(Ocean.DeepOrange), -90f,
-                        360f * (remainingMs / 20000f), false,
+                        360f * ringFrac.coerceIn(0f, 1f), false,
                         topLeft = Offset(center.x - r, center.y - r),
                         size = Size(2 * r, 2 * r),
                         style = Stroke(stroke,
@@ -342,7 +387,9 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String,
                 Box(Modifier.size(104.dp).clip(CircleShape).background(Ocean.Card)
                     .border(1.dp, Ocean.Border, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(taskIcon(task), null, tint = Ocean.Orange,
+                    if (task.lockOn && !released)
+                        T("${(lockLeftMs + 999) / 1000}", 40, Ocean.Text, true)
+                    else Icon(taskIcon(task), null, tint = Ocean.Orange,
                         modifier = Modifier.size(52.dp))
                 }
             }
@@ -352,6 +399,8 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String,
             T(when {
                 task.isCoaching && task.leaveTimeMin >= 0 ->
                     "Leave at ${fmtClockMin(task.leaveTimeMin)}"
+                task.type == TaskType.COUNT ->
+                    "${task.countOn(dateKey)}/${task.countGoal} today"
                 task.timeMin >= 0 -> fmtClockMin(task.timeMin)
                 else -> TaskDates.label(dateKey)
             }, 16, Ocean.Muted)
@@ -374,12 +423,39 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String,
                 }
             }
             Spacer(Modifier.weight(1f))
-            PrimaryBtn("Done", Modifier.fillMaxWidth()) { once(onDone) }
+            PrimaryBtn(
+                if (task.lockOn && task.type == TaskType.COUNT) "+1" else "Done",
+                Modifier.fillMaxWidth().alpha(if (released) 1f else .35f),
+                enabled = released) { once(onDone) }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(),
+            Row(Modifier.fillMaxWidth()
+                    .alpha(if (released) 1f else .35f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GhostBtn("Snooze 5 min", Modifier.weight(1f)) { once(onSnooze) }
-                GhostBtn("Skip", Modifier.weight(1f), Ocean.Muted) { once(onSkip) }
+                GhostBtn("Snooze 5 min", Modifier.weight(1f)) {
+                    if (released) once(onSnooze)
+                }
+                GhostBtn("Skip", Modifier.weight(1f), Ocean.Muted) {
+                    if (released) once(onSkip)
+                }
+            }
+            if (task.lockOn) {
+                Spacer(Modifier.height(14.dp))
+                // Always available, even mid-lock: opens the dialer
+                // (no permission, no auto-call). The countdown keeps
+                // running, so returning late lands on a released view.
+                Row(Modifier.clip(CircleShape).clickable {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_DIAL,
+                                Uri.parse("tel:"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {}
+                    }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Call, null, tint = Ocean.Muted,
+                        modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    T("Emergency call", 14, Ocean.Muted, true)
+                }
             }
         }
     }

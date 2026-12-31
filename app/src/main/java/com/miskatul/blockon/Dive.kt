@@ -49,11 +49,14 @@ import kotlin.math.sin
  * ([onEdit] != null); on launch screens they are plain empty slots,
  * never a dead button.
  */
-@Composable private fun CompactBagRow(bag: List<String>, launch: Boolean, slot: Int = 48, onEdit: (() -> Unit)? = null) {
+@Composable private fun CompactBagRow(bag: List<String>, launch: Boolean, slot: Int = 60, onEdit: (() -> Unit)? = null) {
     val ctx = LocalContext.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+    // requiredSize/height: on the no-scroll Focus page the weighted
+    // spacers must shrink, never the bag slots (they used to squash
+    // into short wide pills when the permission banner appeared).
+    Row(Modifier.fillMaxWidth().height(slot.dp), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        var phoneMod = Modifier.size(slot.dp).clip(RoundedCornerShape(14.dp))
+        var phoneMod = Modifier.requiredSize(slot.dp).clip(RoundedCornerShape(16.dp))
             .semantics { contentDescription = "Phone, always allowed" }
         if (launch || onEdit != null) phoneMod = phoneMod.clickable {
             if (launch) try { ctx.startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {}
@@ -63,7 +66,7 @@ import kotlin.math.sin
             DialerIcon(Modifier.size(slot.dp))
         }
         bag.forEach { pkg ->
-            var appMod = Modifier.size(slot.dp).clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
+            var appMod = Modifier.requiredSize(slot.dp).clip(RoundedCornerShape(16.dp)).background(Ocean.Bg)
                 .semantics { contentDescription = Apps.label(ctx, pkg) }
             if (launch || onEdit != null) appMod = appMod.clickable {
                 if (launch) ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it) }
@@ -72,17 +75,17 @@ import kotlin.math.sin
             Box(appMod, contentAlignment = Alignment.Center) { AppIcon(pkg, slot) }
         }
         repeat((4 - bag.size).coerceAtLeast(0)) {
-            var emptyMod = Modifier.size(slot.dp).clip(RoundedCornerShape(14.dp))
+            var emptyMod = Modifier.requiredSize(slot.dp).clip(RoundedCornerShape(16.dp))
                 .drawBehind {
                     drawRoundRect(Ocean.Muted.copy(alpha = .55f), Offset(1f, 1f),
-                        Size(size.width - 2f, size.height - 2f), CornerRadius(14.dp.toPx()),
+                        Size(size.width - 2f, size.height - 2f), CornerRadius(16.dp.toPx()),
                         style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f))))
                 }
             if (onEdit != null) emptyMod = emptyMod
                 .clickable { onEdit() }
                 .semantics { contentDescription = "Add app to bag" }
             Box(emptyMod, contentAlignment = Alignment.Center) {
-                if (onEdit != null) T("+", 22, Ocean.DeepOrange, true)
+                if (onEdit != null) T("+", 26, Ocean.DeepOrange, true)
             }
         }
     }
@@ -95,7 +98,7 @@ import kotlin.math.sin
  * saved bag never showed on Dive. Keying the read on the version —
  * bumped by the caller on editor Done/dismiss — forces a fresh read.
  */
-@Composable fun BagCard(launch: Boolean, slot: Int = 48, bagVersion: Int = 0, onEdit: (() -> Unit)? = null) {
+@Composable fun BagCard(launch: Boolean, slot: Int = 60, bagVersion: Int = 0, onEdit: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val bag = remember(bagVersion) { Prefs.bag(ctx).toList() }
     // No Bag box: header + slots directly on the page, full width.
@@ -346,7 +349,7 @@ internal fun openStudyFocus(ctx: Context) {
             onStop()
         }
         Spacer(Modifier.height(14.dp))
-        BagCard(launch = true, slot = 50)
+        BagCard(launch = true, slot = 58)
     }
 }
 
@@ -404,34 +407,42 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
     return null
 }
 
-/** Permission warning: visible whenever setup is incomplete, stronger
- *  when a core blocking permission (Accessibility / Usage / overlay)
- *  is missing, because then the lock may not hold. Tap opens Settings. */
+/** Permission note: only when an essential blocking permission
+ *  (Accessibility / Usage / overlay) is missing — optional ones
+ *  (notifications, alarms, battery, device admin) never nag here;
+ *  the app simply runs without those features. One slim line,
+ *  dismissible for the day. */
 @Composable private fun PermissionBanner(onPage: (String) -> Unit) {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     OnResumeEffect { tick++ }
-    val ready = remember(tick) { Perms.count(ctx) }
     val coreMissing = remember(tick) {
         !Perms.accessibility(ctx) || !Perms.usage(ctx) || !Perms.overlay(ctx)
     }
-    if (ready >= 6) return
+    val today = remember(tick) {
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    }
+    var dismissed by remember(tick) {
+        mutableStateOf(Prefs.getStr(ctx, "permBannerDay") == today)
+    }
+    if (!coreMissing || dismissed) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp)
-        .clip(RoundedCornerShape(16.dp)).background(Ocean.Card)
-        .border(1.dp, Ocean.DeepOrange, RoundedCornerShape(16.dp))
-        .clickable { onPage("Settings") }
-        .semantics { contentDescription = "Fix permissions, $ready of 6 ready" }
-        .padding(horizontal = 14.dp, vertical = 12.dp),
+        .clip(RoundedCornerShape(14.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(14.dp))
+        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        T("⚠", 16, Ocean.DeepOrange, true)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            T(if (coreMissing) "Blocking may not hold" else "Permissions $ready of 6 ready",
-                14, Ocean.Text, true)
-            T(if (coreMissing) "$ready of 6 ready — tap to fix" else "Tap to finish setup",
-                12, Ocean.Muted)
-        }
-        T("Fix ›", 14, Ocean.Orange, true)
+        T("⚠", 14, Ocean.DeepOrange, true)
+        Spacer(Modifier.width(8.dp))
+        T("Blocking may not hold", 13, Ocean.Text, true,
+            Modifier.weight(1f).clickable { onPage("Settings") }
+                .semantics { contentDescription = "Fix permissions" }
+                .padding(vertical = 10.dp))
+        T("Fix ›", 13, Ocean.Orange, true,
+            Modifier.clickable { onPage("Settings") }.padding(8.dp))
+        T("✕", 14, Ocean.Muted, true,
+            Modifier.clickable {
+                Prefs.setStr(ctx, "permBannerDay", today); dismissed = true
+            }.semantics { contentDescription = "Dismiss" }.padding(8.dp))
     }
     Spacer(Modifier.height(8.dp))
 }
@@ -456,6 +467,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
         }
         Spacer(Modifier.height(6.dp))
         PermissionBanner(onPage)
+        PinnedRow()
         Box(Modifier.weight(1f)) {
             key(mode) {
                 when (mode) {
@@ -508,11 +520,11 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             PomodoroSection(study = false, onSession = onSession,
                 modifier = Modifier.weight(1f).padding(horizontal = 18.dp), fillHeight = true,
                 footer = {
-                    BagCard(launch = false, slot = 58, bagVersion = bagVersion + refresh) { showBag = true }
+                    BagCard(launch = false, slot = 62, bagVersion = bagVersion + refresh) { showBag = true }
                 })
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val dialSize = (maxHeight - 188.dp).coerceIn(168.dp, 252.dp)
+                val dialSize = (maxHeight - 204.dp).coerceIn(168.dp, 252.dp)
                     .coerceAtMost(maxWidth - 24.dp)
                 Column(Modifier.fillMaxSize().padding(horizontal = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -565,7 +577,7 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                             }
                     }
                     Spacer(Modifier.height(12.dp))
-                    BagCard(launch = false, slot = 52, bagVersion = bagVersion + refresh) { showBag = true }
+                    BagCard(launch = false, slot = 62, bagVersion = bagVersion + refresh) { showBag = true }
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -1584,7 +1596,7 @@ private fun recordLockedStudy(ctx: Context): Int {
             }
         }
         Spacer(Modifier.height(12.dp))
-        BagCard(launch = true, slot = 50, bagVersion = refresh + studyTick)
+        BagCard(launch = true, slot = 58, bagVersion = refresh + studyTick)
     }
 }
 

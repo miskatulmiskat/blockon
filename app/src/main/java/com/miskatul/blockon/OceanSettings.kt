@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -42,16 +44,6 @@ import java.util.*
         .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(horizontal = 18.dp, vertical = 16.dp), content = content)
-}
-
-@Composable private fun CompactRow(title: String, sub: String = "", trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            T(title, 16)
-            if (sub.isNotEmpty()) T(sub, 12, Ocean.Muted)
-        }
-        trailing()
-    }
 }
 
 @Composable private fun RoundedFieldO(label: String, value: String, onChange: (String) -> Unit) {
@@ -309,6 +301,62 @@ import java.util.*
     }
 }
 
+// ---------- Settings: compact grouped cards with preview rows ----------
+
+@Composable private fun SetCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ocean.Card)
+        .border(1.dp, Ocean.Border, RoundedCornerShape(22.dp))
+        .animateContentSize()
+        .padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+}
+
+@Composable private fun SetIcon(icon: ImageVector) {
+    Box(Modifier.size(38.dp).clip(CircleShape).background(Ocean.Bg)
+        .border(1.dp, Ocean.Border, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable private fun ExpandIcon(open: Boolean) {
+    Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
+        tint = Ocean.Orange, modifier = Modifier.size(24.dp))
+}
+
+/** Group header; with [open] non-null it is the collapsible preview row. */
+@Composable private fun SetHeader(icon: ImageVector, title: String, sub: String,
+                               subColor: Color, open: Boolean?, onClick: (() -> Unit)?) {
+    var m = Modifier.fillMaxWidth()
+    if (onClick != null) m = m.clickable { onClick() }
+    Row(m.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        SetIcon(icon)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            T(title, 16, Ocean.Text, true)
+            if (sub.isNotEmpty()) T(sub, 12, subColor)
+        }
+        if (open != null) ExpandIcon(open)
+    }
+}
+
+@Composable private fun SetDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border))
+}
+
+@Composable private fun SetRow(title: String, sub: String = "",
+                            onClick: (() -> Unit)? = null,
+                            trailing: @Composable () -> Unit = {}) {
+    var m = Modifier.fillMaxWidth()
+    if (onClick != null) m = m.clickable { onClick() }
+    Row(m.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T(title, 15)
+            if (sub.isNotEmpty()) T(sub, 12, Ocean.Muted)
+        }
+        Spacer(Modifier.width(8.dp))
+        trailing()
+    }
+}
+
 @Composable fun SettingsPage(onBack: () -> Unit, onPage: (String) -> Unit, bump: () -> Unit) {
     val ctx = LocalContext.current
     var pinUnlocked by remember { mutableStateOf(Prefs.pinHash(ctx).isEmpty()) }
@@ -358,15 +406,19 @@ import java.util.*
     val settingsLocked = lockRunning(ctx)
     if (resumeTick < 0) T("", 1)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+        Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(26.dp))
             }
-            Spacer(Modifier.width(12.dp)); T("Settings", 24, Ocean.Text, true)
+            Spacer(Modifier.width(6.dp)); T("Settings", 23, Ocean.Text, true)
         }
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            T("Permissions", 16, Ocean.Orange, true)
-            CompactCardO {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+            // ---- Permissions: compact preview, expand for Fix rows ----
+            SetCard {
+                // Essential first, optional later (same order as onboarding).
+                val order = listOf(0, 1, 2, 4, 3, 5)
                 val names = listOf("Accessibility", "Usage access", "Display over other apps",
                     "Notifications", "Alarms and reminders", "Battery unrestricted")
                 val whys = listOf("Blocks apps, websites and Reels",
@@ -374,181 +426,260 @@ import java.util.*
                     "Session and routine alerts", "Routines start and end on time",
                     "Stops the phone killing BlockOn")
                 val states = Perms.all(ctx)
-                val missingCritical = names.take(3).filterIndexed { i, _ -> !states[i] }
-                if (missingCritical.isNotEmpty()) {
-                    T("Blocking is off — allow: ${missingCritical.joinToString(", ")}",
-                        14, Ocean.DeepOrange, true)
-                    Spacer(Modifier.height(6.dp))
-                }
-                names.forEachIndexed { i, name ->
-                    CompactRow(name, if (states[i]) "${whys[i]} · Allowed ✓"
-                                     else "${whys[i]} · Not allowed") {
-                        if (!states[i]) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, i) }
-                        else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
+                val admin = Perms.deviceAdmin(ctx)
+                val allowed = states.count { it } + if (admin) 1 else 0
+                val missingEssential = listOf(0, 1, 2).filter { !states[it] }
+                // Open by itself only when blocking cannot work.
+                var open by remember { mutableStateOf(missingEssential.isNotEmpty()) }
+                SetHeader(Icons.Filled.Shield, "Permissions",
+                    when {
+                        missingEssential.isNotEmpty() ->
+                            "Blocking off · ${7 - allowed} missing"
+                        allowed < 7 -> "$allowed/7 allowed · ${7 - allowed} missing"
+                        else -> "7/7 allowed"
+                    },
+                    if (allowed < 7) Ocean.DeepOrange else Ocean.Muted, open) { open = !open }
+                if (open) {
+                    if (missingEssential.isNotEmpty()) {
+                        T("Allow: ${missingEssential.joinToString(", ") { names[it] }}",
+                            13, Ocean.DeepOrange, true)
+                        Spacer(Modifier.height(4.dp))
                     }
-                }
-                CompactRow("Uninstall protection (Device Admin)",
-                    if (Perms.deviceAdmin(ctx)) "On ✓ — cannot be uninstalled" else "Off — tap Fix to stop uninstall") {
-                    if (!Perms.deviceAdmin(ctx)) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, 6) }
-                    else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            T("My Why", 16, Ocean.Orange, true)
-            CompactCardO {
-                var why by remember { mutableStateOf(Prefs.getStr(ctx, "myWhy")) }
-                RoundedFieldO("My Why", why) { why = it.take(80) }
-                Spacer(Modifier.height(8.dp))
-                GhostBtn("Save", Modifier.fillMaxWidth(), Ocean.Orange) {
-                    Prefs.setStr(ctx, "myWhy", why.trim()); toast(ctx, "My Why saved"); bump()
-                }
-            }
-
-            T("Quick Focus widget", 16, Ocean.Orange, true)
-            CompactCardO {
-                CompactRow("Quick Focus", "Tap widget, choose time, OK") {
-                    SmallBtn("Add widget", Ocean.Orange) {
-                        val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
-                        val cn = android.content.ComponentName(ctx, QuickFocusWidget::class.java)
-                        if (mgr.isRequestPinAppWidgetSupported) mgr.requestPinAppWidget(cn, null, null)
-                        else toast(ctx, "Long-press Home screen to add the widget")
+                    order.forEach { i ->
+                        SetDivider()
+                        SetRow(names[i], whys[i]) {
+                            if (!states[i]) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, i) }
+                            else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange,
+                                modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    SetDivider()
+                    SetRow("Uninstall protection",
+                        if (admin) "Device Admin · on" else "Device Admin · off") {
+                        if (!admin) SmallBtn("Fix", Ocean.Orange) { openPermission(ctx, 6) }
+                        else Icon(Icons.Filled.CheckCircle, null, tint = Ocean.Orange,
+                            modifier = Modifier.size(20.dp))
                     }
                 }
             }
 
-            T("Daily study goal", 16, Ocean.Orange, true)
-            CompactCardO {
+            // ---- Focus: goal, exam, My Why, widget — each a preview row ----
+            SetCard {
                 var goal by remember { mutableStateOf(Prefs.getInt(ctx, "dailyGoalMin", 0)) }
                 var showGoal by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().clickable { showGoal = true }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T(if (goal > 0) fmtMin(goal) + " a day" else "No daily goal set", 20, Ocean.Text, true)
-                        T("Tap to change", 13, Ocean.Muted)
+                var why by remember { mutableStateOf(Prefs.getStr(ctx, "myWhy")) }
+                var whyOpen by remember { mutableStateOf(false) }
+                var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName")) }
+                var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
+                var examOpen by remember { mutableStateOf(false) }
+                SetHeader(Icons.Filled.Flag, "Focus", "", Ocean.Muted, null, null)
+                SetDivider()
+                SetRow("Daily goal", if (goal > 0) fmtMin(goal) + " a day" else "Not set",
+                    onClick = { showGoal = true }) {
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(22.dp))
+                }
+                SetDivider()
+                val examSub = if (examMs > 0) {
+                    val days = examDaysLeft(examMs)
+                    val name = examName.ifBlank { "Exam" }
+                    when {
+                        days < 0 -> "$name · date passed"
+                        days == 0 -> "$name · today"
+                        days == 1 -> "$name · in 1 day"
+                        else -> "$name · in $days days"
                     }
-                    T("✎", 18, Ocean.Orange, true)
+                } else "Not set"
+                SetRow("Exam", examSub, onClick = { examOpen = !examOpen }) {
+                    ExpandIcon(examOpen)
+                }
+                if (examOpen) {
+                    Spacer(Modifier.height(4.dp))
+                    RoundedFieldO("Exam name", examName) { examName = it }
+                    Spacer(Modifier.height(8.dp))
+                    GhostBtn(if (examMs > 0)
+                        "Date: ${SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(examMs))}"
+                        else "Pick exam date", Modifier.fillMaxWidth(), Ocean.Orange) {
+                        val cal = Calendar.getInstance(); if (examMs > 0) cal.timeInMillis = examMs
+                        DatePickerDialog(ctx, { _, y, m, d ->
+                            examMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
+                            cal.get(Calendar.DAY_OF_MONTH)).apply {
+                            datePicker.minDate = Calendar.getInstance().apply {
+                                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                            }.timeInMillis
+                        }.show()
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        GhostBtn("Save exam", Modifier.weight(1f), Ocean.Orange) {
+                            if (examMs <= 0) toast(ctx, "Pick the exam date first")
+                            else {
+                                Prefs.setStr(ctx, "examName", examName.trim())
+                                Prefs.study(ctx).edit().putLong("examDateMs", examMs).apply()
+                                toast(ctx, "Exam saved"); examOpen = false; bump()
+                            }
+                        }
+                        if (examMs > 0 || examName.isNotBlank())
+                            SmallBtn("Remove", Ocean.Danger) {
+                                examName = ""; examMs = 0
+                                Prefs.setStr(ctx, "examName", "")
+                                Prefs.study(ctx).edit().remove("examDateMs").apply(); bump()
+                            }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                SetDivider()
+                SetRow("My Why", why.ifBlank { "Add your reason" },
+                    onClick = { whyOpen = !whyOpen }) { ExpandIcon(whyOpen) }
+                if (whyOpen) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            RoundedFieldO("My Why", why) { why = it.take(80) }
+                        }
+                        SmallBtn("Save", Ocean.Orange) {
+                            Prefs.setStr(ctx, "myWhy", why.trim())
+                            toast(ctx, "My Why saved"); whyOpen = false; bump()
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                SetDivider()
+                SetRow("Quick Focus widget", "Add to Home screen") {
+                    SmallBtn("Add", Ocean.Orange) {
+                        val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
+                        val cn = android.content.ComponentName(ctx, QuickFocusWidget::class.java)
+                        if (mgr.isRequestPinAppWidgetSupported)
+                            mgr.requestPinAppWidget(cn, null, null)
+                        else toast(ctx, "Long-press Home screen to add the widget")
+                    }
                 }
                 if (showGoal) WaveSelectSheet("Daily goal", goal, 0, 480, "min", Ocean.Orange,
                     listOf(60, 120, 180, 240, 300, 360), { showGoal = false }) {
                     goal = it; Prefs.setInt(ctx, "dailyGoalMin", it); showGoal = false
-                    toast(ctx, if (it > 0) "Goal saved: ${fmtMin(it)} a day" else "Goal cleared"); bump()
+                    toast(ctx, if (it > 0) "Goal saved: ${fmtMin(it)} a day" else "Goal cleared")
+                    bump()
                 }
             }
 
-            T("Exam", 16, Ocean.Orange, true)
-            CompactCardO {
-                var examName by remember { mutableStateOf(Prefs.getStr(ctx, "examName")) }
-                var examMs by remember { mutableStateOf(Prefs.study(ctx).getLong("examDateMs", 0)) }
-                RoundedFieldO("Exam name", examName) { examName = it }
-                Spacer(Modifier.height(8.dp))
-                GhostBtn(if (examMs > 0) "Date: ${SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(examMs))}"
-                         else "Pick exam date", Modifier.fillMaxWidth(), Ocean.Orange) {
-                    val cal = Calendar.getInstance(); if (examMs > 0) cal.timeInMillis = examMs
-                    DatePickerDialog(ctx, { _, y, m, d ->
-                        examMs = Calendar.getInstance().apply { set(y, m, d, 9, 0, 0) }.timeInMillis
-                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
-                        datePicker.minDate = Calendar.getInstance().apply {
-                            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                        }.timeInMillis
-                    }.show()
+            // ---- Alerts: preview row, expand for the toggles ----
+            SetCard {
+                var open by remember { mutableStateOf(false) }
+                var routine by remember { mutableStateOf(Prefs.getBool(ctx, "remindRoutine", true)) }
+                var done by remember { mutableStateOf(Prefs.getBool(ctx, "remindDone", true)) }
+                var haptics by remember { mutableStateOf(Prefs.getBool(ctx, "haptics", true)) }
+                var taskSound by remember { mutableStateOf(Prefs.getBool(ctx, "taskAlertSound", true)) }
+                var taskVibrate by remember {
+                    mutableStateOf(Prefs.getBool(ctx, "taskAlertVibrate", true)) }
+                val onCount = listOf(routine, done, haptics, taskSound, taskVibrate,
+                    MorningReport.isEnabled(ctx), RevisionReminder.isEnabled(ctx),
+                    FlipToFocus.isEnabled(ctx)).count { it }
+                SetHeader(Icons.Filled.Notifications, "Alerts", "$onCount of 8 on",
+                    Ocean.Muted, open) { open = !open }
+                if (open) {
+                    SetDivider()
+                    SetRow("Routine alerts") {
+                        OceanSwitch(routine) { routine = it; Prefs.setBool(ctx, "remindRoutine", it) }
+                    }
+                    SetDivider()
+                    SetRow("Session done alert") {
+                        OceanSwitch(done) { done = it; Prefs.setBool(ctx, "remindDone", it) }
+                    }
+                    SetDivider(); MorningReportRow()
+                    SetDivider(); RevisionReminderRow()
+                    SetDivider(); FlipToFocusRow()
+                    SetDivider()
+                    SetRow("Task alert sound") {
+                        OceanSwitch(taskSound) {
+                            taskSound = it; Prefs.setBool(ctx, "taskAlertSound", it) }
+                    }
+                    SetDivider()
+                    SetRow("Task alert vibration") {
+                        OceanSwitch(taskVibrate) {
+                            taskVibrate = it; Prefs.setBool(ctx, "taskAlertVibrate", it) }
+                    }
+                    SetDivider()
+                    SetRow("Haptics") {
+                        OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) }
+                    }
                 }
-                if (examMs > 0) {
+            }
+
+            // ---- Security PIN ----
+            SetCard {
+                val pinOn = Prefs.pinHash(ctx).isNotEmpty()
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SetIcon(Icons.Filled.Lock)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        T("PIN", 16, Ocean.Text, true)
+                        T(if (pinOn) "On · locks Settings" else "Off", 12, Ocean.Muted)
+                    }
+                    if (pinOn) {
+                        SmallBtn("Remove", Ocean.Danger) { showPin = "remove" }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    SmallBtn(if (pinOn) "Change" else "Set PIN", Ocean.Orange) { showPin = "set" }
+                }
+            }
+
+            // ---- Backup / Restore: preview row, expand for actions ----
+            SetCard {
+                var open by remember { mutableStateOf(false) }
+                SetHeader(Icons.Filled.Backup, "Backup",
+                    if (settingsLocked) "Locked while routine / focus runs"
+                    else "Export · Restore · Reset",
+                    if (settingsLocked) Ocean.Orange else Ocean.Muted, open) { open = !open }
+                if (open) {
                     Spacer(Modifier.height(6.dp))
-                    // Same calendar-day calc as the header pill.
-                    val days = examDaysLeft(examMs)
-                    T(when {
-                        days < 0 -> "Exam date passed"
-                        days == 0 -> "${examName.ifBlank { "Exam" }} is today"
-                        days == 1 -> "${examName.ifBlank { "Exam" }} in 1 day"
-                        else -> "${examName.ifBlank { "Exam" }} in $days days"
-                    }, 13, Ocean.Orange, true)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GhostBtn("Save exam", Modifier.weight(1f), Ocean.Orange) {
-                        if (examMs <= 0) toast(ctx, "Pick the exam date first")
-                        else {
-                            Prefs.setStr(ctx, "examName", examName.trim())
-                            Prefs.study(ctx).edit().putLong("examDateMs", examMs).apply()
-                            toast(ctx, "Exam saved"); bump()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GhostBtn("Backup", Modifier.weight(1f), Ocean.Orange) {
+                            exportLauncher.launch("blockon-backup.json")
+                        }
+                        GhostBtn("Restore", Modifier.weight(1f), Ocean.Orange) {
+                            if (settingsLocked)
+                                toast(ctx, "Locked while routine / focus is running")
+                            else importLauncher.launch(
+                                arrayOf("application/json", "text/plain"))
                         }
                     }
-                    if (examMs > 0 || examName.isNotBlank()) SmallBtn("Remove", Ocean.Danger) {
-                        examName = ""; examMs = 0
-                        Prefs.setStr(ctx, "examName", ""); Prefs.study(ctx).edit().remove("examDateMs").apply(); bump()
+                    if (!settingsLocked) {
+                        Spacer(Modifier.height(10.dp))
+                        HoldButton("Hold to reset all data", 3, danger = true, heightDp = 48) {
+                            if (lockRunning(ctx))
+                                toast(ctx, "Locked while routine / focus is running")
+                            else { Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack() }
+                        }
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
             }
 
-            T("Security", 16, Ocean.Orange, true)
-            CompactCardO {
-                if (Prefs.pinHash(ctx).isEmpty())
-                    GhostBtn("Set 4-digit PIN", Modifier.fillMaxWidth(), Ocean.Orange) { showPin = "set" }
-                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GhostBtn("Change PIN", Modifier.weight(1f), Ocean.Orange) { showPin = "set" }
-                    SmallBtn("Remove PIN", Ocean.Danger) { showPin = "remove" }
+            // ---- About / Version (Guide, developer, Support — once) ----
+            SetCard {
+                SetHeader(Icons.Filled.Info, "About",
+                    "BlockOn ${BuildConfig.VERSION_NAME}", Ocean.Muted, null, null)
+                SetDivider()
+                SetRow("App guide", onClick = { onPage("Guide") }) {
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(22.dp))
                 }
-            }
-
-            T("Reminders & haptics", 16, Ocean.Orange, true)
-            CompactCardO {
-                var routine by remember { mutableStateOf(Prefs.getBool(ctx, "remindRoutine", true)) }
-                CompactRow("Routine alerts") {
-                    OceanSwitch(routine) { routine = it; Prefs.setBool(ctx, "remindRoutine", it) }
+                SetDivider()
+                SetRow("About developer", onClick = { onPage("About") }) {
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(22.dp))
                 }
-                var done by remember { mutableStateOf(Prefs.getBool(ctx, "remindDone", true)) }
-                CompactRow("Session done alert") {
-                    OceanSwitch(done) { done = it; Prefs.setBool(ctx, "remindDone", it) }
+                SetDivider()
+                SetRow("Support BlockOn", "Free for everyone. No ads.",
+                    onClick = { onPage("Support") }) {
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(22.dp))
                 }
-                var haptics by remember { mutableStateOf(Prefs.getBool(ctx, "haptics", true)) }
-                CompactRow("Haptics") {
-                    OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) }
-                }
-                MorningReportRow()
-                RevisionReminderRow()
-                FlipToFocusRow()
-                var taskSound by remember { mutableStateOf(Prefs.getBool(ctx, "taskAlertSound", true)) }
-                CompactRow("Task alert sound") {
-                    OceanSwitch(taskSound) { taskSound = it; Prefs.setBool(ctx, "taskAlertSound", it) }
-                }
-                var taskVibrate by remember { mutableStateOf(Prefs.getBool(ctx, "taskAlertVibrate", true)) }
-                CompactRow("Task alert vibration") {
-                    OceanSwitch(taskVibrate) { taskVibrate = it; Prefs.setBool(ctx, "taskAlertVibrate", it) }
-                }
-            }
-
-            T("Backup / Restore", 16, Ocean.Orange, true)
-            CompactCardO {
-                T("Everything in one file — save it to Google Drive free, import anytime.", 14, Ocean.Muted)
-                Spacer(Modifier.height(10.dp))
-                if (settingsLocked) {
-                    T("Import and reset are locked while routine / focus is running.",
-                        13, Ocean.Orange, true)
-                    Spacer(Modifier.height(10.dp))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostBtn("Backup", Modifier.weight(1f), Ocean.Orange) { exportLauncher.launch("blockon-backup.json") }
-                    GhostBtn("Restore", Modifier.weight(1f), Ocean.Orange) {
-                        if (settingsLocked) toast(ctx, "Locked while routine / focus is running")
-                        else importLauncher.launch(arrayOf("application/json", "text/plain"))
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                if (!settingsLocked) {
-                    HoldButton("Hold to reset all data", 3, danger = true, heightDp = 48) {
-                        if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
-                        else { Prefs.resetAll(ctx); toast(ctx, "All data reset"); bump(); onBack() }
-                    }
-                }
-            }
-
-            T("More", 16, Ocean.Orange, true)
-            CompactCardO {
-                CompactRow("App guide") { SmallBtn("Open", Ocean.Orange) { onPage("Guide") } }
-                CompactRow("About developer") { SmallBtn("Open", Ocean.Orange) { onPage("About") } }
-                CompactRow("Support BlockOn") { SmallBtn("Open", Ocean.Orange) { onPage("Support") } }
-                CompactRow("Version", BuildConfig.VERSION_NAME) {}
             }
             Spacer(Modifier.height(20.dp))
         }

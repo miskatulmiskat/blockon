@@ -49,6 +49,8 @@
   </receiver>
  <activity android:name=".TaskAlertActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize|stateHidden"/>
  <receiver android:name=".TaskAlertReceiver" android:exported="false"/>
+ <activity android:name=".ShowerLockActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+ <receiver android:name=".PinnedReceiver" android:exported="false"/>
  <receiver android:name=".Features433Receiver" android:exported="false"/>
  <service android:name=".QuickFocusTileService" android:exported="true" android:label="Quick Focus" android:icon="@drawable/ic_stat_blockon" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
   <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>

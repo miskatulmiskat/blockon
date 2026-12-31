@@ -332,8 +332,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             contentAlignment = Alignment.Center) {
             // highlighted pill exactly on the centre row
             Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
-                .background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)))
+                .background(Ocean.Bg)
+                .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp)))
             // Continuous centre position for distance-based fade/scale.
             val centerPos by remember(state, itemPx) {
                 derivedStateOf {
@@ -365,7 +365,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                             }
                         }, contentAlignment = Alignment.Center) {
                         Text(values[i],
-                            color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
+                            color = if (dist < 0.5f) Ocean.Orange else Ocean.Muted,
                             fontSize = (if (dist < 0.5f)
                                 (itemH.value * 0.62f).coerceIn(16f, 28f)
                             else (itemH.value * 0.54f).coerceIn(14f, 23f)).sp,
@@ -417,6 +417,118 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                 WheelPicker(minuteValues, m, { change(curH, it) }, Modifier.width(wheelW).height(wheelHeight))
             }
         }
+    }
+}
+
+
+/* ---------------- Shared time-picker sheets ----------------
+ * One picker design for every time choice in the app: big selected
+ * value, quick preset chips, smooth scroll wheels (any custom value),
+ * one Save/Done button. Clock times get AM/PM + :00/:15/:30/:45
+ * minute chips; durations get minute presets. Callers keep their own
+ * storage/validation rules via [minMin] and the save callback. */
+
+private fun clockLabel(mins: Int): String {
+    val h24 = (mins / 60).coerceIn(0, 23); val m = mins % 60
+    val h = if (h24 % 12 == 0) 12 else h24 % 12
+    return "$h:${m.toString().padStart(2, '0')} ${if (h24 < 12) "AM" else "PM"}"
+}
+
+@Composable private fun PickerChips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i, label ->
+            val sel = i == selected
+            Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(999.dp))
+                .background(if (sel) Ocean.Orange else Ocean.Bg)
+                .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button) { onPick(i) }
+                .padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                T(label, 13, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+            }
+        }
+    }
+}
+
+/** Duration sheet: preset chips + hours/minutes wheels (custom kept).
+ *  Value is total minutes; Save refuses anything under [minMin]. */
+@Composable fun DurationPickerSheet(title: String, initialMin: Int, maxHours: Int = 99,
+                                  presetsMin: List<Int> = listOf(5, 10, 15, 30, 60),
+                                  minMin: Int = 1, saveLabel: String = "Save",
+                                  onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    var draft by remember(title, initialMin) { mutableStateOf(initialMin.coerceIn(0, maxHours * 60 + 59)) }
+    Sheet(title, onDismiss) {
+        T(fmtMin(draft), 26, Ocean.Orange, true)
+        Spacer(Modifier.height(10.dp))
+        if (presetsMin.isNotEmpty()) {
+            PickerChips(presetsMin.map { fmtMin(it) }, presetsMin.indexOf(draft)) { draft = presetsMin[it] }
+            Spacer(Modifier.height(6.dp))
+        }
+        DurationWheel(hours = (draft / 60).coerceIn(0, maxHours), minutes = draft % 60,
+            maxHours = maxHours, onChange = { h, m -> draft = h * 60 + m },
+            modifier = Modifier.fillMaxWidth(), wheelHeight = 200.dp)
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn(saveLabel, Modifier.fillMaxWidth()) {
+            if (draft < minMin) toast(ctx, "Pick at least ${fmtMin(minMin)}")
+            else onSave(draft)
+        }
+    }
+}
+
+/** Clock-time sheet: AM/PM toggle + hour/minute wheels (any custom
+ *  time) + :00/:15/:30/:45 minute chips. Value is minutes from
+ *  midnight (0–1439). */
+@Composable fun ClockTimePickerSheet(title: String, initialMin: Int,
+                                   onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var draft by remember(title, initialMin) { mutableStateOf(initialMin.coerceIn(0, 1439)) }
+    val h24 = draft / 60; val minute = draft % 60
+    val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+    fun emit(h: Int, m: Int, isPm: Boolean) { draft = ((h % 12) + if (isPm) 12 else 0) * 60 + m }
+    Sheet(title, onDismiss) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(clockLabel(draft), 26, Ocean.Orange, true, Modifier.weight(1f))
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(3.dp)) {
+                listOf("AM", "PM").forEach { ap ->
+                    val sel = (ap == "PM") == pm
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
+                        .clickable(role = Role.Tab) { emit(h12, minute, ap == "PM") }
+                        .heightIn(min = 40.dp).padding(horizontal = 18.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center) {
+                        T(ap, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        PickerChips(listOf(":00", ":15", ":30", ":45"), listOf(0, 15, 30, 45).indexOf(minute)) {
+            emit(h12, listOf(0, 15, 30, 45)[it], pm)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
+            val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("hour", 12, Ocean.Muted, true) }
+                WheelPicker(hourValues, h12 - 1, { emit(it + 1, minute, pm) },
+                    Modifier.width(112.dp).height(200.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp))
+                Box(Modifier.width(24.dp).height(200.dp), contentAlignment = Alignment.Center) {
+                    T(":", 30, Ocean.Muted, true)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
+                WheelPicker(minuteValues, minute, { emit(h12, it, pm) },
+                    Modifier.width(112.dp).height(200.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn("Done", Modifier.fillMaxWidth()) { onSave(draft) }
     }
 }
 

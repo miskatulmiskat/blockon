@@ -575,6 +575,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
         if (pkg == packageName) {
+            if (tableTimerFg()) lockOverlay?.visibility = View.GONE
             cancelHomeGrace()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 isVisibleAppWindow(pkg)) hideLockOverlay()
@@ -1373,7 +1374,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val usageFg = Apps.foregroundByUsage(this)
         val fg = if (usageFg.isNotEmpty()) usageFg else foreground
         if (fg.isEmpty()) return
-        val allowed = fg == packageName || CallGuard.isCallScreen(this, fg) ||
+        val allowed = tableTimerFg() || fg == packageName || CallGuard.isCallScreen(this, fg) ||
             Apps.isKeyboard(this, fg) || fg.startsWith("com.android.systemui") ||
             Apps.isSessionTransientSafe(fg) ||
             (Apps.isBagExempt(this, fg) && !sleepLocked())
@@ -1440,7 +1441,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
         } catch (_: Exception) { lockOverlay = null }
     }
 
+    /** Study Table is BlockOn itself: never cover or block it. */
+    private fun tableTimerFg() = Prefs.getBool(this, "tableTimerFg")
+
     private fun showLockOverlay() {
+        if (tableTimerFg()) { lockOverlay?.visibility = View.GONE; return }
         if (!Prefs.protectionActive(this)) return
         prepareLockOverlay()
         lockOverlay?.visibility = View.VISIBLE
@@ -1476,6 +1481,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     }
 
     private fun showBlock(reasonIn: String, key: String, force: Boolean = false) {
+        if (key == packageName || tableTimerFg()) return
         // Sleep never shows the session/study screen with its Bag
         // row, whatever path got here (audit #3).
         val reason = if (sleepLocked() && reasonIn != "routine") "routine" else reasonIn

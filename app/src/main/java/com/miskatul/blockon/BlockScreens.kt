@@ -541,7 +541,7 @@ class BlockActivity : ComponentActivity() {
                                 }
                                 DailyEmergencyBtn { closeToHome() }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    BagCard(launch = true, slot = 50)
+                                    BagCard(launch = true, slot = 58)
                                 }
                             }
                         }
