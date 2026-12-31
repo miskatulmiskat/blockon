@@ -354,6 +354,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!watchdogOn) return
             BlockerHeartbeat.at = System.currentTimeMillis()
+            try { SmartBreak.tick(this@BlockOnAccessibilityService, foreground) } catch (_: Exception) {}
             var delay = 200L
             try {
                 if (Prefs.taskLockActive(this@BlockOnAccessibilityService) ||

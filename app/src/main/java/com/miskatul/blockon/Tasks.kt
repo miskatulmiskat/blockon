@@ -1192,11 +1192,13 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("✓ ${summary.done} done today", 13, Ocean.Orange, true,
                         Modifier.weight(1f))
-                    T("Week ${week.first}/${week.second} · Namaz ${Prayer.doneToday(ctx)}/5", 13, Ocean.Muted, true)
+                    T("Week ${week.first}/${week.second} · Namaz ${Prayer.doneToday(ctx)}/5 · Breaks ${SmartBreak.shownToday(ctx)}", 13, Ocean.Muted, true)
                 }
             }
             Spacer(Modifier.height(12.dp))
             HabitShieldCard()
+            Spacer(Modifier.height(12.dp))
+            SmartBreakCard()
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
