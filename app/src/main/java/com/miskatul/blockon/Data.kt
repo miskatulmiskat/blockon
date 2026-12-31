@@ -648,10 +648,32 @@ object Prefs {
         getInt(c, "reelsCyclePauseMin", cycleBlockMin(c)).coerceIn(1, 5940)
     fun reelsCycleCapMin(c: Context) =
         getInt(c, "reelsCycleCapMin", cycleCapMin(c)).coerceIn(1, 5940)
-    fun cycleUseMinFor(c: Context, key: String) =
-        if (key == "reels") reelsCycleUseMin(c) else appCycleUseMin(c)
-    fun cyclePauseMinFor(c: Context, key: String) =
-        if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c)
+    // Per-app cycle rule: pkg -> (useMin, pauseMin). Daily total
+    // is the app's own limit. No rule = global default above.
+    fun appCycleRule(c: Context, pkg: String): Pair<Int, Int>? {
+        return try {
+            val o = JSONObject(getStr(c, "appCycleRulesJson", "{}"))
+                .optJSONObject(pkg) ?: return null
+            o.optInt("use", 0).takeIf { it > 0 }?.let {
+                it.coerceIn(1, 5940) to
+                    o.optInt("pause", 10).coerceIn(1, 5940) }
+        } catch (_: Exception) { null }
+    }
+    fun setAppCycleRule(c: Context, pkg: String, useMin: Int, pauseMin: Int) {
+        val o = try { JSONObject(getStr(c, "appCycleRulesJson", "{}")) }
+            catch (_: Exception) { JSONObject() }
+        o.put(pkg, JSONObject().put("use", useMin.coerceIn(1, 5940))
+            .put("pause", pauseMin.coerceIn(1, 5940)))
+        setStr(c, "appCycleRulesJson", o.toString())
+    }
+    fun cycleUseMinFor(c: Context, key: String): Int =
+        if (key == "reels") reelsCycleUseMin(c)
+        else appCycleRule(c, key.removePrefix("app:"))?.first
+            ?: appCycleUseMin(c)
+    fun cyclePauseMinFor(c: Context, key: String): Int =
+        if (key == "reels") reelsCyclePauseMin(c)
+        else appCycleRule(c, key.removePrefix("app:"))?.second
+            ?: appCyclePauseMin(c)
     fun cycleCapMinFor(c: Context, key: String): Int =
         if (key == "reels") reelsCycleCapMin(c)
         else limits(c)[key.removePrefix("app:")]?.coerceIn(1, 5940) ?: 60

@@ -486,7 +486,7 @@ fun routineDurationMin(r: Routine): Int =
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        T("Cycle · Apps", 17, Ocean.Text, true)
+                        T("Cycle · Apps (default)", 17, Ocean.Text, true)
                     }
                     OceanSwitch(appCycleOn, "Cycle Apps") { v ->
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
@@ -521,6 +521,15 @@ fun routineDurationMin(r: Routine): Int =
                             if (pkg in Prefs.bag(ctx))
                                 T("In Bag — limit & pause do not apply",
                                     12, Ocean.DeepOrange, true)
+                            val rule = Prefs.appCycleRule(ctx, pkg)
+                            T(if (rule != null)
+                                "Cycle: ${fmtMin(rule.first)} use · " +
+                                    "${fmtMin(rule.second)} pause · " +
+                                    "${fmtMin(limitMin)}/day"
+                              else "Cycle: default " +
+                                "${fmtMin(Prefs.appCycleUseMin(ctx))} use · " +
+                                "${fmtMin(Prefs.appCyclePauseMin(ctx))} pause",
+                                12, Ocean.Orange, true)
                         }
                         T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.DeepOrange else Ocean.Orange, true)
                     }
@@ -740,6 +749,14 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var opens by remember { mutableStateOf(existingPkg?.let { Prefs.openLimits(ctx)[it]?.toString() } ?: "") }
     var query by remember { mutableStateOf("") }
     var customOpen by remember { mutableStateOf(false) }
+    var useMin by remember { mutableStateOf(
+        existingPkg?.let { Prefs.appCycleRule(ctx, it)?.first }
+            ?: Prefs.appCycleUseMin(ctx)) }
+    var pauseMin by remember { mutableStateOf(
+        existingPkg?.let { Prefs.appCycleRule(ctx, it)?.second }
+            ?: Prefs.appCyclePauseMin(ctx)) }
+    var pickUse by remember { mutableStateOf(false) }
+    var pickPause by remember { mutableStateOf(false) }
     // Most-used today first, so the apps worth limiting are on top.
     val apps = remember { Apps.byUsageToday(ctx, Apps.launchable(ctx)) }
     Sheet(if (existingPkg == null) "Add app limit" else "Edit limit", onDone) {
@@ -767,7 +784,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 if (existingPkg == null) SmallBtn("Change", Ocean.Orange) { pkg = null }
             }
             Spacer(Modifier.height(14.dp))
-            T("Daily limit", 14, Ocean.Text, true)
+            T("Daily total limit", 14, Ocean.Text, true)
             Spacer(Modifier.height(8.dp))
             // Presets + Custom (wheel dialog, any hour/minute).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -794,8 +811,61 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             if (customOpen) DurationPickerSheet("Custom limit", minutes,
                 presetsMin = listOf(15, 30, 45, 60, 90, 120), minMin = 5, saveLabel = "Done",
                 onDismiss = { customOpen = false }) { minutes = it; customOpen = false }
-            Spacer(Modifier.height(6.dp))
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
+            T("Use time per session", 14, Ocean.Text, true)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 15, 30, 60).forEach { m ->
+                    val sel = useMin == m
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { useMin = m }
+                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        T(fmtMin(m), 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+                    }
+                }
+                val cs = useMin !in listOf(5, 15, 30, 60)
+                Box(Modifier.weight(1.4f).clip(RoundedCornerShape(999.dp))
+                    .background(if (cs) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (cs) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { pickUse = true }
+                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    T(if (cs) fmtMin(useMin) else "Custom", 14,
+                        if (cs) Ocean.OnOrange else Ocean.Muted, true)
+                }
+            }
+            if (pickUse) DurationPickerSheet("Use time", useMin,
+                presetsMin = listOf(5, 10, 15, 30, 45, 60), saveLabel = "Done",
+                onDismiss = { pickUse = false }) { useMin = it; pickUse = false }
+            Spacer(Modifier.height(14.dp))
+            T("Pause time", 14, Ocean.Text, true)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 15, 30).forEach { m ->
+                    val sel = pauseMin == m
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { pauseMin = m }
+                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        T(fmtMin(m), 14, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+                    }
+                }
+                val cs = pauseMin !in listOf(5, 10, 15, 30)
+                Box(Modifier.weight(1.4f).clip(RoundedCornerShape(999.dp))
+                    .background(if (cs) Ocean.Orange else Ocean.Bg)
+                    .border(1.dp, if (cs) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                    .clickable { pickPause = true }
+                    .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    T(if (cs) fmtMin(pauseMin) else "Custom", 14,
+                        if (cs) Ocean.OnOrange else Ocean.Muted, true)
+                }
+            }
+            if (pickPause) DurationPickerSheet("Pause time", pauseMin,
+                presetsMin = listOf(5, 10, 15, 30, 45, 60), saveLabel = "Done",
+                onDismiss = { pickPause = false }) { pauseMin = it; pickPause = false }
+            Spacer(Modifier.height(14.dp))
             RoundedField("Open-count limit (optional)", opens, numeric = true) { raw ->
                 val n = raw.take(4).toIntOrNull()
                 opens = when { n == null -> ""; n > 999 -> "999"; else -> n.toString() }
@@ -814,8 +884,11 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                     val oldMin = existingPkg?.let { Prefs.limits(ctx)[it] }
                     val oldOpens = existingPkg?.let { Prefs.openLimits(ctx)[it] }
                     val o = opens.toIntOrNull()?.takeIf { it > 0 }
+                    val oldRule = existingPkg?.let { Prefs.appCycleRule(ctx, it) }
                     val weakening = (oldMin != null && minutes > oldMin) ||
-                        (oldOpens != null && (o == null || o > oldOpens))
+                        (oldOpens != null && (o == null || o > oldOpens)) ||
+                        (oldRule != null && (useMin > oldRule.first ||
+                            pauseMin < oldRule.second))
                     if (weakening && !Prefs.requestTurnOff(ctx, "limitInc:$pkg")) {
                         toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, "limitInc:$pkg") + 59999) / 60000)} min, then save again")
                     } else {
@@ -823,6 +896,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                         val om = Prefs.openLimits(ctx)
                         if (o != null) om[pkg!!] = o else om.remove(pkg!!)
                         Prefs.setOpenLimits(ctx, om)
+                        Prefs.setAppCycleRule(ctx, pkg!!, useMin, pauseMin)
                         if (pkg!! in Prefs.bag(ctx))
                             toast(ctx, "In Bag — limit will not apply")
                         onDone()
