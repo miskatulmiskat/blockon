@@ -268,6 +268,9 @@ fun routineDurationMin(r: Routine): Int =
                 Spacer(Modifier.height(8.dp))
                 SmallBtn("Fix in Settings", Ocean.Orange) { onPage("Settings") }
             }
+            ShieldHealthCard(rk)
+            SmartSuggestionCard(rk) { _, _ -> limits = Prefs.limits(ctx); bump() }
+            WindDownCard(rk)
             // At-a-glance summary
             CompactCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -644,6 +647,10 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
     var sleep by remember {
         mutableStateOf(existing != null && isSleepRoutineUi(ctx, existing))
     }
+    var windDown by remember {
+        mutableStateOf(existing?.let { WindDown.isForRoutine(ctx, it) }
+            ?: WindDown.isEnabled(ctx))
+    }
     var confirmOverlap by remember { mutableStateOf(false) }
     LaunchedEffect(start, end, days) { confirmOverlap = false }
     val totalMin = if (end > start) end - start else end + 1440 - start
@@ -689,6 +696,10 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             T(if (sleep) "No Bag, no Home — fully blocked. Key: 1h, 2/week (Reels/Website stay blocked)."
               else "Bag apps stay usable. Home blocks within 1 second.",
                 12, Ocean.Muted)
+            if (sleep) {
+                Spacer(Modifier.height(6.dp))
+                WindDownRow(windDown) { windDown = it }
+            }
             Spacer(Modifier.height(10.dp))
             T("Days", 14, Ocean.Text, true); Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -718,6 +729,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 else { sleepIds.remove(r.id.toString()); nonSleepIds.add(r.id.toString()) }
                 Prefs.setSet(ctx, "sleepRoutineIds", sleepIds)
                 Prefs.setSet(ctx, "nonSleepRoutineIds", nonSleepIds)
+                if (sleep) WindDown.setForRoutine(ctx, r.id, windDown)
                 onDone()
             }
             if (confirmOverlap) {
@@ -797,7 +809,7 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
     var showWeekly by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // One streak only: small chip + gear + bell, top-right.
-        Header("Stats", onPage, streak = Prefs.streak(ctx), settings = true)
+        Header("Stats", onPage, streak = StreakFreeze.streakWithFreeze(ctx), settings = true)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Seg(listOf("Day", "Week", "Month"), period) { period = it }
 
@@ -820,6 +832,11 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
             }
 
             ScreenTimeCard(period, daysCount, resumeTick, onPage)
+
+            FocusScoreCard(TaskStats.daySummary(ctx).done,
+                TaskStats.daySummary(ctx).total, refresh)
+            BlockAttemptsCard(refresh)
+            StreakFreezeCard(refresh)
 
             StudyChart(period, goal, studySessions) { dayMs(it) }
 
@@ -857,7 +874,7 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                     Column(Modifier.weight(1f)) {
                         T("Weekly report", 15, Ocean.Text, true)
                         if (showWeekly)
-                            T("Study ${fmtMs(weekStudy)} · streak ${Prefs.streak(ctx)}", 12, Ocean.Muted)
+                            T("Study ${fmtMs(weekStudy)} · streak ${StreakFreeze.streakWithFreeze(ctx)}", 12, Ocean.Muted)
                     }
                     Icon(if (showWeekly) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                         if (showWeekly) "Hide weekly report" else "Show weekly report",
@@ -871,6 +888,10 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                     }
                 }
             }
+
+            MonthlyReportCard(TaskStats.daySummary(ctx).done,
+                TaskStats.daySummary(ctx).total)
+            FriendChallengeCard(refresh)
 
             CreatorSupportCard(onPage)
 
@@ -1173,7 +1194,7 @@ fun buildWeeklyReportBitmap(ctx: android.content.Context): Bitmap {
     canvas.drawText("Weekly study report",282f,222f,paint(accentC,46f,true))
     canvas.drawText("${df.format(days.first().time)} – ${df.format(days.last().time)} ${SimpleDateFormat("yyyy",Locale.US).format(days.last().time)}",84f,320f,paint(mutedC,40f))
     // compact stat cards: study / streak / best day
-    val stats=listOf(Triple("STUDY",fmtMs(weekMs),accentC),Triple("STREAK","${Prefs.streak(ctx)} days",orangeC),Triple("BEST DAY",fmtMs(vals.maxOrNull()?:0L),white))
+    val stats=listOf(Triple("STUDY",fmtMs(weekMs),accentC),Triple("STREAK","${StreakFreeze.streakWithFreeze(ctx)} days",orangeC),Triple("BEST DAY",fmtMs(vals.maxOrNull()?:0L),white))
     stats.forEachIndexed{i,(label,value,col)->
         val x=84f+i*312f
         canvas.drawRoundRect(x,356f,x+288f,540f,36f,36f,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ocean.Bg.toArgb()})

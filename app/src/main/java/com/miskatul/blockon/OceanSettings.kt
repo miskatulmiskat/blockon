@@ -505,6 +505,17 @@ import java.util.*
                 CompactRow("Haptics") {
                     OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) }
                 }
+                MorningReportRow()
+                RevisionReminderRow()
+                FlipToFocusRow()
+                var taskSound by remember { mutableStateOf(Prefs.getBool(ctx, "taskAlertSound", true)) }
+                CompactRow("Task alert sound") {
+                    OceanSwitch(taskSound) { taskSound = it; Prefs.setBool(ctx, "taskAlertSound", it) }
+                }
+                var taskVibrate by remember { mutableStateOf(Prefs.getBool(ctx, "taskAlertVibrate", true)) }
+                CompactRow("Task alert vibration") {
+                    OceanSwitch(taskVibrate) { taskVibrate = it; Prefs.setBool(ctx, "taskAlertVibrate", it) }
+                }
             }
 
             T("Backup / Restore", 16, Ocean.Orange, true)

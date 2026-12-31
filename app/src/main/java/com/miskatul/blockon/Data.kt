@@ -606,7 +606,8 @@ object Prefs {
     fun cycleUseMinFor(c: Context, key: String) =
         if (key == "reels") reelsCycleUseMin(c) else appCycleUseMin(c)
     fun cyclePauseMinFor(c: Context, key: String) =
-        if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c)
+        WindDown.effectiveCyclePauseMin(c,
+            if (key == "reels") reelsCyclePauseMin(c) else appCyclePauseMin(c))
     fun cycleCapMinFor(c: Context, key: String): Int =
         if (key == "reels") reelsCycleCapMin(c)
         else limits(c)[key.removePrefix("app:")]?.coerceIn(1, 5940) ?: 60
@@ -1547,6 +1548,7 @@ object Prefs {
             openLimitsCacheRaw = null; routinesCacheRaw = null
         }
         FocusService.stop(c); FloatingTimerService.sync(c)
+        TaskScheduler.scheduleAll(c); Features433.onBoot(c)
         return true
     }
 
@@ -1577,6 +1579,8 @@ object Prefs {
     private fun backupKeyExcluded(k: String): Boolean =
         k in backupExcludedKeys || k.startsWith("pauseCooldown_") || k.startsWith("offWait_") ||
             k.startsWith("opens_") || k.startsWith("cycle_") ||
+            k.startsWith("taskLive") || k == "f433_blockLast" ||
+            k == "f433_blockAt" || k == "f433_flipLastAt" ||
             k.endsWith(".corrupt")
     fun exportJson(c: Context): String {
         val root = JSONObject(); root.put("app", "BlockOn"); root.put("version", 4)
@@ -1622,7 +1626,10 @@ object Prefs {
                 "appCycleOn", "cycleOn", "diveStrict", "haptics",
                 "inboxWelcome480", "onboardDone", "pauseOn", "pomoAppsOpenBreak",
                 "reelsBlock", "reelsCycleOn", "remindDone", "remindRoutine",
-                "sessionStrict", "studyStrict", "websiteBlock"
+                "sessionStrict", "studyStrict", "websiteBlock",
+                "tasksSeededV1", "taskAlertSound", "taskAlertVibrate",
+                "f433_revisionOn", "f433_morningOn", "f433_windDownOn",
+                "f433_flipOn", "f433_streakFreezeAuto"
             )
             val setKeys = setOf(
                 "bagApps", "nonSleepRoutineIds",
@@ -1630,7 +1637,8 @@ object Prefs {
             )
             val jsonKeys = setOf(
                 "historyJson", "inboxJson", "limitsJson", "openLimitsJson",
-                "routinesJson", "subjectMinJson", "subjectsJson"
+                "routinesJson", "subjectMinJson", "subjectsJson",
+                "tasksJson", "f433_revisions"
             )
             // Validate + coerce into (key, value) lists first.
             fun validate(o: JSONObject, studyFile: Boolean):
@@ -1759,6 +1767,7 @@ object Prefs {
                 openLimitsCacheRaw = null; routinesCacheRaw = null
             }
             scheduleRoutines(c)
+            TaskScheduler.scheduleAll(c); Features433.onBoot(c)
             FocusService.stop(c); FloatingTimerService.sync(c)
             true
         } catch (_: Exception) { false }

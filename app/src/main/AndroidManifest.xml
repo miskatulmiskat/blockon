@@ -9,6 +9,7 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
  <uses-permission android:name="android.permission.VIBRATE"/>
+ <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
  <queries>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
@@ -46,6 +47,16 @@
    <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
    <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick_focus"/>
   </receiver>
+ <activity android:name=".TaskAlertActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize|stateHidden"/>
+ <receiver android:name=".TaskAlertReceiver" android:exported="false"/>
+ <receiver android:name=".Features433Receiver" android:exported="false"/>
+ <service android:name=".QuickFocusTileService" android:exported="true" android:label="Quick Focus" android:icon="@drawable/ic_stat_blockon" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+  <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+  <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true"/>
+ </service>
+ <service android:name=".FlipToFocusService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+  <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Accelerometer flip-to-focus detection while the user enables it"/>
+ </service>
  <provider android:name="androidx.core.content.FileProvider" android:authorities="com.miskatul.blockon.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
  </application>
 </manifest>

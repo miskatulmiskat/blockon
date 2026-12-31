@@ -39,9 +39,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.scheduleRoutines(this)
+        TaskScheduler.scheduleAll(this)
+        Features433.onAppOpen(this)
+        TaskStats.daySummary(this).let {
+            MorningReport.setTaskSnapshot(this, it.total, it.done,
+                it.topTitles.firstOrNull() ?: it.coachingTitles.firstOrNull() ?: "")
+        }
         if (Prefs.sessionRunning(this)) FocusService.start(this)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.DeepOrange, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent) }
     override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true); if (Prefs.sessionRunning(this)) FocusService.start(this) }
     override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 }
@@ -321,7 +328,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 
 @Composable fun MainShell(refresh: Int, bump: () -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf("Focus") }
+    var tab by remember { mutableStateOf((ctx as? MainActivity)?.intent?.getStringExtra("openTab") ?: "Focus") }
     var page by remember { mutableStateOf<String?>(null) } // Support, About, Settings, Guide
     var resumeTick by remember { mutableStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -363,7 +370,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     fun dismissCongrats() {
         val p = pendingCongrats ?: return
         if (p.second) Prefs.clearRoutineFinishedPending(ctx)
-        else Prefs.clearSessionFinishedPending(ctx)
+        else { Prefs.clearSessionFinishedPending(ctx); TaskSession.onSessionFinished(ctx) }
+        TaskScheduler.recheckDeferred(ctx)
+        QuickFocusTileService.requestUpdate(ctx)
         pendingCongrats = null
         checkPendingCongrats() // a second pending one shows next
     }
@@ -402,6 +411,12 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         }
         return
     }
+    LaunchedEffect(resumeTick) {
+        val wanted = (ctx as? MainActivity)?.intent?.getStringExtra("openTab")
+        if (wanted in listOf("Focus", "Task", "Shield", "Stats")) {
+            tab = wanted!!; (ctx as? MainActivity)?.intent?.removeExtra("openTab")
+        }
+    }
     LaunchedEffect(sessionRunning) { if (sessionRunning) showSession = true }
     // Permanent focus: Back does nothing while a session/study lock
     // is on — BlockOn itself shows only the focus page.
@@ -422,9 +437,10 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     page == "Settings" -> SettingsPage(onBack = { page = null }, onPage = { page = it }, bump = bump)
                     page == "Guide" -> GuidePage { page = null }
                     // stay on the session screen after it ends so Congratulations can show
-                    showSession || sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; lockTick++; bump() }, onSupport = { showSession = false; page = "Support" })
+                    showSession || sessionRunning -> SessionScreen(refresh, onDone = { TaskSession.onSessionFinished(ctx); TaskScheduler.recheckDeferred(ctx); QuickFocusTileService.requestUpdate(ctx); showSession = false; lockTick++; bump() }, onSupport = { showSession = false; page = "Support" })
                     studyLock -> StudyFocusScreen(onStop = { lockTick++; bump() })
                     tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
+                    tab == "Task" -> TaskTab(refresh, onPage = { page = it }, bump = bump, onSession = { showSession = true; bump() })
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
                     else -> StatsTab(refresh, onPage = { page = it }, bump = bump)
@@ -444,11 +460,11 @@ fun openPermission(ctx: android.content.Context, index: Int) {
 }
 
 /**
- * Bottom nav: three tabs only (Focus, Shield, Stats) in a floating
+ * Bottom nav: four tabs (Focus, Task, Shield, Stats) in a floating
  * pill; the selected tab is a filled orange pill.
  */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart)
+    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Task" to Icons.Filled.Checklist, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(5.dp),

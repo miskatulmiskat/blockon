@@ -146,13 +146,14 @@ object BlockerHeartbeat {
                     when {
                         cycle == -1L -> "cycle"
                         Prefs.appCycleOn(c) && cycle != 0L -> "cycle"
-                        used >= 0 && used >= limit * 60000L -> "limit"
+                        used >= 0 && used >= WindDown.effectiveLimitMin(c, fg, limit) * 60000L -> "limit"
                         else -> null
                     }
                 }
             }
         }
         if (reason == null) return
+        BlockAttempts.recordBlockAttempt(c, fg, reason)
         val key = "$reason:$fg"
         if (key == lastBackupKey && now - lastBackupAt < 1500) return
         lastBackupAt = now; lastBackupKey = key
@@ -175,7 +176,7 @@ object BlockerHeartbeat {
             Prefs.dailyEmergencyUnlocked(c) || Prefs.sleepEmergencyUnlocked(c) ||
             Prefs.sessionRunning(c) || Prefs.studyFocusBlocking(c) ||
             Prefs.routinesActiveNow(c).isNotEmpty() ||
-            (Prefs.nextRoutineStartInMs(c) in 0..180000L) ||
+            (Prefs.nextRoutineStartInMs(c) in 0..(if (WindDown.isEnabled(c)) 1800000L else 180000L)) ||
             (lastForeground.isNotEmpty() &&
                 Prefs.limits(c).containsKey(lastForeground))
 }
@@ -1030,13 +1031,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             }
             val used = Apps.usageTodayMs(this, pkg)
             if (used < 0) warnUsageAccessOff()
-            else if (used >= limit * 60000L) {
+            else if (used >= WindDown.effectiveLimitMin(this, pkg, limit) * 60000L) {
                 showBlock("limit", pkg); return true
             }
         }
         val openLimit = Prefs.openLimits(this)[pkg]
         if (openLimit != null && openLimit > 0 &&
-            Prefs.opensToday(this, pkg) > openLimit) {
+            Prefs.opensToday(this, pkg) > WindDown.effectiveOpenLimit(this, pkg, openLimit)) {
             showBlock("limit", pkg); return true
         }
         // 10-second pause before chosen apps (not in a session/break).
@@ -1483,6 +1484,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!force && k == lastBlockKey && now - lastBlockAt < 150) return
         if (force && k == lastBlockKey && now - lastBlockAt < 80) return
         lastBlockKey = k; lastBlockAt = now
+        BlockAttempts.recordBlockAttempt(this, key, reason)
         if (reason == "session" || reason == "study" || reason == "routine") showLockOverlay()
         try {
             startActivity(
@@ -1667,6 +1669,8 @@ class BlockOnReceiver : BroadcastReceiver() {
                 Prefs.recoverPendingCredits(c)
                 Prefs.trackRoutines(c)
                 Prefs.scheduleRoutines(c)
+                TaskScheduler.scheduleAll(c)
+                Features433.onBoot(c)
                 // Clock/timezone changes also land here: reconcile finishes
                 // a session the jump passed (elapsed anchor decides),
                 // scheduleSessionEnd re-arms at the adjusted end.

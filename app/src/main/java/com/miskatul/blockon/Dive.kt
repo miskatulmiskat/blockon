@@ -1437,7 +1437,7 @@ private fun recordLockedStudy(ctx: Context): Int {
                     T("Study: $finishedStudy min saved", 15, Ocean.DeepOrange)
                 }
                 Spacer(Modifier.height(4.dp))
-                T("Streak: ${Prefs.streak(ctx)} ${if (Prefs.streak(ctx) == 1) "day" else "days"}",
+                T("Streak: ${StreakFreeze.streakWithFreeze(ctx)} ${if (StreakFreeze.streakWithFreeze(ctx) == 1) "day" else "days"}",
                     15, Ocean.Muted)
             }
             Spacer(Modifier.weight(1f))

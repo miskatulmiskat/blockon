@@ -574,7 +574,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                             color = Ocean.DeepOrange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     }
                     Spacer(Modifier.height(4.dp))
-                    val streakDays = Prefs.streak(ctx)
+                    val streakDays = StreakFreeze.streakWithFreeze(ctx)
                     Text("Streak: $streakDays " +
                         (if (streakDays == 1) "day" else "days"),
                         color = FaceGray, fontSize = 15.sp, fontFamily = SpaceGrotesk)

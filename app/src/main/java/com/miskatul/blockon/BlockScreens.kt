@@ -307,7 +307,7 @@ class BlockActivity : ComponentActivity() {
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    val streakDays = Prefs.streak(this@BlockActivity)
+                                    val streakDays = StreakFreeze.streakWithFreeze(this@BlockActivity)
                                     T("Streak: $streakDays " +
                                         if (streakDays == 1) "day" else "days",
                                         15, Ocean.Muted)

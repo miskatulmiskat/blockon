@@ -1,3 +1,12 @@
+# BlockOn 4.33.0 (versionCode 437)
+
+Boss-selected update 2026-12-31, theme unchanged (same dark background, flat cards, orange accent; no new colours, gradients or emoji UI):
+- New Task tab (Focus · Task · Shield · Stats): study tasks linked to strict Focus sessions (play, estimate, studied minutes banked, "task finished?" after the session), life tasks (seeded Shower, Drink water count x/8, Coaching with days/leave-time/bag checklist/optional Shield routine; more templates in the add sheet), Top 3 pin, subtasks, carry-over, Today/Upcoming/Done, time-of-day groups, swipe complete/delete with undo, add/edit sheet. Revision tasks auto-created 1/3/7 days after a study task.
+- Full-screen task alert for important tasks: 20-second countdown ring, Done / Snooze 5 min / Skip, then notification; one repeat after 10 minutes, max twice. Per-task alert level (Full screen / Notification / Silent); defaults Coaching leave = full screen, Shower/water = notification. Alerts defer during Focus/Shield locks and calls instead of breaking them.
+- Selected features: block-attempts stats (deduped, per app/reason), Quick Settings tile (confirm sheet, no shade off-switch), Shield health check with Fix buttons, revision + morning report notifications, monthly report image, smart limit suggestion, wind-down (limits tighten 30 min before Sleep, per-routine toggle), flip-to-focus (face-up arm, stillness, screen-on and cooldown guards), focus score, monthly streak freeze, offline friend challenge share code.
+- Task data rides the existing backup export/import (live alert/session state excluded); old backups still import. No INTERNET permission, no ads, no account — unchanged.
+- Not locally compiled (no Java/Android SDK on the build machine); first compile is GitHub Actions.
+
 # BlockOn 4.32.0 (versionCode 436)
 
 Boss notes 2026-12-30 night, full section check:
