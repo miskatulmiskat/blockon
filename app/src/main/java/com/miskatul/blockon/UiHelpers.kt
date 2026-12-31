@@ -30,6 +30,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,7 +67,7 @@ import kotlin.math.roundToInt
     Text(text, modifier, color = color, fontSize = size.sp, fontFamily = SpaceGrotesk, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
 }
 @Composable fun OceanCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusCard)).background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(18.dp), content = content)
 }
@@ -72,7 +77,11 @@ import kotlin.math.roundToInt
     val scale by animateFloatAsState(if (pressed) .96f else 1f, label = "press")
     Box(modifier.heightIn(min = 48.dp).scale(scale).clip(RoundedCornerShape(999.dp))
         .background(if (enabled) SolidColor(Ocean.Orange) else SolidColor(Ocean.Border))
-        .semantics { contentDescription = text }
+        .clearAndSetSemantics {
+            contentDescription = text; role = Role.Button
+            if (!enabled) disabled()
+            onClick(label = text) { if (enabled) click(); enabled }
+        }
         .pointerInput(enabled) { detectTapGestures(onPress = {
             pressed = true
             // A press cancelled by scrolling must not fire the click.
@@ -99,8 +108,9 @@ import kotlin.math.roundToInt
 @Composable fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card).padding(4.dp)) {
         options.forEach { o ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
+                .semantics { contentDescription = o; this.selected = (o == selected) }
                 .clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 T(o, 15, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
@@ -114,14 +124,20 @@ import kotlin.math.roundToInt
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
-                .heightIn(min = 40.dp).clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = o; this.selected = (o == selected) }
+                .clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                 T(o, 14, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
     }
 }
-@Composable fun OceanSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(checked, onChange, colors = SwitchDefaults.colors(
+@Composable fun OceanSwitch(checked: Boolean, label: String? = null,
+                             onChange: (Boolean) -> Unit) {
+    Switch(checked, onChange,
+        modifier = if (label != null)
+            Modifier.semantics { contentDescription = label } else Modifier,
+        colors = SwitchDefaults.colors(
         checkedThumbColor = Ocean.OnOrange, checkedTrackColor = Ocean.Orange,
         uncheckedThumbColor = Ocean.Muted, uncheckedTrackColor = Ocean.Card, uncheckedBorderColor = Ocean.Border))
 }
@@ -172,6 +188,11 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f))
                     else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
+        .clearAndSetSemantics {
+            contentDescription = "$text. Hold for $seconds seconds."
+            role = Role.Button
+            onClick(label = text) { complete(); true }
+        }
         .pointerInput(seconds) {
             detectTapGestures(onPress = {
                 val job = scope.launch {
@@ -219,7 +240,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun NumField(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value, { onChange(it.filter { ch -> ch.isDigit() }) }, label = { Text(label, fontFamily = SpaceGrotesk) },
-        singleLine = true, shape = RoundedCornerShape(18.dp),
+        singleLine = true, shape = RoundedCornerShape(Ocean.RadiusChip),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
@@ -229,7 +250,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun TextFieldOcean(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value, onChange, label = { Text(label, fontFamily = SpaceGrotesk) },
-        singleLine = true, shape = RoundedCornerShape(18.dp),
+        singleLine = true, shape = RoundedCornerShape(Ocean.RadiusChip),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
@@ -438,7 +459,7 @@ private fun clockLabel(mins: Int): String {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { i, label ->
             val sel = i == selected
-            Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .background(if (sel) Ocean.Orange else Ocean.Bg)
                 .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable(role = Role.Button) { onPick(i) }
@@ -493,8 +514,9 @@ private fun clockLabel(mins: Int): String {
                     val sel = (ap == "PM") == pm
                     Box(Modifier.clip(RoundedCornerShape(999.dp))
                         .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
+                        .semantics { contentDescription = ap; selected = sel }
                         .clickable(role = Role.Tab) { emit(h12, minute, ap == "PM") }
-                        .heightIn(min = 40.dp).padding(horizontal = 18.dp, vertical = 9.dp),
+                        .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center) {
                         T(ap, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                     }
@@ -577,7 +599,6 @@ object InboxStore {
         return load(c).sortedByDescending { it.at }
     }
     fun unread(c: Context): Int = items(c).count { !it.read }
-    fun markAllRead(c: Context) { save(c, load(c).map { it.copy(read = true) }) }
     fun markRead(c: Context, id: String) { save(c, load(c).map { if (it.id == id) it.copy(read = true) else it }) }
 }
 

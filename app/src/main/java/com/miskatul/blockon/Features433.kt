@@ -65,7 +65,6 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.zip.CRC32
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -160,14 +159,6 @@ internal object F433Alarms {
     }
 }
 
-@Composable private fun F433Bar(frac: Float, deep: Boolean = false) {
-    Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp))
-        .background(Ocean.Bg)) {
-        if (frac > 0f) Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight()
-            .clip(RoundedCornerShape(99.dp))
-            .background(SolidColor(if (deep) Ocean.DeepOrange else Ocean.Orange)))
-    }
-}
 
 /** Settings-style switch row shared by the toggle features. */
 @Composable private fun F433SwitchRow(title: String, sub: String,
@@ -178,7 +169,7 @@ internal object F433Alarms {
             T(title, 16, Ocean.Text, true)
             if (sub.isNotBlank()) T(sub, 12, Ocean.Muted)
         }
-        OceanSwitch(checked, onChange)
+        OceanSwitch(checked, title, onChange)
     }
 }
 
@@ -260,16 +251,6 @@ object BlockAttempts {
     fun total(c: Context, days: Int): Int =
         (0 until days.coerceAtLeast(1)).sumOf { countOnDay(c, f433DayKeyOffset(-it)) }
 
-    fun reasonLabel(reason: String): String = when (reason) {
-        "session" -> "Focus"
-        "study" -> "Study"
-        "routine" -> "Routine"
-        "limit" -> "Daily limit"
-        "cycle" -> "Cycle pause"
-        "website" -> "Website"
-        "reels" -> "Reels / Shorts"
-        else -> reason.replaceFirstChar { it.uppercase() }
-    }
 
     /** Top blocked apps/sites over the last [days] days, most first. */
     fun stats(c: Context, days: Int = 7): List<BlockAttemptStat> {
@@ -350,7 +331,6 @@ object ShieldHealth {
     }
 
     fun missing(c: Context): List<ShieldHealthItem> = items(c).filter { !it.ok }
-    fun allOk(c: Context): Boolean = items(c).all { it.ok }
 
     /** Open the fix screen; fall back to BlockOn's app-info page on
      *  OEMs that hide the direct screen. */
@@ -1323,56 +1303,6 @@ class FlipToFocusService : Service(), SensorEventListener {
 }
 
 // =====================================================================
-// 10) Focus score
-// =====================================================================
-
-data class FocusScore(
-    val total: Int,            // 0..100
-    val studyMin: Int,
-    val goalMin: Int,
-    val blockAttempts: Int,
-    val taskDone: Int?,
-    val taskTotal: Int?,
-    val studyFrac: Float,      // 0..1 components
-    val blockFrac: Float,
-    val taskFrac: Float?
-)
-
-/**
- * One honest number for the day. Weights: study vs goal 50,
- * resisting blocks 20 (20 attempts = 0), task completion 30.
- * Without tasks (or before the Task section passes counts) the
- * weights renormalise over study + blocks, so the score is always
- * out of 100 and never fake. No goal set: study is scored against
- * a 2h reference instead.
- */
-object FocusScores {
-    fun forDay(c: Context, dayKey: String,
-               taskDone: Int? = null, taskTotal: Int? = null): FocusScore {
-        val studyMin = (Prefs.dailyMs(c, dayKey, true) / 60000).toInt()
-        val goalMin = Prefs.getInt(c, "dailyGoalMin", 0)
-        val attempts = BlockAttempts.countOnDay(c, dayKey)
-        val studyFrac = if (goalMin > 0)
-            (studyMin.toFloat() / goalMin).coerceIn(0f, 1f)
-        else (studyMin.toFloat() / 120f).coerceIn(0f, 1f)
-        val blockFrac = 1f - (attempts.coerceIn(0, 20) / 20f)
-        val taskFrac = if (taskTotal != null && taskTotal > 0)
-            ((taskDone ?: 0).toFloat() / taskTotal).coerceIn(0f, 1f) else null
-        val weighted = 50f * studyFrac + 20f * blockFrac +
-            (if (taskFrac != null) 30f * taskFrac else 0f)
-        val weights = 70f + (if (taskFrac != null) 30f else 0f)
-        return FocusScore(
-            total = (weighted / weights * 100f).roundToInt().coerceIn(0, 100),
-            studyMin = studyMin, goalMin = goalMin, blockAttempts = attempts,
-            taskDone = taskDone, taskTotal = taskTotal,
-            studyFrac = studyFrac, blockFrac = blockFrac, taskFrac = taskFrac)
-    }
-
-    fun today(c: Context, taskDone: Int? = null, taskTotal: Int? = null): FocusScore =
-        forDay(c, Prefs.dayKey(System.currentTimeMillis()), taskDone, taskTotal)
-}
-
-// =====================================================================
 // 11) Streak freeze
 // =====================================================================
 
@@ -1401,8 +1331,6 @@ object StreakFreeze {
     fun usedInMonth(c: Context, monthKey: String): String? =
         freezeDays(c).firstOrNull { it.startsWith(monthKey) }
 
-    fun availableThisMonth(c: Context): Boolean =
-        usedInMonth(c, Prefs.dayKey(System.currentTimeMillis()).substring(0, 7)) == null
 
     private fun qualifies(c: Context, dayKey: String): Boolean =
         Prefs.dailyMs(c, dayKey, true) >= QUALIFY_MS || isFreezeDay(c, dayKey)

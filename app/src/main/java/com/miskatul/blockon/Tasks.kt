@@ -175,6 +175,29 @@ data class BlockTask(
      *  count-interval ticks (which start 8:00 when no time is set). */
     fun hasAlertTime(): Boolean =
         alertMinOfDay() >= 0 || (type == TaskType.COUNT && countIntervalMin > 0)
+
+    /** Lock for one occurrence. A carried-over task locks only on
+     *  its first day — never every day forever until done. Repeat
+     *  tasks lock on each scheduled day, as set. */
+    fun lockOnDate(date: String): Boolean = lockOn && !isCarriedOn(date)
+
+    /** Counts toward study totals. New tasks default to STUDY type,
+     *  so a Shower/Water/Sleep task must not inflate planned or
+     *  studied minutes: only study-like tasks count. */
+    fun countsAsStudy(): Boolean =
+        type == TaskType.STUDY && titleCountsAsStudy(title)
+}
+
+/** Life words that make a task not-study, whatever its stored type. */
+internal fun titleCountsAsStudy(title: String): Boolean {
+    val words = title.lowercase().split(Regex("[^a-z]+")).toSet()
+    val life = setOf("shower", "bath", "water", "sleep", "breakfast",
+        "lunch", "dinner", "exercise", "walk", "running", "brush",
+        "teeth", "medicine", "college", "school", "coaching", "eat",
+        "food", "prayer", "namaz", "gym", "movie", "call",
+        "shopping", "market", "play", "game")
+    return words.intersect(life).isEmpty() &&
+        "pack bag" !in title.lowercase()
 }
 
 /** Date keys are yyyy-MM-dd strings; they sort chronologically. */
@@ -313,71 +336,6 @@ private fun taskFromJson(o: JSONObject): BlockTask? {
     )
 }
 
-/* ---------------- Templates + seed ---------------- */
-
-/** A ready life task the user can add from the add sheet. */
-data class TaskTemplate(
-    val title: String,
-    val type: TaskType = TaskType.LIFE,
-    val timeMin: Int = -1,
-    val repeat: TaskRepeat = TaskRepeat.DAILY,
-    val repeatDays: Set<Int> = emptySet(),
-    val alertLevel: TaskAlertLevel = TaskAlertLevel.NOTIFICATION,
-    val estimateMin: Int = 0,
-    val countGoal: Int = 0,
-    val countIntervalMin: Int = 0,
-    val isCoaching: Boolean = false,
-    val coachingTimeMin: Int = -1,
-    val leaveTimeMin: Int = -1,
-    val bagTitles: List<String> = emptyList(),
-    val subtaskTitles: List<String> = emptyList()
-) {
-    fun toTask(sortOrder: Int): BlockTask = BlockTask(
-        id = UUID.randomUUID().toString(), title = title, type = type,
-        estimateMin = estimateMin, dateKey = TaskDates.todayKey(), timeMin = timeMin,
-        repeat = repeat, repeatDays = repeatDays, alertLevel = alertLevel,
-        countGoal = countGoal, countIntervalMin = countIntervalMin,
-        isCoaching = isCoaching, coachingTimeMin = coachingTimeMin,
-        leaveTimeMin = leaveTimeMin,
-        bagItems = bagTitles.map { SubTask(UUID.randomUUID().toString(), it) },
-        subtasks = subtaskTitles.map { SubTask(UUID.randomUUID().toString(), it) },
-        sortOrder = sortOrder)
-}
-
-object TaskTemplates {
-    /** Quick-add templates only — never auto-created. */
-    val seed: List<TaskTemplate> = listOf(
-        TaskTemplate("Shower", timeMin = 18 * 60,
-            alertLevel = TaskAlertLevel.NOTIFICATION),
-        TaskTemplate("Drink water", type = TaskType.COUNT, timeMin = 8 * 60,
-            alertLevel = TaskAlertLevel.NOTIFICATION,
-            countGoal = 8, countIntervalMin = 120),
-        TaskTemplate("Coaching", timeMin = 15 * 60 + 30,
-            repeat = TaskRepeat.WEEKLY, repeatDays = setOf(1, 3, 5), // Sun Tue Thu
-            alertLevel = TaskAlertLevel.FULL, estimateMin = 60,
-            isCoaching = true, coachingTimeMin = 16 * 60,
-            leaveTimeMin = 15 * 60 + 30,
-            bagTitles = listOf("Book", "Notebook", "Pen"))
-    )
-
-    /** Add-sheet options; times are starting points, all editable. */
-    val options: List<TaskTemplate> = seed + listOf(
-        TaskTemplate("College", timeMin = 7 * 60 + 30,
-            repeat = TaskRepeat.WEEKLY, repeatDays = setOf(1, 2, 3, 4, 5)),
-        TaskTemplate("Breakfast", timeMin = 8 * 60),
-        TaskTemplate("Lunch", timeMin = 13 * 60 + 30),
-        TaskTemplate("Dinner", timeMin = 21 * 60),
-        TaskTemplate("Sleep", timeMin = 23 * 60,
-            alertLevel = TaskAlertLevel.SILENT),
-        TaskTemplate("Exercise", timeMin = 17 * 60),
-        TaskTemplate("Brush teeth", timeMin = 7 * 60),
-        TaskTemplate("Medicine", timeMin = 9 * 60,
-            alertLevel = TaskAlertLevel.FULL),
-        TaskTemplate("Pack bag", timeMin = 21 * 60 + 30,
-            subtaskTitles = listOf("Book", "Notebook", "Pen"))
-    )
-}
-
 /* ---------------- Store ---------------- */
 
 object TaskStore {
@@ -413,7 +371,11 @@ object TaskStore {
     @Synchronized
     fun saveAll(c: Context, list: List<BlockTask>, reschedule: Boolean = true) {
         val a = JSONArray()
-        list.take(300).forEach { a.put(it.toJson()) }
+        // Over-cap tasks are counted for the warning banner/notify
+        // in TaskScheduler, never silently dropped.
+        Prefs.setInt(c, "taskLiveDropped",
+            (list.size - TaskScheduler.MAX_TASKS).coerceAtLeast(0))
+        list.take(TaskScheduler.MAX_TASKS).forEach { a.put(it.toJson()) }
         Prefs.setStr(c, KEY_TASKS, a.toString())
         if (reschedule) TaskScheduler.scheduleAll(c)
     }
@@ -453,8 +415,6 @@ object TaskStore {
         syncCoachingRoutine(c, task)
     }
 
-    fun addTemplate(c: Context, template: TaskTemplate): BlockTask =
-        upsert(c, template.toTask(0))
 
     fun forDate(c: Context, dateKey: String): List<BlockTask> =
         all(c).filter { it.occursOn(dateKey) }
@@ -486,7 +446,7 @@ object TaskStore {
             else cleared
         }
         list[idx] = task
-        if (done && task.type == TaskType.STUDY && task.revisionStage == 0 &&
+        if (done && task.countsAsStudy() && task.revisionStage == 0 &&
             RevisionReminder.isEnabled(c)) {
             for (stage in listOf(1, 3, 7)) {
                 val revDate = TaskDates.addDays(dateKey, stage)
@@ -508,12 +468,6 @@ object TaskStore {
         return task
     }
 
-    fun toggleDone(c: Context, id: String, dateKey: String): Boolean {
-        val task = find(c, id) ?: return false
-        val next = !task.isDoneOn(dateKey)
-        setDone(c, id, dateKey, next)
-        return next
-    }
 
     /** Count +1 / -1 for one date; reaching the goal ticks it done.
      *  Returns the new count. */
@@ -660,6 +614,7 @@ object TaskSession {
     /** Default play behaviour (coordinator may pass its own starter
      *  to TaskTab instead). Mirrors DiveTab.startDive. */
     fun begin(c: Context, task: BlockTask): Boolean {
+        if (!task.countsAsStudy()) return false
         if (!lockReady(c)) return false
         val minutes = Prefs.clampSessionMinutes(
             if (task.estimateMin > 0) task.estimateMin else 25)
@@ -673,8 +628,6 @@ object TaskSession {
     }
 
     fun currentTaskId(c: Context): String = Prefs.getStr(c, KEY_ID)
-    fun currentTask(c: Context): BlockTask? =
-        currentTaskId(c).takeIf { it.isNotEmpty() }?.let { TaskStore.find(c, it) }
 
     fun clear(c: Context) {
         Prefs.setStr(c, KEY_ID, ""); Prefs.setLong(c, KEY_START, 0)
@@ -735,45 +688,25 @@ data class TaskDaySummary(
 object TaskStats {
     fun daySummary(c: Context, dateKey: String = TaskDates.todayKey()): TaskDaySummary {
         val tasks = TaskStore.forDate(c, dateKey)
-        fun of(type: TaskType) = tasks.filter { it.type == type }
         fun doneOf(list: List<BlockTask>) = list.count { it.isDoneOn(dateKey) }
+        val study = tasks.filter { it.countsAsStudy() }
+        val count = tasks.filter { it.type == TaskType.COUNT }
+        val life = tasks.filter { !it.countsAsStudy() && it.type != TaskType.COUNT }
         return TaskDaySummary(
             dateKey = dateKey, total = tasks.size, done = doneOf(tasks),
-            studyTotal = of(TaskType.STUDY).size, studyDone = doneOf(of(TaskType.STUDY)),
-            lifeTotal = of(TaskType.LIFE).size, lifeDone = doneOf(of(TaskType.LIFE)),
-            countTotal = of(TaskType.COUNT).size, countDone = doneOf(of(TaskType.COUNT)),
-            plannedMin = of(TaskType.STUDY).sumOf { it.estimateMin },
-            studiedMin = tasks.sumOf { it.studiedOn(dateKey) },
+            studyTotal = study.size, studyDone = doneOf(study),
+            lifeTotal = life.size, lifeDone = doneOf(life),
+            countTotal = count.size, countDone = doneOf(count),
+            // Planned/studied minutes: study-like tasks only, so
+            // Shower 45m never reads as planned study.
+            plannedMin = study.sumOf { it.estimateMin },
+            studiedMin = study.sumOf { it.studiedOn(dateKey) },
             topTitles = tasks.filter { it.pinned && !it.isDoneOn(dateKey) }
                 .take(3).map { it.title },
             coachingTitles = tasks.filter { it.isCoaching }.map { it.title })
     }
 
-    /** Done / scheduled over the last [days] days (today included).
-     *  Study and life stay separable via [daySummary]. */
-    fun completionRate(c: Context, days: Int = 7): Float {
-        var total = 0; var done = 0
-        val all = TaskStore.all(c)
-        for (back in 0 until days.coerceAtLeast(1)) {
-            val date = TaskDates.addDays(TaskDates.todayKey(), -back)
-            all.filter { it.isScheduledOn(date) }.forEach {
-                total++; if (it.isDoneOn(date)) done++
-            }
-        }
-        return if (total == 0) 0f else done.toFloat() / total
-    }
 
-    /** One block for the morning report notification. */
-    fun morningReportText(c: Context): String {
-        val s = daySummary(c)
-        if (s.total == 0) return "No tasks today."
-        val lines = mutableListOf("${s.done}/${s.total} tasks done")
-        if (s.topTitles.isNotEmpty()) lines.add("Top: " + s.topTitles.joinToString(", "))
-        if (s.coachingTitles.isNotEmpty())
-            lines.add("Coaching: " + s.coachingTitles.joinToString(", "))
-        if (s.plannedMin > 0) lines.add("Planned study ${fmtMin(s.plannedMin)}")
-        return lines.joinToString("\n")
-    }
 }
 
 /* ---------------- Alert state (live, never in backup) ---------------- */
@@ -847,7 +780,10 @@ object TaskScheduler {
     const val ACTION_SNOOZE = "com.miskatul.blockon.TASK_SNOOZE"
     private const val MAIN_BASE = 20000
     private const val EXTRA_BASE = 22000
-    private const val MAX_TASKS = 128
+    // Store cap is 300 tasks; request codes 20000..20299 stay clear
+    // of the extra-alarm range at 22000, so every stored task arms.
+    const val MAX_TASKS = 300
+    private const val ROLL_MS = 7L * 86400000L
 
     private fun extraCode(taskId: String, kind: String): Int =
         EXTRA_BASE + ((taskId + kind).hashCode() and 0x3FF)
@@ -878,43 +814,115 @@ object TaskScheduler {
         catch (_: Exception) {}
     }
 
+    /** Tasks whose next alert could not be armed (cap), for UI. */
+    fun unscheduledCount(c: Context): Int =
+        Prefs.getInt(c, "taskLiveUnscheduled").coerceAtLeast(0) +
+            Prefs.getInt(c, "taskLiveDropped").coerceAtLeast(0)
+
     /** (Re)arm every task's next alert. Safe to call often.
      *  Not synchronized: TaskStore calls this while holding its own
-     *  lock, and this calls back into TaskStore. */
+     *  lock, and this calls back into TaskStore.
+     *  Alerts further than 7 days out arm a rolling "reschedule"
+     *  wake-up instead of a far exact alarm, so a task dated next
+     *  month/year eventually arms for real. Tasks beyond the cap
+     *  are counted and warned about, never silently dropped. */
     fun scheduleAll(c: Context) {
-        val tasks = TaskStore.all(c).take(MAX_TASKS)
-        val prevSlots = Prefs.getInt(c, "taskLiveAlarmSlots").coerceIn(0, MAX_TASKS)
-        for (idx in tasks.size until maxOf(prevSlots, tasks.size))
-            cancel(c, pending(c, MAIN_BASE + idx, "", "", "main", 0))
+        val all = TaskStore.all(c)
         val now = System.currentTimeMillis()
-        tasks.forEachIndexed { idx, task ->
-            val pi = { dateKey: String ->
-                pending(c, MAIN_BASE + idx, task.id, dateKey, "main", 0) }
-            val next = nextAlertAt(c, task, now)
-            if (next == null) cancel(c, pi(""))
-            else setAlarm(c, next.first, pi(next.second))
+        val states = TaskAlertStates.entries(c)
+        val planned = all.map { it to nextAlertAt(c, it, now, states) }
+            .sortedWith(compareBy({ it.second?.first ?: Long.MAX_VALUE },
+                { it.first.sortOrder }))
+        val armed = planned.take(MAX_TASKS)
+        val unscheduled = planned.drop(MAX_TASKS).count { (task, next) ->
+            next != null || (task.hasAlertTime() &&
+                !(task.alertLevel == TaskAlertLevel.SILENT && !task.lockOn) &&
+                (task.repeat != TaskRepeat.NONE ||
+                    (task.carryOver &&
+                        task.doneDates.none { it >= task.dateKey })))
         }
-        Prefs.setInt(c, "taskLiveAlarmSlots", tasks.size)
+        val prevSlots = Prefs.getInt(c, "taskLiveAlarmSlots")
+            .coerceIn(0, MAX_TASKS)
+        for (idx in armed.size until maxOf(prevSlots, armed.size))
+            cancel(c, pending(c, MAIN_BASE + idx, "", "", "main", 0))
+        armed.forEachIndexed { idx, (task, next) ->
+            when {
+                next == null -> {
+                    // No occurrence inside the search window (e.g. a
+                    // year of done/skipped repeats): roll weekly so
+                    // it arms when its turn comes, if it can recur.
+                    val canRecur = task.hasAlertTime() &&
+                        !(task.alertLevel == TaskAlertLevel.SILENT &&
+                            !task.lockOn) &&
+                        (task.repeat != TaskRepeat.NONE ||
+                            (task.carryOver &&
+                                task.doneDates.none { it >= task.dateKey }))
+                    if (canRecur) setAlarm(c, now + ROLL_MS,
+                        pending(c, MAIN_BASE + idx, task.id, "",
+                            "reschedule", 0))
+                    else cancel(c, pending(c, MAIN_BASE + idx,
+                        task.id, "", "main", 0))
+                }
+                next.first > now + ROLL_MS -> setAlarm(c, now + ROLL_MS,
+                    pending(c, MAIN_BASE + idx, task.id, next.second,
+                        "reschedule", 0))
+                else -> setAlarm(c, next.first,
+                    pending(c, MAIN_BASE + idx, task.id, next.second,
+                        "main", 0))
+            }
+        }
+        Prefs.setInt(c, "taskLiveAlarmSlots", armed.size)
+        Prefs.setInt(c, "taskLiveUnscheduled", unscheduled)
+        // A queued simultaneous alert whose showing alert died
+        // without draining gets its turn on the next re-arm.
+        TaskAlertQueue.drainIfFree(c)
+        val dropped = Prefs.getInt(c, "taskLiveDropped").coerceAtLeast(0)
+        if (unscheduled + dropped > 0) {
+            val today = TaskDates.todayKey()
+            if (Prefs.getStr(c, "taskLiveCapWarnDay") != today) {
+                Prefs.setStr(c, "taskLiveCapWarnDay", today)
+                Notify.show(c, 9105, "Too many tasks",
+                    "${unscheduled + dropped} task reminders not armed. Delete old tasks.",
+                    high = true)
+            }
+        }
     }
 
     /**
-     * Next alert instant + its date key, or null. Looks 14 days
-     * ahead; done / skipped occurrences are passed over. An alert
-     * missed by under 30 minutes (phone off, app killed) fires
-     * almost at once instead of being lost.
+     * Next alert instant + its date key, or null. One-off tasks jump
+     * straight to their date however far ahead it is; repeats are
+     * searched a year out (done/skipped occurrences passed over),
+     * and scheduleAll rolls weekly beyond that. An alert missed by
+     * under 30 minutes fires almost at once instead of being lost.
      */
     fun nextAlertAt(c: Context, task: BlockTask,
-                    now: Long = System.currentTimeMillis()): Pair<Long, String>? {
-        // A locked task still fires at Silent level: the 30s lock
-        // is the alert the user asked for. Untimed locked tasks
-        // simply have no instant to fire at (alertMin < 0 below).
+                    now: Long = System.currentTimeMillis()): Pair<Long, String>? =
+        nextAlertAt(c, task, now, TaskAlertStates.entries(c))
+
+    private fun nextAlertAt(c: Context, task: BlockTask, now: Long,
+                            states: Map<String, TaskAlertState>):
+            Pair<Long, String>? {
         if (task.alertLevel == TaskAlertLevel.SILENT && !task.lockOn) return null
+        // Per-date silent check is in the loop: a carried-over
+        // occurrence has no lock, so Silent stays silent that day.
+        val countTicks = task.type == TaskType.COUNT &&
+            task.countIntervalMin > 0
+        if (!countTicks && task.alertMinOfDay() < 0) return null
         val today = TaskDates.todayKey()
-        for (add in 0..14) {
+        // Start at the first date the task can occur: today for
+        // repeats/carried tasks, its own date for a future one-off.
+        val firstDate = if (task.dateKey > today) task.dateKey else today
+        val startOffset = ((TaskDates.parse(firstDate).timeInMillis -
+            TaskDates.parse(today).timeInMillis) / 86400000L).toInt()
+            .coerceAtLeast(0)
+        for (add in startOffset..startOffset + 370) {
             val date = TaskDates.addDays(today, add)
             if (!task.occursOn(date) || task.isDoneOn(date)) continue
-            if (TaskAlertStates.get(c, task.id, date).skipped) continue
-            if (task.type == TaskType.COUNT && task.countIntervalMin > 0) {
+            if (task.alertLevel == TaskAlertLevel.SILENT &&
+                !task.lockOnDate(date)) continue
+            val state = states["${task.id}|$date"]
+            if (state?.skipped == true) continue
+            if (countTicks) {
                 if (task.countGoal > 0 && task.countOn(date) >= task.countGoal) continue
                 val start = if (task.timeMin >= 0) task.timeMin else 8 * 60
                 var tick = start
@@ -923,19 +931,21 @@ object TaskScheduler {
                     val at = TaskDates.atMin(date, tick)
                     if (at > now) return at to date
                     if (add == 0 && now - at < 30 * 60000L &&
-                        TaskAlertStates.get(c, task.id, date).lastShownAt < at)
+                        (state?.lastShownAt ?: 0L) < at)
                         return (now + 10000L) to date
                     tick += task.countIntervalMin
                 }
                 continue
             }
-            val alertMin = task.alertMinOfDay()
-            if (alertMin < 0) return null // no time, no reminder, any day
-            val at = TaskDates.atMin(date, alertMin)
+            val at = TaskDates.atMin(date, task.alertMinOfDay())
             if (at > now) return at to date
             if (add == 0 && now - at < 30 * 60000L &&
-                TaskAlertStates.get(c, task.id, date).shown == 0)
+                (state?.shown ?: 0) == 0)
                 return (now + 10000L) to date
+            // One-off, alert time passed today, carry-over: tomorrow's
+            // carried occurrence is the next chance (loop reaches it).
+            if (task.repeat == TaskRepeat.NONE && !task.carryOver &&
+                date >= task.dateKey) return null
         }
         return null
     }
@@ -1145,6 +1155,24 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                     Box(Modifier.fillMaxHeight().fillMaxWidth(frac)
                         .clip(RoundedCornerShape(99.dp)).background(Ocean.DeepOrange))
                 }
+                // One Next line fills the card; no extra text.
+                val nextTask = remember(tasks, today) {
+                    val nowMin = Calendar.getInstance().let {
+                        it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+                    tasks.filter { it.occursOn(today) && !it.isDoneOn(today) }
+                        .sortedWith(compareBy(
+                            { if (it.alertMinOfDay() in 0 until nowMin) 1 else 0 },
+                            { if (it.alertMinOfDay() >= 0) it.alertMinOfDay() else 24 * 60 },
+                            { it.sortOrder }))
+                        .firstOrNull()
+                }
+                if (nextTask != null) {
+                    Spacer(Modifier.height(8.dp))
+                    T("Next · ${nextTask.title}" +
+                        if (nextTask.alertMinOfDay() >= 0)
+                            " · ${fmtClockMin(nextTask.alertMinOfDay())}" else "",
+                        13, Ocean.Muted, true)
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
@@ -1175,6 +1203,22 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
         // Pinned separately at the top of the Task list (not on
         // Focus): Shower + Water, always visible even when the
         // task list itself is empty.
+        // Cap warning where it cannot be missed: a bordered card
+        // above the pinned row, not a small line under it.
+        val unarmed = TaskScheduler.unscheduledCount(ctx)
+        if (unarmed > 0) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                .fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusChip))
+                .background(Ocean.Orange.copy(alpha = .12f))
+                .border(1.dp, Ocean.Orange, RoundedCornerShape(Ocean.RadiusChip))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                T("⚠", 14, Ocean.Orange, true)
+                Spacer(Modifier.width(8.dp))
+                T("$unarmed task reminders not armed — delete old tasks",
+                    13, Ocean.Text, true)
+            }
+        }
         Spacer(Modifier.height(4.dp))
         PinnedRow()
 
@@ -1212,7 +1256,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 LazyColumn(Modifier.fillMaxSize()
                     .padding(horizontal = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)) {
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 84.dp)) {
                     for (row in rows) {
                         when (row) {
                             is TaskRow.Section -> item(key = "sec-${row.title}") {
@@ -1251,7 +1295,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                                         onLock = {
                                             val on = TaskStore.toggleLock(ctx, task.id)
                                             if (on == true && !task.hasAlertTime())
-                                                toast(ctx, "Lock needs a reminder time")
+                                                toast(ctx, "Lock on — set a reminder time in Edit")
                                             reload()
                                         },
                                         onPlay = { confirmPlay = task },
@@ -1277,12 +1321,29 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                     }
                 }
             }
+            // + Add task pill at the bottom: the lower half is
+            // never just empty, and adding is one thumb tap away.
+            if (undoLabel == null) {
+                Row(Modifier.align(Alignment.BottomEnd)
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .clip(RoundedCornerShape(Ocean.RadiusPill))
+                    .background(Ocean.Orange)
+                    .clickable { adding = true }
+                    .semantics { contentDescription = "Add task" }
+                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Add, null, tint = Ocean.OnOrange,
+                        modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    T("Add task", 15, Ocean.OnOrange, true)
+                }
+            }
             if (undoLabel != null) {
                 Row(Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusCard))
                     .background(Ocean.Card)
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     T(undoLabel!!, 14, Ocean.Text, false, Modifier.weight(1f))
@@ -1391,9 +1452,9 @@ private fun TaskCardRow(
         backgroundContent = {
             val toDelete = dismissState.dismissDirection ==
                 SwipeToDismissBoxValue.EndToStart
-            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(Ocean.RadiusCard))
                 .background(if (toDelete) Ocean.Danger.copy(alpha = .18f)
-                            else Ocean.DeepOrange.copy(alpha = .18f))
+                            else Ocean.Orange.copy(alpha = .18f))
                 .padding(horizontal = 18.dp),
                 contentAlignment = if (toDelete) Alignment.CenterEnd
                                    else Alignment.CenterStart) {
@@ -1402,9 +1463,9 @@ private fun TaskCardRow(
                     modifier = Modifier.size(24.dp))
             }
         }) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusCard))
             .background(Ocean.Card)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
+            .border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard))
             .clickable { if (hasDetail) onExpand() else onEdit() }
             .padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1441,7 +1502,7 @@ private fun TaskCardRow(
                             modifier = Modifier.size(20.dp))
                     }
                 }
-                if (task.type == TaskType.STUDY && !done) {
+                if (task.countsAsStudy() && !done) {
                     Spacer(Modifier.width(4.dp))
                     Box(Modifier.size(40.dp).clip(CircleShape)
                         .border(1.dp, Ocean.Border, CircleShape)
@@ -1462,7 +1523,7 @@ private fun TaskCardRow(
                 // 30s lock toggle, beside every task (Task section only).
                 Box(Modifier.size(40.dp).clip(CircleShape)
                     .background(if (task.lockOn)
-                        Ocean.DeepOrange.copy(alpha = .16f) else Ocean.Card)
+                        Ocean.Orange.copy(alpha = .16f) else Ocean.Card)
                     .clickable { onLock() }
                     .semantics { contentDescription =
                         if (task.lockOn) "Lock on, tap to turn off"
@@ -1472,7 +1533,7 @@ private fun TaskCardRow(
                          else Icons.Filled.LockOpen, null,
                         tint = when {
                             task.lockOn && task.hasAlertTime() -> Ocean.Orange
-                            task.lockOn -> Ocean.DeepOrange.copy(alpha = .6f)
+                            task.lockOn -> Ocean.Orange.copy(alpha = .55f)
                             else -> Ocean.Muted.copy(alpha = .55f)
                         },
                         modifier = Modifier.size(19.dp))
@@ -1550,7 +1611,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         T(label, 15, Ocean.Text, false, Modifier.weight(1f))
-        OceanSwitch(checked, onChange)
+        OceanSwitch(checked, label, onChange)
     }
 }
 
@@ -1593,11 +1654,30 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
     fun save() {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) { toast(ctx, "Write a task name"); return }
+        // Lock must never silently turn off: with no alert time the
+        // save stops here, lock stays on, time picker opens.
+        val hasAlertTime = timeMin >= 0 ||
+            (existing?.isCoaching == true && existing.leaveTimeMin >= 0) ||
+            (existing?.type == TaskType.COUNT && existing.countIntervalMin > 0)
+        if (lockOn && !hasAlertTime) {
+            toast(ctx, "Lock needs a time — set time first")
+            timePickerOpen = true; return
+        }
+        // Cap: a new task past the limit is refused loudly, here,
+        // not dropped silently by the store.
+        if (existing == null &&
+            TaskStore.all(ctx).size >= TaskScheduler.MAX_TASKS) {
+            toast(ctx, "Task limit ${TaskScheduler.MAX_TASKS} — delete old tasks")
+            return
+        }
         // Only the visible fields change. Everything else rides on
         // the existing task (or BlockTask defaults for a new one),
         // so old tasks with lock/pin/subtasks/reminders keep working.
         val task = (existing ?: BlockTask(
             id = UUID.randomUUID().toString(), title = cleanTitle,
+            // Life-named tasks are LIFE from birth, not Study.
+            type = if (titleCountsAsStudy(cleanTitle)) TaskType.STUDY
+                   else TaskType.LIFE,
             dateKey = dateKey)).copy(
             title = cleanTitle.take(120),
             estimateMin = if (existing == null ||
@@ -1613,7 +1693,7 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
             },
             carryOver = carryOver,
             timeMin = timeMin,
-            lockOn = lockOn && timeMin >= 0,
+            lockOn = lockOn,
             alertLevel = alertLevel)
         TaskStore.upsert(ctx, task)
         onSaved()
@@ -1657,8 +1737,9 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
         Spacer(Modifier.height(8.dp))
         SwitchRow("Carry over if not done", carryOver) { carryOver = it }
 
-        SectionLabel("Date")
-        Row(verticalAlignment = Alignment.CenterVertically,
+        SectionLabel("Date · Time")
+        Row(Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallBtn(if (dateKey == today || dateKey ==
                     TaskDates.addDays(today, 1)) TaskDates.label(dateKey)
@@ -1669,17 +1750,15 @@ fun TaskEditSheet(existing: BlockTask?, onDismiss: () -> Unit,
                 }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
                     cal.get(Calendar.DAY_OF_MONTH)).show()
             }
-            if (dateKey != today) SmallBtn("Today", Ocean.Muted) { dateKey = today }
-        }
-
-        SectionLabel("Time")
-        Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallBtn(if (timeMin >= 0) fmtClockMin(timeMin) else "Set time") {
                 timePickerOpen = true
             }
+            if (dateKey != today) SmallBtn("Today", Ocean.Muted) { dateKey = today }
             if (timeMin >= 0) SmallBtn("No time", Ocean.Muted) {
-                timeMin = -1; lockOn = false
+                // Removing the time would kill the lock: refuse
+                // loudly instead of switching the lock off silently.
+                if (lockOn) toast(ctx, "Turn lock off first")
+                else timeMin = -1
             }
         }
 

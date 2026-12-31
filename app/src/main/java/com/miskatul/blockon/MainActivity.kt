@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
     // read on the onboarding branch, so nothing recomposed and the final
     // Continue / Skip setup appeared to do nothing (stuck on Permission 6/6).
     var onboardDone by remember { mutableStateOf(Prefs.getBool(ctx, "onboardDone")) }
-    LaunchedEffect(Unit) { delay(1200); splash = false }
+    LaunchedEffect(Unit) { delay(350); splash = false } // minimal splash
     // No 1s global tick: it recomposed the whole tree (incl. open sheets /
     // text fields) every second and made the keyboard lag. SessionScreen
     // ticks itself; other screens refresh via bump() after actions.
@@ -93,12 +93,18 @@ class MainActivity : ComponentActivity() {
     var backwards by remember { mutableStateOf(false) }
     fun go(n: Int) { backwards = n < step; step = n; Prefs.setInt(ctx, "onboardStep", n) }
     fun finish() { Prefs.setBool(ctx, "onboardDone", true); Prefs.setInt(ctx, "onboardStep", 0); done() }
+    var confirmSkip by remember { mutableStateOf(false) }
+    fun skipSetup() {
+        val states = Perms.all(ctx)
+        // Essential missing: say plainly what will not work first.
+        if (!states[0] || !states[1] || !states[2]) confirmSkip = true else finish()
+    }
     OceanBg {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (step > 0) SmallBtn("← Back", Ocean.Muted) { go(step - 1) }
                 Spacer(Modifier.weight(1f))
-                SmallBtn("Skip setup") { finish() }
+                SmallBtn("Skip setup") { skipSetup() }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -140,6 +146,22 @@ class MainActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(8.dp))
         }
+    }
+    if (confirmSkip) {
+        val states = Perms.all(ctx)
+        val missing = listOf(0 to "Accessibility", 1 to "Usage access",
+            2 to "Display over other apps").filter { !states[it.first] }
+            .joinToString(", ") { it.second }
+        AlertDialog(onDismissRequest = { confirmSkip = false },
+            containerColor = Ocean.Card,
+            title = { T("Skip setup?", 20, Ocean.Text, true) },
+            text = { T("Blocking won't work without $missing. " +
+                "Timer and Study Table still work. " +
+                "Allow later in Settings → Permissions.", 14, Ocean.Muted) },
+            confirmButton = { PrimaryBtn("Continue setup") { confirmSkip = false } },
+            dismissButton = { GhostBtn("Skip anyway") {
+                confirmSkip = false; finish()
+            } })
     }
 }
 
@@ -184,6 +206,14 @@ class MainActivity : ComponentActivity() {
         delay(600); checkAndAdvance() // already allowed before onboarding: skip ahead
         while (!advanced) { delay(700); checkAndAdvance() }
     }
+    val skipConsequences = listOf(
+        "Skip: apps, websites & Reels won't block.",
+        "Skip: app limits & screen time won't work.",
+        "Skip: lock screen can't cover other apps.",
+        "Skip: no session or routine alerts.",
+        "Skip: routines may start or end late.",
+        "Skip: phone may stop BlockOn in background.",
+        "Skip: BlockOn can be uninstalled anytime.")
     ShieldMark(Modifier.size(84.dp), if (granted) Ocean.DeepOrange else Ocean.Orange)
     Spacer(Modifier.height(14.dp))
     T(names[index], 26, Ocean.Text, true)
@@ -225,9 +255,15 @@ class MainActivity : ComponentActivity() {
         SmallBtn(if (index == 6) "Skip — optional" else "Skip this permission", Ocean.Muted) {
             if (!advanced || position >= 6) { advanced = true; onNext() }
         }
+        Spacer(Modifier.height(8.dp))
+        T(skipConsequences[index], 13, Ocean.DeepOrange, true)
     }
     Spacer(Modifier.height(12.dp))
-    T(if (index < 6) "Permission $position of 6" else "Optional last step", 13, Ocean.Muted)
+    T(when {
+        index < 3 -> "Essential · Permission $position of 6"
+        index < 6 -> "Optional · Permission $position of 6"
+        else -> "Optional last step"
+    }, 13, Ocean.Muted)
 }
 
 fun openPermission(ctx: android.content.Context, index: Int) {
@@ -284,8 +320,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             toast(ctx, "Bag is locked while focus or a routine is running")
             return
         }
-        bag = next
-        Prefs.p(ctx).edit().putStringSet("bagApps", next.toSet()).commit()
+        // Ordered save: bag order stays as picked, across restarts.
+        if (Prefs.setBag(ctx, next)) bag = next
+        else toast(ctx, "Bag is locked while focus or a routine is running")
     }
     if (onDone != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -306,6 +343,20 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     Spacer(Modifier.height(10.dp))
     T(if (bag.size >= 4) "Bag full — remove one to add another" else "Add up to ${4 - bag.size} more apps",
         14, Ocean.DeepOrange, true)
+    // Bag exempt warnings: a browser/TWA in the Bag makes the
+    // hosting browser (all websites) usable in a lock, and Bag
+    // apps skip their app limit / cycle / 10s pause.
+    if (bag.any { Apps.isBrowser(ctx, it) || Apps.isTwaLike(it) })
+        T("Browser in Bag — all websites stay open during focus",
+            13, Ocean.DeepOrange, true)
+    val bagLimited = bag.filter {
+        Prefs.limits(ctx).containsKey(it) ||
+            (Prefs.getBool(ctx, "pauseOn") &&
+                it in Prefs.getSet(ctx, "pauseApps")) }
+    if (bagLimited.isNotEmpty())
+        T("In Bag, limit/pause off: " +
+            bagLimited.joinToString(", ") { Apps.label(ctx, it) },
+            13, Ocean.DeepOrange, true)
     bag.forEach { pkg ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(pkg, 42); Spacer(Modifier.width(12.dp)); T(Apps.label(ctx, pkg), 16, modifier = Modifier.weight(1f))
@@ -323,7 +374,16 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     shown.forEach { (app, usageMs) ->
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
             if (bag.size >= 4) toast(ctx, "Bag is full (4 apps)")
-            else saveBag((bag + app.pkg).toMutableSet())
+            else {
+                saveBag((bag + app.pkg).toMutableSet())
+                when {
+                    Apps.isBrowser(ctx, app.pkg) || Apps.isTwaLike(app.pkg) ->
+                        toast(ctx, "Browser in Bag — all websites stay open during focus")
+                    Prefs.limits(ctx).containsKey(app.pkg) ||
+                        app.pkg in Prefs.getSet(ctx, "pauseApps") ->
+                        toast(ctx, "${app.label} in Bag — its limit/pause will not apply")
+                }
+            }
         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(app.pkg, 42); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -536,23 +596,22 @@ fun openPermission(ctx: android.content.Context, index: Int) {
         if (title == "BlockOn") { LogoImage(30); Spacer(Modifier.width(8.dp)) }
         T(title, 23, Ocean.Text, true, Modifier.weight(1f))
         if (heart) {
-            val scale by rememberInfiniteTransition(label = "heart").animateFloat(1f, 1.15f,
-                infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat")
-            Row(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
+            // No heart pulse: static icon (less animation).
+            Row(Modifier.height(48.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onPage("Support") }
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPage("Support") }
                 .semantics { contentDescription = "Support" }
                 .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, "Support", tint = Ocean.Orange,
-                    modifier = Modifier.size(14.dp).graphicsLayer(scaleX = scale, scaleY = scale))
+                    modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp)); T("Support", 12, Ocean.Orange, true)
             }
             Spacer(Modifier.width(7.dp))
             // Exam days pill, just left of the bell.
             val pillScale by animateFloatAsState(if (showExam) 1.08f else 1f,
                 tween(220), label = "examPill")
-            Row(Modifier.height(44.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
+            Row(Modifier.height(48.dp).graphicsLayer(scaleX = pillScale, scaleY = pillScale)
                 .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
                 .clickable { showExam = true }
@@ -579,9 +638,9 @@ fun openPermission(ctx: android.content.Context, index: Int) {
             Spacer(Modifier.width(7.dp))
         }
         if (settings) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(Ocean.Card)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, CircleShape)
-                .clickable { onPage("Settings") }
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPage("Settings") }
                 .semantics { contentDescription = "Settings" },
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Settings, "Settings", tint = Ocean.Orange,

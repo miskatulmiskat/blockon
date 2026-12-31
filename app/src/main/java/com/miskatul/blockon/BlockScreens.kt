@@ -615,20 +615,54 @@ class BlockActivity : ComponentActivity() {
 class PauseActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val pkg = intent.getStringExtra("pkg") ?: ""
-        Prefs.setLong(this, "pauseCooldown_$pkg", System.currentTimeMillis() + 60000)
+        // Abandoning the pause grants NO cooldown: reopening the
+        // app pauses again (the old 60s cooldown was the bypass).
+        Prefs.clearPauseGuard(this)
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode)
+        // Split-screen during the pause: back to full screen (the
+        // accessibility split guard also exits split).
+        val pkg = Prefs.pauseGuardPkg(this)
+        if (isInMultiWindowMode && pkg.isNotEmpty()) {
+            try {
+                startActivity(Intent(this, PauseActivity::class.java)
+                    .putExtra("pkg", pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra("pkg") ?: ""
+        // Countdown runs from the persisted guard end, so Home /
+        // recents / split relaunches never restart the 10 seconds
+        // and never shorten it either.
+        if (Prefs.pauseGuardPkg(this) != pkg)
+            Prefs.setPauseGuard(this, pkg,
+                System.currentTimeMillis() + 10000L)
+        FocusService.start(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
                 var secondsLeft by remember { mutableStateOf(10) }
-                LaunchedEffect(Unit) { while (secondsLeft > 0) { delay(1000); secondsLeft-- } }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        val leftMs = Prefs.pauseGuardUntilMs(this@PauseActivity) -
+                            System.currentTimeMillis()
+                        secondsLeft = ((leftMs + 999) / 1000).toInt()
+                            .coerceIn(0, 10)
+                        if (leftMs <= 0) break
+                        delay(100)
+                    }
+                }
                 val scale by rememberInfiniteTransition(label = "breath").animateFloat(0.85f, 1.15f,
                     infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "b")
                 OceanBg {
@@ -651,8 +685,8 @@ class PauseActivity : ComponentActivity() {
                         Spacer(Modifier.height(28.dp))
                         if (secondsLeft <= 0) {
                             PrimaryBtn("Close", Modifier.fillMaxWidth()) {
-                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
-                                    System.currentTimeMillis() + 60000)
+                                // No cooldown: reopening pauses again.
+                                Prefs.clearPauseGuard(this@PauseActivity)
                                 startActivity(Intent(this@PauseActivity, MainActivity::class.java)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                                         Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -660,6 +694,7 @@ class PauseActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(12.dp))
                             GhostBtn("Open anyway", color = Ocean.Orange) {
+                                Prefs.clearPauseGuard(this@PauseActivity)
                                 Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
                                     System.currentTimeMillis() + 5 * 60000)
                                 packageManager.getLaunchIntentForPackage(pkg)

@@ -22,6 +22,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -326,8 +330,10 @@ import java.util.*
 @Composable private fun SetHeader(icon: ImageVector, title: String, sub: String,
                                subColor: Color, open: Boolean?, onClick: (() -> Unit)?) {
     var m = Modifier.fillMaxWidth()
-    if (onClick != null) m = m.clickable { onClick() }
-    Row(m.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (onClick != null) m = m.clickable(role = Role.Button) { onClick() }
+        .semantics { contentDescription = title }
+    Row(m.heightIn(min = 48.dp).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         SetIcon(icon)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -346,8 +352,10 @@ import java.util.*
                             onClick: (() -> Unit)? = null,
                             trailing: @Composable () -> Unit = {}) {
     var m = Modifier.fillMaxWidth()
-    if (onClick != null) m = m.clickable { onClick() }
-    Row(m.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (onClick != null) m = m.clickable(role = Role.Button) { onClick() }
+        .semantics { contentDescription = title }
+    Row(m.heightIn(min = 48.dp).padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             T(title, 15)
             if (sub.isNotEmpty()) T(sub, 12, Ocean.Muted)
@@ -394,11 +402,37 @@ import java.util.*
             toast(ctx, "Backup exported")
         } catch (_: Exception) { toast(ctx, "Export failed") }
     }
+    // Restore is confirmed first, and the pre-restore snapshot is
+    // kept (private file) so Undo can bring the old data back.
+    var refreshTick by remember { mutableStateOf(0) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var restoredDialog by remember { mutableStateOf(false) }
+    val undoFile = remember { java.io.File(ctx.filesDir, "backup-undo.json") }
+    var hasUndo by remember { mutableStateOf(undoFile.exists()) }
+    fun doUndo() {
+        try {
+            val snapshot = undoFile.readText()
+            if (Prefs.importJson(ctx, snapshot)) {
+                undoFile.delete(); hasUndo = false
+                refreshTick++; bump(); toast(ctx, "Restore undone")
+            } else toast(ctx, "Undo failed")
+        } catch (_: Exception) { toast(ctx, "Undo failed") }
+    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
         else if (uri != null) try {
-            val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: ""
-            if (Prefs.importJson(ctx, text)) { toast(ctx, "Backup imported"); bump() } else toast(ctx, "Invalid backup file")
+            // Bounded read: a huge file must not OOM before validation.
+            val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { r ->
+                val sb = StringBuilder(); val buf = CharArray(8192)
+                while (true) {
+                    val n = r.read(buf); if (n < 0) break
+                    sb.append(buf, 0, n)
+                    if (sb.length > 5_000_000) break
+                }
+                sb.toString()
+            } ?: ""
+            if (text.length > 5_000_000) toast(ctx, "Invalid backup file")
+            else pendingRestore = text
         } catch (_: Exception) { toast(ctx, "Import failed") }
     }
     var resumeTick by remember { mutableStateOf(0) }
@@ -408,11 +442,15 @@ import java.util.*
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clickable(role = Role.Button) { onBack() }
+                .semantics { contentDescription = "Back" }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Orange, modifier = Modifier.size(26.dp))
             }
             Spacer(Modifier.width(6.dp)); T("Settings", 23, Ocean.Text, true)
         }
+        // key(refreshTick): after a restore/undo every card re-reads
+        // its values at once instead of showing pre-import state.
+        key(refreshTick) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
             // ---- Permissions: compact preview, expand for Fix rows ----
@@ -583,28 +621,28 @@ import java.util.*
                 if (open) {
                     SetDivider()
                     SetRow("Routine alerts") {
-                        OceanSwitch(routine) { routine = it; Prefs.setBool(ctx, "remindRoutine", it) }
+                        OceanSwitch(routine, "Routine alerts") { routine = it; Prefs.setBool(ctx, "remindRoutine", it) }
                     }
                     SetDivider()
                     SetRow("Session done alert") {
-                        OceanSwitch(done) { done = it; Prefs.setBool(ctx, "remindDone", it) }
+                        OceanSwitch(done, "Session done alert") { done = it; Prefs.setBool(ctx, "remindDone", it) }
                     }
                     SetDivider(); MorningReportRow()
                     SetDivider(); RevisionReminderRow()
                     SetDivider(); FlipToFocusRow()
                     SetDivider()
                     SetRow("Task alert sound") {
-                        OceanSwitch(taskSound) {
+                        OceanSwitch(taskSound, "Task alert sound") {
                             taskSound = it; Prefs.setBool(ctx, "taskAlertSound", it) }
                     }
                     SetDivider()
                     SetRow("Task alert vibration") {
-                        OceanSwitch(taskVibrate) {
+                        OceanSwitch(taskVibrate, "Task alert vibration") {
                             taskVibrate = it; Prefs.setBool(ctx, "taskAlertVibrate", it) }
                     }
                     SetDivider()
                     SetRow("Haptics") {
-                        OceanSwitch(haptics) { haptics = it; Prefs.setBool(ctx, "haptics", it) }
+                        OceanSwitch(haptics, "Haptics") { haptics = it; Prefs.setBool(ctx, "haptics", it) }
                     }
                 }
             }
@@ -618,7 +656,7 @@ import java.util.*
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         T("PIN", 16, Ocean.Text, true)
-                        T(if (pinOn) "On · locks Settings" else "Off", 12, Ocean.Muted)
+                        T(if (pinOn) "On · locks Settings + Shield" else "Off", 12, Ocean.Muted)
                     }
                     if (pinOn) {
                         SmallBtn("Remove", Ocean.Danger) { showPin = "remove" }
@@ -647,6 +685,10 @@ import java.util.*
                             else importLauncher.launch(
                                 arrayOf("application/json", "text/plain"))
                         }
+                    }
+                    if (hasUndo && !settingsLocked) {
+                        Spacer(Modifier.height(8.dp))
+                        GhostBtn("Undo restore", Modifier.fillMaxWidth(), Ocean.Orange) { doUndo() }
                     }
                     if (!settingsLocked) {
                         Spacer(Modifier.height(10.dp))
@@ -683,7 +725,31 @@ import java.util.*
             }
             Spacer(Modifier.height(20.dp))
         }
+        }
     }
+    if (pendingRestore != null) AlertDialog(
+        onDismissRequest = { pendingRestore = null }, containerColor = Ocean.Card,
+        title = { T("Restore backup?", 20, Ocean.Text, true) },
+        text = { T("Current data will be replaced. You can undo after.", 14, Ocean.Muted) },
+        confirmButton = { PrimaryBtn("Restore") {
+            val text = pendingRestore!!; pendingRestore = null
+            if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
+            else try {
+                // Snapshot BEFORE overwriting, for Undo.
+                undoFile.writeText(Prefs.exportJson(ctx))
+                if (Prefs.importJson(ctx, text)) {
+                    hasUndo = true; refreshTick++; bump()
+                    restoredDialog = true
+                } else { undoFile.delete(); hasUndo = false; toast(ctx, "Invalid backup file") }
+            } catch (_: Exception) { toast(ctx, "Import failed") }
+        } },
+        dismissButton = { GhostBtn("Cancel") { pendingRestore = null } })
+    if (restoredDialog) AlertDialog(
+        onDismissRequest = { restoredDialog = false }, containerColor = Ocean.Card,
+        title = { T("Backup restored", 20, Ocean.Text, true) },
+        text = { T("Undo brings back your previous data.", 14, Ocean.Muted) },
+        confirmButton = { PrimaryBtn("Done") { restoredDialog = false } },
+        dismissButton = { GhostBtn("Undo") { restoredDialog = false; doUndo() } })
     if (showPin != null) PinSheet(showPin!!, onDone = { showPin = null; bump() })
 }
 
@@ -716,7 +782,13 @@ import java.util.*
                 row.forEach { d ->
                     Box(Modifier.size(64.dp).clip(CircleShape)
                         .background(if (d.isEmpty()) Ocean.Black.copy(alpha = 0f) else Ocean.Bg)
-                        .clickable(enabled = d.isNotEmpty()) {
+                        .semantics {
+                            contentDescription = when (d) {
+                                "⌫" -> "Delete digit"; "" -> ""; else -> "PIN digit $d"
+                            }
+                            role = Role.Button
+                        }
+                        .clickable(enabled = d.isNotEmpty(), role = Role.Button) {
                             when (d) {
                                 "⌫" -> pin = pin.dropLast(1)
                                 else -> if (pin.length < 4) {

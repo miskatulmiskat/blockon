@@ -27,6 +27,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -109,10 +114,13 @@ import java.util.*
         T(label, 15, Ocean.Text, true, Modifier.weight(1f))
         Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
             .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-            .clickable {
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button) {
                 if (locked) toast(ctx, "Locked while routine / focus is running")
                 else open = true
-            }.padding(horizontal = 18.dp, vertical = 10.dp)) {
+            }.semantics { contentDescription = "$label ${fmtMin(valueMin)}" }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center) {
             T(fmtMin(valueMin), 16, Ocean.Orange, true)
         }
     }
@@ -133,10 +141,13 @@ import java.util.*
             if (i > 0) T(" · ", 15, Ocean.Muted, true)
             Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable {
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) {
                     if (locked) toast(ctx, "Locked while routine / focus is running")
                     else editing = kind
-                }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                }.semantics { contentDescription = "Cycle $kind ${fmtMin(value)}" }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center) {
                 T("${fmtMin(value)} $kind", 15, Ocean.Orange, true)
             }
         }
@@ -149,16 +160,6 @@ import java.util.*
     }
 }
 
-@Composable fun EmptyState(text: String) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(18.dp))
-        .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(Ocean.Muted.copy(alpha = .5f)))
-        Spacer(Modifier.width(10.dp))
-        T(text, 14, Ocean.Muted, modifier = Modifier.weight(1f))
-    }
-}
 
 // ---------- Scroll time (routine) / duration (Study manual) ----------
 
@@ -198,10 +199,12 @@ fun routineDurationMin(r: Routine): Int =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(30, 60, 90, 120).filter { it <= maxHours * 60 }.forEach { preset ->
             val sel = totalMin == preset
-            Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .background(if (sel) Ocean.Orange else Ocean.Bg)
                 .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable { onChange(preset) }.padding(vertical = 10.dp),
+                .clickable(role = Role.Button) { onChange(preset) }
+                .semantics { contentDescription = fmtMin(preset); selected = sel }
+                .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center) {
                 T(fmtMin(preset), 13, if (sel) Ocean.OnOrange else Ocean.Muted, true)
             }
@@ -224,9 +227,17 @@ fun routineDurationMin(r: Routine): Int =
     val ctx = LocalContext.current
     var resumeTick by remember { mutableStateOf(0) }
     OnResumeEffect { resumeTick++ } // re-check after returning from Settings
+    // Service can die while Shield is open: re-check alive state.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); resumeTick++ } }
     val missing = remember(refresh, resumeTick) { ShieldHealth.missing(ctx) }
-    if (missing.isEmpty()) return
-    val coreOff = missing.any { it.id in setOf("accessibility", "usage", "overlay") }
+    // Toggle on but service dead (EMUI froze it): Settings says on,
+    // blocking is not. Heartbeat decides, not the toggle alone.
+    val accDead = remember(refresh, resumeTick) {
+        Perms.accessibility(ctx) && !Perms.accessibilityAlive(ctx)
+    }
+    val accOff = missing.any { it.id == "accessibility" } || accDead
+    if (missing.isEmpty() && !accDead) return
+    val coreOff = accOff || missing.any { it.id in setOf("usage", "overlay") }
     CompactCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Warning, null, tint = Ocean.DeepOrange,
@@ -235,11 +246,26 @@ fun routineDurationMin(r: Routine): Int =
             T(if (coreOff) "Blocking is off" else "Shield needs fixing",
                 14, Ocean.DeepOrange, true)
         }
+        if (accOff) T(
+            "Accessibility " + (if (accDead) "not running" else "off") +
+                " — Reels, websites, 10s pause and instant routine/limit " +
+                "blocking are off. Focus backup still guards apps.",
+            12, Ocean.DeepOrange)
         missing.forEach { item ->
             Row(Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 T(item.label, 13, Ocean.Text, modifier = Modifier.weight(1f))
                 SmallBtn("Fix", Ocean.Orange) { ShieldHealth.openFix(ctx, item) }
+            }
+        }
+        if (accDead) Row(Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            T("Accessibility service stopped — turn it off and on",
+                13, Ocean.Text, modifier = Modifier.weight(1f))
+            SmallBtn("Fix", Ocean.Orange) {
+                ShieldHealth.openFix(ctx, ShieldHealthItem("accessibility",
+                    "Accessibility", false,
+                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             }
         }
     }
@@ -277,18 +303,18 @@ fun routineDurationMin(r: Routine): Int =
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .background(Ocean.Orange)
-                .clickable {
+                .clickable(role = Role.Button) {
                     if (SmartSuggestion.accept(ctx, sug)) {
                         toast(ctx, "Limit set for ${sug.label}"); hidden = true; onAccepted()
                     } else toast(ctx, "Locked while routine / focus is running")
                 }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                 T("Set limit", 13, Ocean.OnOrange, true)
             }
-            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-                .clickable {
+                .clickable(role = Role.Button) {
                     Prefs.setStr(ctx, "smartSuggestHiddenDay", today); hidden = true
                 }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                 T("Not now", 13, Ocean.Orange, true)
@@ -301,6 +327,30 @@ fun routineDurationMin(r: Routine): Int =
 
 @Composable fun ShieldTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit) {
     val ctx = LocalContext.current
+    // PIN protects Shield changes too, not only Settings: with a PIN
+    // set, Shield stays locked until it is entered (per visit).
+    var pinUnlocked by remember { mutableStateOf(Prefs.pinHash(ctx).isEmpty()) }
+    var showPin by remember { mutableStateOf(false) }
+    if (!pinUnlocked) {
+        Column(Modifier.fillMaxSize()) {
+            Header("Shield", onPage)
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                LogoImage(56)
+                Spacer(Modifier.height(12.dp))
+                T("Shield locked", 22, Ocean.Text, true)
+                Spacer(Modifier.height(6.dp))
+                T("Enter PIN to change Shield.", 13, Ocean.Muted)
+                Spacer(Modifier.height(14.dp))
+                PrimaryBtn("Enter PIN", Modifier.fillMaxWidth()) { showPin = true }
+            }
+        }
+        if (showPin) PinSheet("unlock", onDone = { ok ->
+            showPin = false; if (ok) pinUnlocked = true
+        })
+        return
+    }
     var showAddLimit by remember { mutableStateOf(false) }
     var editLimit by remember { mutableStateOf<String?>(null) }
     var showRoutine by remember { mutableStateOf<Routine?>(null) }
@@ -314,6 +364,9 @@ fun routineDurationMin(r: Routine): Int =
     var routines by remember(rk) { mutableStateOf(Prefs.routines(ctx)) }
     // pkg, time limit, open-count limit (so Undo restores both, delete clears both)
     var deletedLimit by remember { mutableStateOf<Triple<String, Int, Int?>?>(null) }
+    // Routine + its Sleep-toggle membership, for Undo.
+    var deletedRoutine by remember {
+        mutableStateOf<Triple<Routine, Boolean, Boolean>?>(null) }
     var websiteBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "websiteBlock", true)) }
     var reelsBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
     var pauseOn by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
@@ -335,6 +388,14 @@ fun routineDurationMin(r: Routine): Int =
     fun guardedOff(key: String, label: String, turnOff: () -> Unit) {
         if (Prefs.requestTurnOff(ctx, key)) turnOff()
         else toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, key) + 59999) / 60000)} min to turn off $label")
+    }
+    /** Weakening a limit (more Use, less Pause, higher cap) waits
+     *  the same 5 minutes as turning a blocker off. Strengthening
+     *  is always instant. First tap starts the wait; tap again
+     *  after it to apply. */
+    fun guardedWeaken(key: String, label: String, apply: () -> Unit) {
+        if (Prefs.requestTurnOff(ctx, key)) apply()
+        else toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, key) + 59999) / 60000)} min, then set $label again")
     }
     @Composable fun WaitNote(key: String) {
         val left = remember(waitTick, key) { Prefs.offWaitLeftMs(ctx, key) }
@@ -365,7 +426,7 @@ fun routineDurationMin(r: Routine): Int =
                                 if (activeNow) " · Active now" else "",
                                 12, if (activeNow) Ocean.Orange else Ocean.Muted)
                         }
-                        OceanSwitch(r.on) { v ->
+                        OceanSwitch(r.on, "${r.name} routine") { v ->
                             if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                             else {
                                 routines = routines.map { if (it.id == r.id) it.copy(on = v) else it }.toMutableList()
@@ -383,6 +444,9 @@ fun routineDurationMin(r: Routine): Int =
                         SmallBtn("Delete", Ocean.Danger) {
                             if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                             else {
+                                deletedRoutine = Triple(r,
+                                    r.id.toString() in Prefs.getSet(ctx, "sleepRoutineIds"),
+                                    r.id.toString() in Prefs.getSet(ctx, "nonSleepRoutineIds"))
                                 routines = routines.filter { it.id != r.id }.toMutableList(); Prefs.setRoutines(ctx, routines)
                                 Prefs.setSet(ctx, "sleepRoutineIds",
                                     Prefs.getSet(ctx, "sleepRoutineIds") - r.id.toString())
@@ -390,6 +454,24 @@ fun routineDurationMin(r: Routine): Int =
                                     Prefs.getSet(ctx, "nonSleepRoutineIds") - r.id.toString())
                             }
                         }
+                    }
+                }
+            }
+            if (deletedRoutine != null) CompactCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Routine deleted", 13, Ocean.Muted, modifier = Modifier.weight(1f))
+                    SmallBtn("Undo", Ocean.Orange) {
+                        if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
+                        val d = deletedRoutine!!
+                        if (routines.none { it.id == d.first.id }) {
+                            routines = (routines + d.first).toMutableList()
+                            Prefs.setRoutines(ctx, routines)
+                            if (d.second) Prefs.setSet(ctx, "sleepRoutineIds",
+                                Prefs.getSet(ctx, "sleepRoutineIds") + d.first.id.toString())
+                            if (d.third) Prefs.setSet(ctx, "nonSleepRoutineIds",
+                                Prefs.getSet(ctx, "nonSleepRoutineIds") + d.first.id.toString())
+                        }
+                        deletedRoutine = null
                     }
                 }
             }
@@ -406,7 +488,7 @@ fun routineDurationMin(r: Routine): Int =
                     Column(Modifier.weight(1f)) {
                         T("Cycle · Apps", 17, Ocean.Text, true)
                     }
-                    OceanSwitch(appCycleOn) { v ->
+                    OceanSwitch(appCycleOn, "Cycle Apps") { v ->
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                         else if (v) { Prefs.cancelTurnOff(ctx, "appCycle"); appCycleOn = true; Prefs.setBool(ctx, "appCycleOn", true) }
                         else guardedOff("appCycle", "Cycle · Apps") { appCycleOn = false; Prefs.setBool(ctx, "appCycleOn", false) }
@@ -414,8 +496,14 @@ fun routineDurationMin(r: Routine): Int =
                 }
                 WaitNote("appCycle")
                 if (appCycleOn) CycleRows(appUse, appPause, shieldLocked,
-                    onUse = { appUse = it; Prefs.setInt(ctx, "appCycleUseMin", it) },
-                    onPause = { appPause = it; Prefs.setInt(ctx, "appCyclePauseMin", it) })
+                    onUse = { v ->
+                        if (v > appUse) guardedWeaken("appCycleUse", "Use") {
+                            appUse = v; Prefs.setInt(ctx, "appCycleUseMin", v) }
+                        else { appUse = v; Prefs.setInt(ctx, "appCycleUseMin", v) } },
+                    onPause = { v ->
+                        if (v < appPause) guardedWeaken("appCyclePause", "Pause") {
+                            appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) }
+                        else { appPause = v; Prefs.setInt(ctx, "appCyclePauseMin", v) } })
             }
             limits.forEach { (pkg, limitMin) ->
                 val usageMs = Apps.usageTodayMs(ctx, pkg) // -1 = Usage access off
@@ -430,6 +518,9 @@ fun routineDurationMin(r: Routine): Int =
                             T(if (usageMs < 0) "Usage access is off · Opens ${Prefs.opensToday(ctx, pkg)}"
                               else "Used ${fmtMin(usedMin)} of ${fmtMin(limitMin)} · Opens ${Prefs.opensToday(ctx, pkg)}" +
                                 (openLimit?.let { "/$it" } ?: ""), 12, Ocean.Muted)
+                            if (pkg in Prefs.bag(ctx))
+                                T("In Bag — limit & pause do not apply",
+                                    12, Ocean.DeepOrange, true)
                         }
                         T("${(frac * 100).toInt()}%", 14, if (frac >= 1f) Ocean.DeepOrange else Ocean.Orange, true)
                     }
@@ -484,14 +575,16 @@ fun routineDurationMin(r: Routine): Int =
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Block websites", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(websiteBlock) {
+                    OceanSwitch(websiteBlock, "Block websites") {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                         else if (it) { Prefs.cancelTurnOff(ctx, "website"); websiteBlock = true; Prefs.setBool(ctx, "websiteBlock", true) }
                         else guardedOff("website", "Websites") { websiteBlock = false; Prefs.setBool(ctx, "websiteBlock", false) }
                     }
                 }
                 WaitNote("website")
-                if (websites.isEmpty()) T("No websites yet", 12, Ocean.Muted)
+                if (websites.isEmpty()) T(
+                    if (websiteBlock) "On, but no sites added — nothing is blocked yet"
+                    else "Off · no sites added", 12, Ocean.DeepOrange, true)
                 websites.forEach { site ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Language, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
@@ -522,7 +615,7 @@ fun routineDurationMin(r: Routine): Int =
                     Column(Modifier.weight(1f)) {
                         T("Block Reels / Shorts", 17, Ocean.Text, true)
                     }
-                    OceanSwitch(reelsBlock) {
+                    OceanSwitch(reelsBlock, "Block Reels Shorts") {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                         else if (it) { Prefs.cancelTurnOff(ctx, "reels"); reelsBlock = true; Prefs.setBool(ctx, "reelsBlock", true) }
                         else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) }
@@ -534,10 +627,11 @@ fun routineDurationMin(r: Routine): Int =
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(false to "Always block", true to "Cycle").forEach { (cycle, label) ->
                             val sel = reelsCycleOn == cycle
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(99.dp))
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(99.dp))
                                 .background(if (sel) Ocean.Orange else Ocean.Bg)
                                 .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(99.dp))
-                                .clickable {
+                                .semantics { contentDescription = label; selected = sel }
+                                .clickable(role = Role.Tab) {
                                     if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                                     else if (!cycle) {
                                         Prefs.cancelTurnOff(ctx, "reelsCycle")
@@ -556,13 +650,21 @@ fun routineDurationMin(r: Routine): Int =
                     }
                     Spacer(Modifier.height(6.dp))
                     if (reelsCycleOn) CycleRows(reelsUse, reelsPause, shieldLocked,
-                        onUse = { reelsUse = it; Prefs.setInt(ctx, "reelsCycleUseMin", it) },
-                        onPause = { reelsPause = it; Prefs.setInt(ctx, "reelsCyclePauseMin", it) })
+                        onUse = { v ->
+                            if (v > reelsUse) guardedWeaken("reelsCycleUse", "Use") {
+                                reelsUse = v; Prefs.setInt(ctx, "reelsCycleUseMin", v) }
+                            else { reelsUse = v; Prefs.setInt(ctx, "reelsCycleUseMin", v) } },
+                        onPause = { v ->
+                            if (v < reelsPause) guardedWeaken("reelsCyclePause", "Pause") {
+                                reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) }
+                            else { reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) } })
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
                     BigTimeRow("Daily limit", reelsCap, shieldLocked,
-                        presetsMin = listOf(30, 60, 120, 180)) {
-                        reelsCap = it.coerceAtLeast(1)
-                        Prefs.setInt(ctx, "reelsCycleCapMin", reelsCap)
+                        presetsMin = listOf(30, 60, 120, 180)) { v ->
+                        val nv = v.coerceAtLeast(1)
+                        if (nv > reelsCap) guardedWeaken("reelsCap", "Daily limit") {
+                            reelsCap = nv; Prefs.setInt(ctx, "reelsCycleCapMin", nv) }
+                        else { reelsCap = nv; Prefs.setInt(ctx, "reelsCycleCapMin", nv) }
                     }
                 }
             }
@@ -572,7 +674,7 @@ fun routineDurationMin(r: Routine): Int =
             CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("10-second pause", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(pauseOn) {
+                    OceanSwitch(pauseOn, "10-second pause") {
                         if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
                         else { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
                     }
@@ -619,8 +721,10 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 val u = usageTodayLabel(usageMs)
                 if (u.isNotEmpty()) T(u.removePrefix(" · "), 12, Ocean.Orange, true)
             }
-            OceanSwitch(app.pkg in selected) { v ->
+            OceanSwitch(app.pkg in selected, "Pause ${app.label}") { v ->
                 if (locked) { toast(ctx, "Locked while routine / focus is running"); return@OceanSwitch }
+                if (v && app.pkg in Prefs.bag(ctx))
+                    toast(ctx, "${app.label} is in Bag — pause will not apply")
                 val next = if (v) (selected + app.pkg).toMutableSet() else (selected - app.pkg).toMutableSet()
                 Prefs.setSet(ctx, "pauseApps", next); onChange(next)
             }
@@ -702,10 +806,26 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 if (lockRunning(ctx)) toast(ctx, "Locked while routine / focus is running")
                 else if (minutes < 5) toast(ctx, "Pick a limit of at least 5 min")
                 else {
-                    val m = Prefs.limits(ctx); m[pkg!!] = minutes; Prefs.setLimits(ctx, m)
-                    val om = Prefs.openLimits(ctx)
-                    val o = opens.toIntOrNull(); if (o != null && o > 0) om[pkg!!] = o else om.remove(pkg!!)
-                    Prefs.setOpenLimits(ctx, om); onDone()
+                    // Raising an existing limit (or open-count, or
+                    // removing the open-count) waits 5 minutes, the
+                    // same protection as deleting it. New/lower is
+                    // instant. First tap starts the wait.
+                    val oldMin = existingPkg?.let { Prefs.limits(ctx)[it] }
+                    val oldOpens = existingPkg?.let { Prefs.openLimits(ctx)[it] }
+                    val o = opens.toIntOrNull()?.takeIf { it > 0 }
+                    val weakening = (oldMin != null && minutes > oldMin) ||
+                        (oldOpens != null && (o == null || o > oldOpens))
+                    if (weakening && !Prefs.requestTurnOff(ctx, "limitInc:$pkg")) {
+                        toast(ctx, "Wait ${((Prefs.offWaitLeftMs(ctx, "limitInc:$pkg") + 59999) / 60000)} min, then save again")
+                    } else {
+                        val m = Prefs.limits(ctx); m[pkg!!] = minutes; Prefs.setLimits(ctx, m)
+                        val om = Prefs.openLimits(ctx)
+                        if (o != null) om[pkg!!] = o else om.remove(pkg!!)
+                        Prefs.setOpenLimits(ctx, om)
+                        if (pkg!! in Prefs.bag(ctx))
+                            toast(ctx, "In Bag — limit will not apply")
+                        onDone()
+                    }
                 }
             }
         }
@@ -1014,8 +1134,8 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
         } else {
             Image(b.asImageBitmap(), "$kind report preview",
                 modifier = Modifier.fillMaxWidth().aspectRatio(1080f / 1350f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp)))
+                    .clip(RoundedCornerShape(Ocean.RadiusCard))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard)))
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryBtn("Download", Modifier.weight(1f)) {
@@ -1052,7 +1172,7 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                 .background(Ocean.Bg)) {
                 Box(Modifier.fillMaxWidth((app.ms.toFloat() / maxMs).coerceIn(0f, 1f))
                     .fillMaxHeight().clip(RoundedCornerShape(99.dp))
-                    .background(Ocean.Orange))
+                    .background(Ocean.DeepOrange))
             }
             Spacer(Modifier.width(10.dp))
             T(fmtMs(app.ms), 12, Ocean.Muted, true,
@@ -1070,7 +1190,22 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
         }
         Spacer(Modifier.height(6.dp))
         when {
-            !loaded -> T("Loading", 12, Ocean.Muted)
+            // Loading state: placeholder rows at final height, so
+            // the card does not jump when data lands.
+            !loaded -> Column {
+                repeat(3) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(Ocean.RadiusChip))
+                            .background(Ocean.Border.copy(alpha = .5f)))
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.weight(1f).height(12.dp)
+                            .clip(RoundedCornerShape(Ocean.RadiusPill))
+                            .background(Ocean.Border.copy(alpha = .5f)))
+                    }
+                }
+                T("Loading", 12, Ocean.Muted)
+            }
             list == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Usage access is off", 12, Ocean.Muted, modifier = Modifier.weight(1f))
                 SmallBtn("Allow", Ocean.Orange) { onPage("Settings") }
@@ -1098,11 +1233,48 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
     // Bar values in ms + labels, per period.
     val (title, values, labels) = when (period) {
         "Day" -> {
-            val todayKey = Prefs.dayKey(System.currentTimeMillis())
+            // Single source: dailyMs(0) is today's total (hero and
+            // Week/Month use it too). History only shapes the
+            // intraday distribution; blocks are clipped to today
+            // and scaled so they sum to that total exactly.
+            val dayStart = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val dayEnd = Calendar.getInstance().apply {
+                timeInMillis = dayStart; add(Calendar.DATE, 1)
+            }.timeInMillis
             val blocks = LongArray(6)
-            studySessions.filter { Prefs.dayKey(it.start) == todayKey }.forEach { s ->
-                val hour = Calendar.getInstance().apply { timeInMillis = s.start }.get(Calendar.HOUR_OF_DAY)
-                blocks[(hour / 4).coerceIn(0, 5)] += s.minutes * 60000L
+            studySessions.forEach { s ->
+                var from = maxOf(s.start, dayStart)
+                val to = minOf(maxOf(s.end, s.start + s.minutes * 60000L), dayEnd)
+                while (from < to) {
+                    val hour = Calendar.getInstance().apply {
+                        timeInMillis = from }.get(Calendar.HOUR_OF_DAY)
+                    val blockEnd = dayStart + ((hour / 4) + 1) * 4 * 3600000L
+                    val segEnd = minOf(to, blockEnd)
+                    blocks[(hour / 4).coerceIn(0, 5)] += segEnd - from
+                    from = segEnd
+                }
+            }
+            val total = dayMs(0).coerceAtLeast(0)
+            val hist = blocks.sum()
+            when {
+                total == 0L -> blocks.fill(0)
+                hist == 0L -> {
+                    val hour = Calendar.getInstance()
+                        .get(Calendar.HOUR_OF_DAY)
+                    blocks[(hour / 4).coerceIn(0, 5)] = total
+                }
+                hist != total -> {
+                    var assigned = 0L
+                    for (i in blocks.indices) {
+                        blocks[i] = blocks[i] * total / hist
+                        assigned += blocks[i]
+                    }
+                    val top = blocks.indices.maxByOrNull { blocks[it] } ?: 0
+                    blocks[top] += total - assigned
+                }
             }
             Triple("Today by time of day", blocks.toList(), listOf("12a", "4a", "8a", "12p", "4p", "8p"))
         }
@@ -1118,18 +1290,24 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
     val goalMs = goalMin * 60000L
     val maxV = maxOf(values.maxOrNull() ?: 0L, if (period == "Day") 0L else goalMs, 3600000L)
     val empty = values.all { it <= 0 }
-    val chartH = if (empty) 56 else 116 // smaller chart when empty
+    // Compact graph; empty state is a small strip, not a big box.
+    val chartH = if (empty) 36 else 88
+    // Highlight = current time block (Day: this 4h block, not
+    // always 8p; Week/Month: today = last bar).
+    val highlight = if (period == "Day")
+        (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) / 4).coerceIn(0, 5)
+    else values.lastIndex
     CompactCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             T(title, 15, Ocean.Text, true, Modifier.weight(1f))
             if (goalMin > 0 && period != "Day") T("— goal ${fmtMin(goalMin)}/day", 11, Ocean.Orange, true)
         }
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height((chartH + 30).dp)) {
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height((chartH + 26).dp)) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(if (period == "Month") 3.dp else 8.dp),
                 verticalAlignment = Alignment.Bottom) {
                 values.forEachIndexed { i, v ->
-                    val isLast = i == values.lastIndex
+                    val isLast = i == highlight
                     val barH = (chartH * v / maxV).toInt().coerceAtLeast(if (v > 0) 6 else 3)
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom) {
@@ -1148,7 +1326,7 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
                 }
             }
             if (!empty && goalMin > 0 && period != "Day" && goalMs in 1..maxV) {
-                val y = (chartH - (chartH * goalMs / maxV).toInt() + 16).coerceAtLeast(0)
+                val y = (chartH - (chartH * goalMs / maxV).toInt() + 14).coerceAtLeast(0)
                 Box(Modifier.fillMaxWidth().offset(y = y.dp).height(2.dp)
                     .background(Ocean.Orange.copy(alpha = .85f)))
             }
@@ -1261,7 +1439,11 @@ fun isSleepRoutineUi(c: android.content.Context, r: Routine): Boolean = when {
             when {
                 minutes <= 0 -> toast(ctx, "Pick hours / minutes first")
                 dateMs > endOfToday -> toast(ctx, "Study time cannot be added to a future date")
-                else -> { Prefs.addManual(ctx, dateMs, minutes, ""); toast(ctx, "Added ${fmtMin(minutes)}"); onDone() }
+                else -> {
+                    val added = Prefs.addManual(ctx, dateMs, minutes, "")
+                    if (added > 0) { toast(ctx, "Added ${fmtMin(added)}"); onDone() }
+                    else toast(ctx, "Nothing to add for that date yet")
+                }
             }
         }
     }

@@ -60,6 +60,8 @@ object Pinned {
     fun addWater(c: Context) {
         Prefs.setStr(c, "pinWaterDay", Prefs.dayKey(System.currentTimeMillis()))
         Prefs.setInt(c, "pinWaterCount", (waterCount(c) + 1).coerceAtMost(99))
+        // Drinking restarts the interval (opening the tab does not).
+        if (waterOn(c)) scheduleAll(c, resetWater = true)
     }
 
     private fun weekKey(): String {
@@ -72,7 +74,20 @@ object Pinned {
         if (Prefs.getStr(c, "pinShowerKeyWeek") != weekKey()) 2
         else (2 - Prefs.getInt(c, "pinShowerKeyUsed")).coerceIn(0, 2)
 
+    /** Why a key cannot be spent right now, or null when it can.
+     *  A routine/Sleep lock (or a focus session the shower did not
+     *  start) keeps blocking after the shower screen, so spending
+     *  a key then would waste it: refuse without consuming. */
+    fun showerKeyBlockReason(c: Context): String? = when {
+        Prefs.sleepLocked(c) || Prefs.routineActiveNow(c) != null ->
+            "Routine lock on · key not used"
+        Prefs.sessionBlockingNow(c) && !Prefs.getBool(c, "pinShowerOwnSession") ->
+            "Focus on · key not used"
+        else -> null
+    }
+
     @Synchronized fun useShowerKey(c: Context): Boolean {
+        if (showerKeyBlockReason(c) != null) return false
         val left = showerKeysLeft(c)
         if (left <= 0) return false
         Prefs.p(c).edit().putString("pinShowerKeyWeek", weekKey())
@@ -80,11 +95,14 @@ object Pinned {
         return true
     }
 
-    private fun alarm(c: Context, code: Int, action: String, at: Long) {
-        val am = c.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(c, code,
+    private fun pending(c: Context, code: Int, action: String) =
+        PendingIntent.getBroadcast(c, code,
             Intent(c, PinnedReceiver::class.java).setAction(action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun alarm(c: Context, code: Int, action: String, at: Long) {
+        val am = c.getSystemService(AlarmManager::class.java) ?: return
+        val pi = pending(c, code, action)
         try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -95,7 +113,38 @@ object Pinned {
         }
     }
 
-    fun scheduleAll(c: Context) {
+    private fun cancelAlarm(c: Context, code: Int, action: String) {
+        try {
+            c.getSystemService(AlarmManager::class.java)
+                ?.cancel(pending(c, code, action))
+        } catch (_: Exception) {}
+    }
+
+    /** Water quiet hours 23:00-07:00: defer to 07:00, never wake. */
+    fun waterQuietDefer(atMs: Long): Long {
+        val cal = Calendar.getInstance().apply { timeInMillis = atMs }
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        if (mins in 7 * 60 until 23 * 60) return atMs
+        cal.set(Calendar.HOUR_OF_DAY, 7); cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= atMs) cal.add(Calendar.DATE, 1)
+        return cal.timeInMillis
+    }
+    fun inWaterQuietHours(atMs: Long = System.currentTimeMillis()): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = atMs }
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return mins !in 7 * 60 until 23 * 60
+    }
+
+    /**
+     * (Re)arm Shower + Water. Safe to call on every resume/boot/
+     * timezone change/import: the water next time is persisted
+     * ("pinWaterNextMs"), so re-arming preserves it instead of
+     * restarting the interval (the old open-Task-tab reset bug).
+     * [resetWater] only when the user just enabled/changed/drank.
+     * Switched-off reminders are cancelled, not left armed.
+     */
+    fun scheduleAll(c: Context, resetWater: Boolean = false) {
         if (showerOn(c)) {
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, showerTimeMin(c) / 60)
@@ -105,30 +154,101 @@ object Pinned {
                     add(Calendar.DATE, 1)
             }
             alarm(c, 9101, "com.miskatul.blockon.PIN_SHOWER", cal.timeInMillis)
+        } else cancelAlarm(c, 9101, "com.miskatul.blockon.PIN_SHOWER")
+
+        if (!waterOn(c)) {
+            cancelAlarm(c, 9102, "com.miskatul.blockon.PIN_WATER")
+            Prefs.setLong(c, "pinWaterNextMs", 0)
+            return
         }
-        if (waterOn(c))
-            alarm(c, 9102, "com.miskatul.blockon.PIN_WATER",
-                System.currentTimeMillis() + waterIntervalMin(c) * 60000L)
+        val now = System.currentTimeMillis()
+        var next = Prefs.getLong(c, "pinWaterNextMs")
+        if (resetWater || next <= 0L) {
+            next = now + waterIntervalMin(c) * 60000L
+        } else if (next <= now) {
+            // Missed while off/killed: one reminder soon if it was
+            // due recently and outside quiet hours, else restart
+            // the interval instead of firing stale alarms.
+            next = if (now - next < waterIntervalMin(c) * 60000L &&
+                !inWaterQuietHours(now)) now + 10000L
+            else now + waterIntervalMin(c) * 60000L
+        }
+        if (waterCount(c) >= waterGoal(c)) {
+            // Goal met: next reminder tomorrow after quiet hours,
+            // one interval in (not a 07:00 wake-up call).
+            val cal = Calendar.getInstance().apply {
+                add(Calendar.DATE, 1)
+                set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            next = maxOf(next, cal.timeInMillis +
+                waterIntervalMin(c) * 60000L)
+        }
+        next = waterQuietDefer(next)
+        Prefs.setLong(c, "pinWaterNextMs", next)
+        alarm(c, 9102, "com.miskatul.blockon.PIN_WATER", next)
     }
 
     fun startShowerLock(c: Context) {
+        val now = System.currentTimeMillis()
+        if (Prefs.getLong(c, "pinShowerUntilMs") > now) {
+            // Already locking (duplicate alarm/boot): keep the
+            // original countdown and session, just re-show.
+            showShowerLock(c); scheduleAll(c); return
+        }
         val mins = showerLockMin(c)
-        Prefs.setLong(c, "pinShowerUntilMs", System.currentTimeMillis() + mins * 60000L)
-        // Whole-phone lock = existing strict session (Bag + calls only).
-        if (!Prefs.sessionRunning(c))
+        // Whole-phone lock = existing strict session (Bag + calls
+        // only). Remember whether WE started it: the emergency key
+        // may finish only our own session, never a focus session
+        // that was already running.
+        val own = !Prefs.sessionRunning(c)
+        Prefs.p(c).edit()
+            .putLong("pinShowerUntilMs", now + mins * 60000L)
+            .putBoolean("pinShowerOwnSession", own)
+            .putLong("pinShowerSessionEndMs", 0).commit()
+        if (own) {
             Prefs.startSession(c, mins, false, "", true, false)
+            Prefs.setLong(c, "pinShowerSessionEndMs",
+                Prefs.sessionEndStored(c))
+        }
+        showShowerLock(c)
+        Notify.show(c, 9103, "Shower time", "Phone locked for ${fmtMin(mins)}", high = true)
+        FocusService.start(c)
+        scheduleAll(c)
+    }
+
+    fun showShowerLock(c: Context) {
         try {
             c.startActivity(Intent(c, ShowerLockActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         } catch (_: Exception) {}
-        Notify.show(c, 9103, "Shower time", "Phone locked for ${fmtMin(mins)}", high = true)
+    }
+
+    /** Boot / timezone / import: re-arm both alarms and bring a
+     *  still-running shower lock back to the front. */
+    fun onBoot(c: Context) {
         scheduleAll(c)
+        if (Prefs.showerLockActive(c)) {
+            FocusService.start(c)
+            showShowerLock(c)
+        } else if (Prefs.getLong(c, "pinShowerUntilMs") > 0) {
+            endShowerLock(c, bypass = false) // expired while off
+        }
     }
 
     fun endShowerLock(c: Context, bypass: Boolean) {
-        Prefs.setLong(c, "pinShowerUntilMs", 0)
-        if (bypass && Prefs.sessionRunning(c)) Prefs.finishSession(c, false)
+        val own = Prefs.getBool(c, "pinShowerOwnSession")
+        val ownEnd = Prefs.getLong(c, "pinShowerSessionEndMs")
+        Prefs.p(c).edit().putLong("pinShowerUntilMs", 0)
+            .putBoolean("pinShowerOwnSession", false)
+            .putLong("pinShowerSessionEndMs", 0).commit()
+        // Bypass finishes only the session the shower itself
+        // started (matched by its end timestamp): a focus session
+        // started before, or after, is never killed by the key.
+        if (bypass && own && Prefs.sessionRunning(c) &&
+            kotlin.math.abs(Prefs.sessionEndStored(c) - ownEnd) <= 2000L)
+            Prefs.finishSession(c, false)
     }
 }
 
@@ -138,10 +258,22 @@ class PinnedReceiver : BroadcastReceiver() {
             "com.miskatul.blockon.PIN_SHOWER" ->
                 if (Pinned.showerOn(c)) Pinned.startShowerLock(c)
             "com.miskatul.blockon.PIN_WATER" -> {
-                if (Pinned.waterOn(c) &&
-                    Pinned.waterCount(c) < Pinned.waterGoal(c))
+                if (!Pinned.waterOn(c)) { Pinned.scheduleAll(c); return }
+                if (Pinned.inWaterQuietHours()) {
+                    // Old/timezone-shifted alarm in quiet hours:
+                    // defer to 07:00, no notification.
+                    Prefs.setLong(c, "pinWaterNextMs",
+                        Pinned.waterQuietDefer(System.currentTimeMillis()))
+                    Pinned.scheduleAll(c); return
+                }
+                if (Pinned.waterCount(c) < Pinned.waterGoal(c))
                     Notify.show(c, 9104, "Drink water",
                         "${Pinned.waterCount(c)}/${Pinned.waterGoal(c)} today", high = true)
+                // Advance from this firing, then re-arm (preserving
+                // the stored next time scheduleAll just computed).
+                Prefs.setLong(c, "pinWaterNextMs",
+                    System.currentTimeMillis() +
+                        Pinned.waterIntervalMin(c) * 60000L)
                 Pinned.scheduleAll(c)
             }
         }
@@ -186,13 +318,22 @@ class ShowerLockActivity : ComponentActivity() {
                         catch (_: Exception) {}
                     }
                     Spacer(Modifier.height(10.dp))
+                    var keyNote by remember { mutableStateOf("") }
+                    if (keyNote.isNotEmpty()) {
+                        T(keyNote, 13, Ocean.DeepOrange, true)
+                        Spacer(Modifier.height(10.dp))
+                    }
                     if (keysLeft > 0) GhostBtn(
                         "Emergency key · $keysLeft left this week",
                         Modifier.fillMaxWidth()) {
-                        if (Pinned.useShowerKey(this@ShowerLockActivity)) {
+                        val blocked = Pinned.showerKeyBlockReason(
+                            this@ShowerLockActivity)
+                        if (blocked != null) keyNote = blocked
+                        else if (Pinned.useShowerKey(this@ShowerLockActivity)) {
                             Pinned.endShowerLock(this@ShowerLockActivity, true)
                             finish()
-                        } else keysLeft = 0
+                        } else keysLeft = Pinned.showerKeysLeft(
+                            this@ShowerLockActivity)
                     }
                 }
             }
@@ -299,7 +440,7 @@ class ShowerLockActivity : ComponentActivity() {
                 T("Reminder", 16, Ocean.Text, true, Modifier.weight(1f))
                 Switch(checked = Pinned.waterOn(ctx), onCheckedChange = {
                     Prefs.setBool(ctx, "pinWaterOn", it)
-                    Pinned.scheduleAll(ctx); tick++
+                    Pinned.scheduleAll(ctx, resetWater = it); tick++
                 }, colors = SwitchDefaults.colors(
                     checkedThumbColor = Ocean.OnOrange,
                     checkedTrackColor = Ocean.Orange))
@@ -327,7 +468,8 @@ class ShowerLockActivity : ComponentActivity() {
             onDismiss = { pickInterval = false }) {
             Prefs.setInt(ctx, "pinWaterIntervalMin", it)
             Prefs.setBool(ctx, "pinWaterOn", true)
-            Pinned.scheduleAll(ctx); pickInterval = false; tick++
+            Pinned.scheduleAll(ctx, resetWater = true)
+            pickInterval = false; tick++
         }
     }
 }
