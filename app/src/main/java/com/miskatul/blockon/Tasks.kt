@@ -1152,7 +1152,6 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     var showReport by remember { mutableStateOf(false) }
     var showNamaz by remember { mutableStateOf(false) }
     var showHabit by remember { mutableStateOf(false) }
-    var showBreak by remember { mutableStateOf(false) }
     var showWater by remember { mutableStateOf(false) }
     // Shower card deleted: Shower is a normal task now. Turn the
     // old pinned shower off so it never fires invisibly.
@@ -1165,7 +1164,8 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     Column(Modifier.fillMaxSize()) {
         Header("Tasks", onPage, onReport = { showReport = true })
         Column(Modifier.padding(horizontal = 18.dp)) {
-            // Namaz · Habit · Break · Water — four compact cards, one row.
+            // Namaz · Habit · Water — three compact cards, one row.
+            // (Smart Break lives in Shield now.)
             // Green dot only when ON; no ON/OFF text.
             val habits = Habit.all(ctx)
             val nextPrayer = Prayer.next(ctx)
@@ -1180,9 +1180,6 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                     if (habits.isEmpty()) "Start"
                     else "Day ${habits.maxOf { Habit.daysOf(it) }}",
                     habits.isNotEmpty(), Modifier.weight(1f)) { showHabit = true }
-                CompactCard(Icons.Filled.SelfImprovement, "Break",
-                    "${SmartBreak.minutes(ctx)} min",
-                    SmartBreak.on(ctx), Modifier.weight(1f)) { showBreak = true }
                 CompactCard(Icons.Filled.LocalDrink, "Water",
                     "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))}/" +
                         Pinned.fmtLiters(Pinned.waterTargetMl(ctx)),
@@ -1356,9 +1353,6 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
     if (showReport) ReportSheet { showReport = false; reload() }
     if (showNamaz) PrayerSheet { showNamaz = false; reload() }
     if (showHabit) HabitSheet { showHabit = false; reload() }
-    if (showBreak) Sheet("Smart Break", { showBreak = false; reload() }) {
-        SmartBreakCard()
-    }
     if (showWater) WaterSheet { showWater = false; reload() }
     if (adding || editing != null) {
         TaskEditSheet(

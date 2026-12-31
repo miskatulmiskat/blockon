@@ -556,6 +556,11 @@ fun routineDurationMin(r: Routine): Int =
                 else showAddLimit = true
             }
             AdultShieldCard(shieldLocked, ::guardedOff) { WaitNote(it) }
+            // Smart Break (moved from Task): continuous-use rest guard.
+            SectionTitle("Smart Break", Icons.Filled.SelfImprovement,
+                if (SmartBreak.on(ctx)) "${SmartBreak.minutes(ctx)} min" else "Off")
+            if (SmartBreak.on(ctx)) PermWarning(listOf("accessibility", "overlay"))
+            CompactCard { SmartBreakCard() }
             // 3) Websites / Reels / 10-second pause — all directly
             // visible on Shield, nothing hidden behind "More".
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")

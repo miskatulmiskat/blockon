@@ -71,12 +71,37 @@ data class HabitEntry(
     val checkIns: Set<String> = emptySet(),
     val history: List<HabitPast> = emptyList(),
     val celebrated: Int = -1,
+    val missionDays: Int = 7,
+    val achievedMissions: Set<Int> = emptySet(),
+    val claimedKeys: Set<String> = emptySet(),
 )
 data class HabitPast(val days: Long, val reason: String, val atMs: Long)
 
 object Habit {
     private const val KEY = "habitsJson"
     val BADGE_DAYS = listOf(0, 3, 7, 15, 30, 60, 90)
+    val MISSION_DAYS = listOf(3, 7, 10, 15, 30, 90)
+
+    fun nextMission(m: Int): Int = MISSION_DAYS.firstOrNull { it > m } ?: 90
+
+    /** Armor level earned by claimed missions (kept after a slip). */
+    fun missionLevel(h: HabitEntry): Int = when (h.achievedMissions.maxOrNull() ?: 0) {
+        0 -> 0; 3 -> 1; 7 -> 2; 10, 15 -> 3; 30 -> 4; else -> 6
+    }
+
+    fun claimable(h: HabitEntry, now: Long = System.currentTimeMillis()): Boolean =
+        daysOf(h, now) >= h.missionDays &&
+            "${h.startMs}:${h.missionDays}" !in h.claimedKeys
+
+    /** Claim the finished mission: badge kept forever, next mission starts. */
+    @Synchronized fun claimMission(c: Context, id: String) {
+        save(c, all(c).map { h ->
+            if (h.id != id || !claimable(h)) h else h.copy(
+                achievedMissions = h.achievedMissions + h.missionDays,
+                claimedKeys = h.claimedKeys + "${h.startMs}:${h.missionDays}",
+                missionDays = nextMission(h.missionDays))
+        })
+    }
     val BADGE_NAMES = listOf("Weak", "Fighter", "Warrior", "Knight",
         "Champion", "Guardian", "Legend")
     val BADGE_ICONS: List<ImageVector> = listOf(
@@ -108,6 +133,8 @@ object Habit {
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 val hist = o.optJSONArray("hist") ?: JSONArray()
                 val chk = o.optJSONArray("chk") ?: JSONArray()
+                val ach = o.optJSONArray("ach") ?: JSONArray()
+                val clm = o.optJSONArray("clm") ?: JSONArray()
                 HabitEntry(
                     id = o.optString("id").ifEmpty { return@mapNotNull null },
                     name = o.optString("name").ifEmpty { "Habit" },
@@ -122,7 +149,13 @@ object Habit {
                         val h = hist.optJSONObject(j) ?: return@mapNotNull null
                         HabitPast(h.optLong("d"), h.optString("r"), h.optLong("at"))
                     },
-                    celebrated = o.optInt("cel", -1))
+                    celebrated = o.optInt("cel", -1),
+                    missionDays = o.optInt("mission", 7)
+                        .takeIf { it in MISSION_DAYS } ?: 7,
+                    achievedMissions = (0 until ach.length())
+                        .map { ach.optInt(it) }.filter { it in MISSION_DAYS }.toSet(),
+                    claimedKeys = (0 until clm.length())
+                        .map { clm.optString(it) }.filter { it.isNotEmpty() }.toSet())
             }
         } catch (e: Exception) {
             Prefs.quarantine(c, KEY, raw); emptyList()
@@ -139,11 +172,16 @@ object Habit {
             }
             val chk = JSONArray()
             h.checkIns.sorted().takeLast(400).forEach { chk.put(it) }
+            val ach = JSONArray()
+            h.achievedMissions.sorted().forEach { ach.put(it) }
+            val clm = JSONArray()
+            h.claimedKeys.sorted().takeLast(60).forEach { clm.put(it) }
             a.put(JSONObject().put("id", h.id).put("name", h.name)
                 .put("start", h.startMs).put("best", h.bestMs)
                 .put("total", h.totalMs).put("rel", h.relapses)
                 .put("won", h.urgesWon).put("chk", chk).put("hist", hist)
-                .put("cel", h.celebrated))
+                .put("cel", h.celebrated).put("mission", h.missionDays)
+                .put("ach", ach).put("clm", clm))
         }
         Prefs.setStr(c, KEY, a.toString())
     }
@@ -349,12 +387,20 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
             return@Sheet
         }
         // ---- Warrior screen: one clean page ----
+        val days = Habit.daysOf(h, now)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (habits.size > 1)
                 Icon(Icons.Filled.ArrowBack, "Back", tint = Ocean.Muted,
                     modifier = Modifier.size(24.dp)
                         .clickable { selectedId = null; historyOpen = false })
             T(h.name, 15, Ocean.Muted, true, Modifier.weight(1f))
+            T("🔥 $days", 13, Ocean.Orange, true,
+                Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(Ocean.Bg)
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .semantics { contentDescription = "Streak $days days" })
+            Spacer(Modifier.width(10.dp))
             Icon(Icons.Filled.Add, "Add habit", tint = Ocean.Orange,
                 modifier = Modifier.size(26.dp).clickable {
                     selectedId = null; adding = true })
@@ -377,9 +423,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                 }
             }
         }
-        val days = Habit.daysOf(h, now)
-        val idx = Habit.badgeIndex(days)
-        val nextDays = Habit.BADGE_DAYS.getOrNull(idx + 1)
+        val idx = maxOf(Habit.badgeIndex(days), Habit.missionLevel(h))
         val ms = (now - h.startMs).coerceAtLeast(0)
         val hr = (ms % 86400000) / 3600000
         val min = (ms % 3600000) / 60000
@@ -400,26 +444,104 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                     16, Ocean.Orange, true)
             T(Habit.BADGE_NAMES[idx], 28, Ocean.Orange, true)
             Spacer(Modifier.height(2.dp))
-            T("Day $days", 22, Ocean.Text, true)
-            T("${hr}h ${min}m", 13, Ocean.Muted)
-            Spacer(Modifier.height(18.dp))
-            val frac = if (nextDays == null) 1f else {
-                val from = Habit.BADGE_DAYS[idx]
-                ((days - from).toFloat() / (nextDays - from)).coerceIn(0f, 1f)
+            T("Day $days", 32, Ocean.Text, true)
+            T("${hr}h ${min}m", 18, Ocean.Orange, true)
+        }
+        Spacer(Modifier.height(18.dp))
+        // ---- Mission card: pick a target, claim it, armor upgrades ----
+        val canClaim = Habit.claimable(h, now)
+        val missionFrac = (ms.toFloat() / (h.missionDays * 86400000f))
+            .coerceIn(0f, 1f)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Ocean.Bg)
+            .border(1.dp, if (canClaim) Color(0xFFFFD24D) else Ocean.Border,
+                RoundedCornerShape(24.dp))
+            .padding(16.dp)) {
+            Row(Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically) {
+                T("🎯 Mission: ${h.missionDays} days", 16, Ocean.Text, true,
+                    Modifier.weight(1f))
+                h.achievedMissions.sorted().forEach { a ->
+                    T("🏆 ${a}d", 12, Color(0xFFFFD24D), true,
+                        Modifier.padding(start = 6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, Color(0xFF6B5210),
+                                RoundedCornerShape(999.dp))
+                            .padding(horizontal = 9.dp, vertical = 4.dp))
+                }
             }
-            Box(Modifier.fillMaxWidth().height(7.dp)
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(8.dp)
                 .clip(RoundedCornerShape(99.dp)).background(Ocean.Border)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(frac)
+                Box(Modifier.fillMaxHeight().fillMaxWidth(missionFrac)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(Ocean.DeepOrange))
+                    .background(Brush.horizontalGradient(
+                        listOf(Ocean.DeepOrange, Ocean.Orange))))
             }
-            Spacer(Modifier.height(6.dp))
-            T(if (nextDays != null)
-                "${Habit.BADGE_NAMES[idx + 1]} in ${nextDays - days} days"
-              else "Legend — keep going", 12, Ocean.Muted)
+            Spacer(Modifier.height(8.dp))
+            T(when {
+                canClaim -> "✨ Mission complete — claim your reward!"
+                days >= h.missionDays -> "Done — pick the next mission"
+                else -> "Day $days of ${h.missionDays} · " +
+                    "${h.missionDays - days} days to go"
+            }, 13, if (canClaim) Color(0xFFFFD24D) else Ocean.Muted,
+                canClaim)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Habit.MISSION_DAYS.forEach { m ->
+                    val sel = m == h.missionDays
+                    val got = m in h.achievedMissions
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Card)
+                        .border(1.dp, when {
+                            sel -> Ocean.Orange
+                            got -> Color(0xFF6B5210)
+                            else -> Ocean.Border
+                        }, RoundedCornerShape(999.dp))
+                        .clickable(role = Role.Button) {
+                            Habit.update(ctx, h.copy(missionDays = m)); tick++
+                        }
+                        .semantics { contentDescription = "Mission $m days" },
+                        contentAlignment = Alignment.Center) {
+                        T(if (got && !sel) "✓ ${m}d" else "${m}d", 13,
+                            when {
+                                sel -> Ocean.OnOrange
+                                got -> Color(0xFFFFD24D)
+                                else -> Ocean.Muted
+                            }, sel || got)
+                    }
+                }
+            }
+            if (canClaim) {
+                Spacer(Modifier.height(14.dp))
+                val pulse = rememberInfiniteTransition(label = "claim")
+                val glow by pulse.animateFloat(0.35f, 0.9f,
+                    infiniteRepeatable(tween(900, easing = EaseInOutSine),
+                        RepeatMode.Reverse), label = "claimGlow")
+                val pop by pulse.animateFloat(1f, 1.03f,
+                    infiniteRepeatable(tween(900, easing = EaseInOutSine),
+                        RepeatMode.Reverse), label = "claimPop")
+                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).scale(pop)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.verticalGradient(listOf(
+                        Color(0xFFFFE27A), Color(0xFFFFB52E))))
+                    .border(2.dp, Color(0xFFFFD24D).copy(alpha = glow),
+                        RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Button) {
+                        Habit.claimMission(ctx, h.id); celebrate = true; tick++
+                    }
+                    .semantics { contentDescription = "Claim reward" },
+                    contentAlignment = Alignment.Center) {
+                    T("🏆 Claim Reward", 17, Color(0xFF3A2400), true)
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryBtn("⚔️ Urge!", Modifier.weight(1.25f)) {
+                Habit.startUrge(ctx, h.id)
+            }
             GhostBtn("I slipped", Modifier.weight(1f), Ocean.Danger) {
                 relapseFor = h; reason = ""
             }
