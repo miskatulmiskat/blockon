@@ -473,6 +473,19 @@ fun PrayerSheet(onClose: () -> Unit) {
                 "সময়ে ফোন lock হবে, নামাজ পড়ে confirm করলেই খুলবে",
                 color = Ocean.Muted, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
+            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                .clickable {
+                    Prefs.setStr(ctx, "prayerLockKey", "test")
+                    Prefs.setStr(ctx, "prayerLockName", "Test")
+                    Prefs.setLong(ctx, "prayerLockEnd",
+                        System.currentTimeMillis() + 10000L)
+                    Prayer.showLock(ctx)
+                }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                androidx.compose.material3.Text("Test lock · 10s",
+                    color = Ocean.Muted, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(10.dp))
             for (i in 0..4) {
                 Row(Modifier.fillMaxWidth()
                     .padding(vertical = 8.dp),

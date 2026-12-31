@@ -1192,7 +1192,7 @@ fun TaskTab(refresh: Int, onPage: (String) -> Unit, bump: () -> Unit,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("✓ ${summary.done} done today", 13, Ocean.Orange, true,
                         Modifier.weight(1f))
-                    T("Week ${week.first}/${week.second}", 13, Ocean.Muted, true)
+                    T("Week ${week.first}/${week.second} · Namaz ${Prayer.doneToday(ctx)}/5", 13, Ocean.Muted, true)
                 }
             }
             Spacer(Modifier.height(12.dp))
