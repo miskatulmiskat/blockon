@@ -123,8 +123,14 @@ object BlockerEngine {
         // Own resumed counts ONLY when the CURRENT foreground is
         // positively own and fresh. fg empty/stale = unknown =
         // cover ON (a stale ownForeground flag hid the cover over
-        // YouTube in the screen recordings).
-        if (Prefs.ownForeground(c) && fg == c.packageName) return true
+        // YouTube in the screen recordings). v1.0.1: fgAge was
+        // computed but never checked, so a stale fg=own (events
+        // frozen on EMUI) hid the cover over YouTube forever and
+        // tick logged nothing after the one TICK HIDE — exactly
+        // the 22:06 diagnostics. Freshness is now required; the
+        // watchdog root refresh keeps fg fresh while truly own.
+        if (Prefs.ownForeground(c) && fg == c.packageName &&
+            fgAge in 0..VERIFIED_MS) return true
         if (CallGuard.phoneCallActive(c)) return true
         // Task/Namaz: Bag never hides the cover (no Bag row on
         // those lock pages, token cannot be earned there); only a
@@ -139,7 +145,12 @@ object BlockerEngine {
         // whatever app was actually in front.
         val ok = verifiedPkg.isNotEmpty() && verifiedPkg == fg &&
             at > lastShowAt && age in 0..VERIFIED_MS
-        if (!ok) log(c, "HIDE-REFUSED fg=$fg fgAge=${age}ms verified=$verifiedPkg")
+        // Honest ages: fgAge is the foreground's age; verifiedAge
+        // is -1 when nothing was ever verified (at==0 used to log
+        // a ~1.8e12ms epoch age and mislead the diagnosis).
+        if (!ok) log(c, "HIDE-REFUSED fg=$fg " +
+            "fgAge=${if (BlockerHeartbeat.lastForegroundAt == 0L) -1 else fgAge}ms " +
+            "verified=$verifiedPkg verifiedAge=${if (at == 0L) -1 else age}ms")
         return ok
     }
 
@@ -167,7 +178,8 @@ object BlockerEngine {
             log(c, "TICK $decision hard=${hardLockName(c)} fg=${BlockerHeartbeat.lastForeground} " +
                 "overlay=${android.provider.Settings.canDrawOverlays(c)} " +
                 "cover=${LockCover.state()} " +
-                "eventsAge=${System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
+                "eventsAge=${if (BlockerHeartbeat.lastEventAt == 0L) -1
+                    else System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
         }
         if (hide) LockCover.hide(c) else LockCover.show(c)
     }

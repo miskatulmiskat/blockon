@@ -314,6 +314,20 @@ object LockCover {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var view: TextView? = null
     @Volatile private var lastFsiAt = 0L
+    /** Desired visibility, owned here. v1.0.1 root-cause fix:
+     *  prepare() used to detach+re-add any view that was not yet
+     *  attached — but isAttachedToWindow is false right after
+     *  addView until WindowManager attaches it, and ticks run
+     *  every 200-250ms from two services, so the cover was
+     *  removed and re-added (GONE) before it could ever attach:
+     *  diagnostics showed COVER-ADDED attached=false x3 in 1s
+     *  and TICK SHOW cover visible=false while YouTube ran.
+     *  Now an attach-pending view is left alone, desiredVisible
+     *  is applied on attach, and show() falls back to launching
+     *  the lock page whenever the cover is not actually visible. */
+    @Volatile private var desiredVisible = false
+    @Volatile private var addedAt = 0L
+    @Volatile private var wmContext: Context? = null
     /** Live accessibility service: its TYPE_ACCESSIBILITY_OVERLAY
      *  window needs NO "Display over other apps" permission and
      *  sits above every app — the old TYPE_APPLICATION_OVERLAY
@@ -321,13 +335,18 @@ object LockCover {
      *  off/revoked, leaving only BAL-blocked activity launches. */
     @Volatile var a11y: BlockOnAccessibilityService? = null
     fun state(): String {
-        val tv = view ?: return "none"
-        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} a11y=${a11y != null}"
+        val tv = view ?: return "none desired=$desiredVisible"
+        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} desired=$desiredVisible a11y=${a11y != null}"
     }
     private fun detach(c: Context) {
         val tv = view ?: return
-        view = null
-        try { c.applicationContext.getSystemService(WindowManager::class.java)
+        view = null; addedAt = 0L
+        // Remove through the SAME context that added the window
+        // (accessibility service vs app): removing via a different
+        // context can silently fail and leak a dead window.
+        val ctx = wmContext ?: c.applicationContext
+        wmContext = null
+        try { ctx.getSystemService(WindowManager::class.java)
             ?.removeView(tv) } catch (_: Exception) {}
     }
     fun prepare(c: Context) {
@@ -336,10 +355,17 @@ object LockCover {
         }
         val existing = view
         if (existing != null) {
-            // EMUI can detach the window (cache clear, permission
-            // flip) while our reference lives on: visibility flips
-            // then do nothing and every blocker looks dead.
-            if (existing.isAttachedToWindow) return
+            if (existing.isAttachedToWindow) {
+                existing.visibility =
+                    if (desiredVisible) View.VISIBLE else View.GONE
+                return
+            }
+            // Attach-pending is NORMAL right after addView: leave
+            // it alone. Only a view still unattached after 2s is
+            // a true EMUI detach (cache clear, permission flip)
+            // worth removing and re-adding.
+            if (System.currentTimeMillis() - addedAt < 2000) return
+            BlockerEngine.log(c, "COVER-DETACHED-RETRY")
             detach(c)
         }
         if (!BlockerHeartbeat.guardNeeded(c)) return
@@ -353,7 +379,19 @@ object LockCover {
                 textSize = 24f
                 setTextColor(Ocean.Text.toArgb())
                 setBackgroundColor(Ocean.Bg.toArgb())
-                visibility = View.GONE
+                visibility = if (desiredVisible) View.VISIBLE else View.GONE
+                addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                            v.visibility =
+                                if (desiredVisible) View.VISIBLE else View.GONE
+                            BlockerEngine.log(app,
+                                "COVER-ATTACHED visible=${v.visibility == View.VISIBLE}")
+                        }
+                        override fun onViewDetachedFromWindow(v: View) {
+                            BlockerEngine.log(app, "COVER-DETACHED")
+                        }
+                    })
                 setOnTouchListener { _, e ->
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         returnToLock(app)
@@ -376,8 +414,9 @@ object LockCover {
             lp.gravity = Gravity.CENTER
             val wmCtx: Context = svc ?: app
             wmCtx.getSystemService(WindowManager::class.java)?.addView(tv, lp)
-            view = tv
-            BlockerEngine.log(c, "COVER-ADDED type=$type attached=${tv.isAttachedToWindow}")
+            view = tv; wmContext = wmCtx
+            addedAt = System.currentTimeMillis()
+            BlockerEngine.log(c, "COVER-ADDED type=$type desired=$desiredVisible")
         } catch (e: Exception) {
             view = null
             BlockerEngine.log(c, "COVER-ADD-FAILED ${e.javaClass.simpleName}")
@@ -388,19 +427,21 @@ object LockCover {
             handler.post { show(c) }; return
         }
         BlockerEngine.noteShow()
+        desiredVisible = true
         prepare(c)
         val tv = view
-        if (tv != null && tv.isAttachedToWindow) {
-            tv.visibility = View.VISIBLE; tv.bringToFront(); return
+        if (tv != null) {
+            tv.visibility = View.VISIBLE
+            if (tv.isAttachedToWindow) { tv.bringToFront(); return }
+            // Attach-pending: do NOT detach/re-add (that was the
+            // churn loop). But also never silently return with an
+            // invisible cover — launch the lock page as backstop
+            // (throttled) until COVER-ATTACHED proves it is up.
         }
-        if (tv != null) { detach(c); prepare(c)
-            view?.let { it.visibility = View.VISIBLE; return } }
-        // No cover window at all (no a11y, no overlay permission):
-        // relaunch lock activity (700ms throttle) + FSI fallback.
         val now = System.currentTimeMillis()
-        if (now - lastFsiAt < 700) return
+        if (now - lastFsiAt < 1500) return
         lastFsiAt = now
-        BlockerEngine.log(c, "COVER-MISSING overlay=${Settings.canDrawOverlays(c)} a11y=${a11y != null}")
+        BlockerEngine.log(c, "COVER-NOT-VISIBLE overlay=${Settings.canDrawOverlays(c)} a11y=${a11y != null} cover=${state()}")
         returnToLock(c)
         try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
     }
@@ -409,15 +450,17 @@ object LockCover {
             handler.post { hide(c) }; return
         }
         if (!BlockerEngine.mayHide(c)) return
+        desiredVisible = false
         val tv = view ?: return
         if (BlockerHeartbeat.guardNeeded(c)) tv.visibility = View.GONE
-        else remove(c)
+        else detach(c)
     }
     fun remove(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { remove(c) }; return
         }
         if (!BlockerEngine.mayHide(c)) return
+        desiredVisible = false
         detach(c)
     }
     private fun returnToLock(c: Context) {
