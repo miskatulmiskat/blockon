@@ -26,7 +26,7 @@ import android.content.Context
  * so the next failure is fixed from evidence, not guesses.
  */
 object BlockerEngine {
-    const val VERIFIED_MS = 1500L
+    const val VERIFIED_MS = 2500L
     const val EVENTS_DEAD_MS = 2500L
 
     enum class Cover { SHOW, HIDE }
@@ -68,24 +68,51 @@ object BlockerEngine {
             SmartBreak.restActive(c) ||
             Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }
 
-    /** Gate for every cover hide. Returns true if hide may proceed. */
+    /** Offender latch: last time the cover was shown for a block.
+     *  A verified-safe stamp from BEFORE that show must never hide
+     *  the cover after it (v4.56 video: own BlockActivity event
+     *  marked safe, cover hid, Home/YouTube underneath ran). */
+    @Volatile var lastShowAt: Long = 0L
+    @Volatile var verifiedPkg: String = ""
+    fun noteShow() { lastShowAt = System.currentTimeMillis() }
+
+    /** Gate for every cover hide. Strict: hide ONLY when BlockOn's
+     *  own activity is actually resumed (lifecycle, not an event
+     *  guess), a real call is live, or Bag/call was verified
+     *  AFTER the last offender show and is still fresh. */
     fun mayHide(c: Context): Boolean {
         if (!strictLock(c)) return true
         if (Prefs.dailyEmergencyUnlocked(c)) return true
-        val age = System.currentTimeMillis() - BlockerHeartbeat.lastVerifiedSafeAt
-        val ok = age in 0..VERIFIED_MS
-        if (!ok) log(c, "HIDE-REFUSED strict age=${age}ms fg=${BlockerHeartbeat.lastForeground}")
+        if (Prefs.ownForeground(c)) return true
+        if (CallGuard.phoneCallActive(c)) return true
+        val at = BlockerHeartbeat.lastVerifiedSafeAt
+        val age = System.currentTimeMillis() - at
+        val ok = verifiedPkg.isNotEmpty() && at > lastShowAt &&
+            age in 0..VERIFIED_MS
+        if (!ok) log(c, "HIDE-REFUSED strict age=${age}ms verified=$verifiedPkg fg=${BlockerHeartbeat.lastForeground}")
         return ok
     }
 
-    /** Mark a foreground verified-safe. SystemUI/launcher never count. */
+    /** Re-assert the cover every guard tick (250-500ms). Strict
+     *  lock = cover ON unless mayHide() positively verifies a
+     *  safe surface right now. This closes every missed-event /
+     *  stale-foreground / swallowed-launch hole: even if no
+     *  detector fires, the cover comes back within one tick and
+     *  STAYS. Home is never visible beyond that tick. */
+    fun tick(c: Context) {
+        if (!strictLock(c) || Prefs.dailyEmergencyUnlocked(c)) return
+        if (mayHide(c)) LockCover.hide(c) else LockCover.show(c)
+    }
+
+    /** Mark Bag/call verified-safe. Own package and keyboard do
+     *  NOT count: own events fire for recents thumbnails and
+     *  swallowed launches, a keyboard can sit over YouTube. */
     fun markVerifiedSafe(c: Context, pkg: String) {
-        if (pkg.isEmpty() || pkg.startsWith("com.android.systemui")) return
-        if (pkg == c.packageName || Apps.isBagExempt(c, pkg) ||
-            CallGuard.isCallScreen(c, pkg) || Apps.isKeyboard(c, pkg)) {
-            // Sleep locks Bag too: only own/call/keyboard verify then.
-            if (Prefs.sleepLocked(c) && pkg != c.packageName &&
-                !CallGuard.isCallScreen(c, pkg) && !Apps.isKeyboard(c, pkg)) return
+        if (pkg.isEmpty() || pkg == c.packageName ||
+            pkg.startsWith("com.android.systemui")) return
+        val bag = Apps.isBagExempt(c, pkg) && !Prefs.sleepLocked(c)
+        if (bag || CallGuard.isCallScreen(c, pkg)) {
+            verifiedPkg = pkg
             BlockerHeartbeat.lastVerifiedSafeAt = System.currentTimeMillis()
         }
     }

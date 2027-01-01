@@ -190,9 +190,17 @@ object BlockerHeartbeat {
             }
         }
         if (fg.isEmpty()) return
-        if (fg == c.packageName || CallGuard.isCallScreen(c, fg) ||
-            Apps.isKeyboard(c, fg)) {
+        if (CallGuard.isCallScreen(c, fg)) {
             BlockerEngine.markVerifiedSafe(c, fg); LockCover.hide(c); return
+        }
+        if (fg == c.packageName) {
+            if (Prefs.ownForeground(c)) LockCover.hide(c)
+            else if (strictLock && !emergency) LockCover.show(c)
+            return
+        }
+        if (Apps.isKeyboard(c, fg)) {
+            if (strictLock && !emergency) BlockerEngine.tick(c)
+            return
         }
         if (fg.startsWith("com.android.systemui")) { if (strictLock && !emergency) LockCover.show(c); return }
         // Namaz lock holds even with accessibility dead.
@@ -321,8 +329,7 @@ object BlockerHeartbeat {
         if (reason == null) {
             // Only a truly safe foreground refreshes verified-safe;
             // transient/systemui must never mask an offender.
-            if (bagExempt || CallGuard.isCallScreen(c, fg) ||
-                Apps.isKeyboard(c, fg)) {
+            if (bagExempt || CallGuard.isCallScreen(c, fg)) {
                 BlockerEngine.markVerifiedSafe(c, fg); LockCover.hide(c)
             }
             return
@@ -430,6 +437,7 @@ object LockCover {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { show(c.applicationContext) }; return
         }
+        BlockerEngine.noteShow()
         BlockerEngine.log(c, "SHOW fg=${BlockerHeartbeat.lastForeground} strict=${BlockerEngine.strictLock(c)}")
         prepare(c)
         val tv = view
@@ -632,6 +640,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     }
     private fun watchdogTick(): Long {
             BlockerHeartbeat.at = System.currentTimeMillis()
+            try { BlockerEngine.tick(this) } catch (_: Exception) {}
             // Verify foreground from the active-window root even
             // when events stop arriving: safe root refreshes the
             // verified-safe stamp, offender root blocks at once,
@@ -642,10 +651,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 try {
                     val rootPkg = rootInActiveWindow?.packageName?.toString() ?: ""
                     if (rootPkg.isNotEmpty()) {
-                        if (rootPkg == packageName ||
-                            Apps.isBagExempt(this, rootPkg) ||
-                            CallGuard.isCallScreen(this, rootPkg) ||
-                            Apps.isKeyboard(this, rootPkg)) {
+                        if (Apps.isBagExempt(this, rootPkg) ||
+                            CallGuard.isCallScreen(this, rootPkg)) {
                             BlockerEngine.markVerifiedSafe(this, rootPkg)
                             foreground = rootPkg
                         } else if (!Apps.isSessionTransientSafe(rootPkg)) {
@@ -2238,6 +2245,7 @@ class FocusService : Service() {
         private fun tickBody() {
             lastTickAt = System.currentTimeMillis()
             LockCover.prepare(this@FocusService)
+            try { BlockerEngine.tick(this@FocusService) } catch (_: Exception) {}
             Prefs.trackRoutines(this@FocusService)
             if (!Prefs.reconcileSession(this@FocusService)) {
                 // No session: guard mode or stop.
@@ -2288,7 +2296,7 @@ class FocusService : Service() {
             }
             BlockerHeartbeat.backupEnforce(this@FocusService)
             val remaining = end - System.currentTimeMillis()
-            handler.postDelayed(this, remaining.coerceIn(1L, 500L))
+            handler.postDelayed(this, remaining.coerceIn(1L, 250L))
         }
     }
 
