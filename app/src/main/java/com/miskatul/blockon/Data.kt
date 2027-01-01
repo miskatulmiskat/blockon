@@ -2546,6 +2546,36 @@ object Notify {
         try { c.getSystemService(NotificationManager::class.java)
             ?.notify(9104, n) } catch (_: Exception) {}
     }
+    /** BAL-exempt block launch when overlay permission is off:
+     *  EMUI blocks background startActivity, a full-screen-intent
+     *  notification still brings the lock screen forward. */
+    fun fullScreenBlock(c: Context) {
+        channel(c)
+        val reason = when {
+            Prefs.sleepLocked(c) || Prefs.routineActiveNow(c) != null -> "routine"
+            Prefs.sessionEnd(c) > 0 -> "session"
+            else -> "study"
+        }
+        val pi = PendingIntent.getActivity(c, 9106,
+            Intent(c, BlockActivity::class.java)
+                .putExtra("reason", reason).putExtra("key", c.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(c, "blockon_alerts")
+            .setSmallIcon(R.drawable.ic_stat_blockon)
+            .setColor(Ocean.Orange.toArgb())
+            .setContentTitle("BlockOn focus")
+            .setContentText("Focus mode on. Tap to return.")
+            .setContentIntent(pi).setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setFullScreenIntent(pi, true)
+            .build()
+        try { c.getSystemService(NotificationManager::class.java)
+            ?.notify(9106, n) } catch (_: Exception) {}
+    }
     fun floatingNotification(c: Context, text: String): Notification {
         channel(c)
         val pi = PendingIntent.getActivity(c, 8, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
