@@ -441,24 +441,28 @@ object Prefs {
         return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
             .putLong("sleepEmergencyUntilMs",
-                System.currentTimeMillis() + 30 * 60000L)
+                System.currentTimeMillis() + 20 * 60000L)
             .commit()
     }
     /** Weekly all-open key left (1/week). Function names keep the
      *  old daily* spelling so every guard call site stays wired;
      *  the stored until timestamp is preserved across the change. */
     fun dailyEmergencyLeft(c: Context): Int =
-        if (getStr(c, "weeklyEmergencyWeek") == emergencyWeekKey()) 0 else 1
+        if (getStr(c, "weeklyEmergencyWeek") != emergencyWeekKey()) 2
+        else (2 - getInt(c, "weeklyEmergencyUsed")).coerceIn(0, 2)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context) =
         dailyEmergencyUntil(c) > System.currentTimeMillis()
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean {
         if (dailyEmergencyUnlocked(c)) return true
         if (dailyEmergencyLeft(c) <= 0) return false
+        val left = dailyEmergencyLeft(c)
+        if (left <= 0) return false
         return p(c).edit()
             .putString("weeklyEmergencyWeek", emergencyWeekKey())
+            .putInt("weeklyEmergencyUsed", 2 - left + 1)
             .putLong("dailyEmergencyUntilMs",
-                System.currentTimeMillis() + 15 * 60000L)
+                System.currentTimeMillis() + 20 * 60000L)
             .commit()
     }
     /** Uninstall protection is armed: any lock, routine, or an

@@ -571,10 +571,10 @@ class BlockActivity : ComponentActivity() {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf(0f) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box(Modifier.size(44.dp).clip(CircleShape)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Box(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
             .background(Ocean.Card.copy(alpha = .55f))
-            .border(1.dp, Ocean.Border.copy(alpha = .6f), CircleShape)
+            .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp)).padding(horizontal = 18.dp)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     val job = scope.launch {

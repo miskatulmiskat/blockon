@@ -425,6 +425,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                     showSession || sessionRunning -> SessionScreen(refresh, onDone = { showSession = false; lockTick++; bump() }, onSupport = { showSession = false; page = "Support" })
                     studyLock -> StudyFocusScreen(onStop = { lockTick++; bump() })
                     tab == "Focus" -> FocusTab(refresh, onPage = { page = it }, onTab = { tab = it }, onSession = { showSession = true; bump() })
+                    tab == "Task" -> TaskTab(refresh, bump = bump)
                     tab == "Shield" -> ShieldTab(refresh, onPage = { page = it }, bump = bump)
                     tab == "Stats" -> StatsTab(refresh, onPage = { page = it }, bump = bump)
                     else -> StatsTab(refresh, onPage = { page = it }, bump = bump)
@@ -448,7 +449,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
  * pill; the selected tab is a filled orange pill.
  */
 @Composable fun BottomBar(tab: String, onTab: (String) -> Unit) {
-    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart)
+    val tabs = listOf("Focus" to Icons.Filled.CenterFocusStrong, "Task" to Icons.Filled.CheckCircle, "Shield" to Icons.Filled.Shield, "Stats" to Icons.Filled.BarChart)
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
             .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(5.dp),
