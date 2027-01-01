@@ -1,7 +1,6 @@
 package com.miskatul.blockon
 
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
@@ -30,14 +29,7 @@ import com.miskatul.blockon.ui.Ocean
  *  starts the strict focus session. No accidental off. */
 class QuickFocusWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        ids.forEach { id -> mgr.updateAppWidget(id, views(ctx)) }
-    }
-
-    companion object {
-        /** Running state on the widget: "Focus on · Ends 5:37 PM"
-         *  (or the active routine), never a stale "Tap" while a
-         *  lock is already running. */
-        fun views(ctx: Context): RemoteViews {
+        ids.forEach { id ->
             val views = RemoteViews(ctx.packageName, R.layout.widget_quick_focus)
             val intent = Intent(ctx, QuickFocusActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -45,27 +37,7 @@ class QuickFocusWidget : AppWidgetProvider() {
                 ctx, 77, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_root, pi)
-            val routine = Prefs.routineActiveNow(ctx)
-            val (title, sub) = when {
-                Prefs.sessionRunning(ctx) && Prefs.sessionEnd(ctx) > System.currentTimeMillis() ->
-                    "Focus on" to "Ends ${clock(Prefs.sessionEnd(ctx))}"
-                routine != null ->
-                    routine.name to "Ends ${fmtClockMin(routine.endMin)}"
-                else -> "Quick Focus" to "Tap · choose time"
-            }
-            views.setTextViewText(R.id.widget_title, title)
-            views.setTextViewText(R.id.widget_sub, sub)
-            return views
-        }
-
-        /** Repaint every placed widget (session start / phase / end). */
-        fun refresh(ctx: Context) {
-            try {
-                val mgr = AppWidgetManager.getInstance(ctx)
-                val ids = mgr.getAppWidgetIds(
-                    ComponentName(ctx, QuickFocusWidget::class.java))
-                ids.forEach { mgr.updateAppWidget(it, views(ctx)) }
-            } catch (_: Exception) {}
+            mgr.updateAppWidget(id, views)
         }
     }
 }

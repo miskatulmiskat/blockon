@@ -63,6 +63,7 @@ object CallGuard {
     fun isCallScreen(c: Context, pkg: String): Boolean =
         pkg in callApps || pkg == Apps.defaultPhone(c) ||
             (pkg in voipApps && inCall(c))
+    fun isVoipApp(pkg: String): Boolean = pkg in voipApps
 }
 
 /**
@@ -85,449 +86,101 @@ object CallGuard {
  */
 object BlockerHeartbeat {
     @Volatile var at: Long = 0L
-    /** Last REAL accessibility event. The watchdog handler can keep
-     *  ticking (heartbeat fresh) while EMUI delivers no events at
-     *  all — that false-alive state is why every blocker silently
-     *  stopped on the user's Huawei: detection was blind, backup
-     *  trusted a stale Bag foreground, and the only cover lived
-     *  inside the frozen service. Event age is the honest signal. */
-    @Volatile var lastEventAt: Long = 0L
-    /** Last time a safe foreground (own/Bag/call) was VERIFIED by
-     *  an event or the active-window root, not merely remembered. */
-    @Volatile var lastVerifiedSafeAt: Long = 0L
-    fun eventsDead(): Boolean {
-        val now = System.currentTimeMillis()
-        // Grace after process start: no event yet is not proof of death.
-        return now - processStartAt > BlockerEngine.EVENTS_DEAD_MS && now - lastEventAt > BlockerEngine.EVENTS_DEAD_MS
-    }
-    /** Process start, for the accessibility-alive grace window. */
-    val processStartAt: Long = System.currentTimeMillis()
     /** Last foreground the accessibility service saw; backup uses it
      *  when UsageStats has no recent event (already-open app). */
     @Volatile var lastForeground: String = ""
-    @Volatile var lastForegroundAt: Long = 0L
     @Volatile private var lastBackupAt: Long = 0L
     @Volatile private var lastBackupKey: String = ""
     fun stale(): Boolean = System.currentTimeMillis() - at > 3000
     /**
-     * Backup enforcement (v1.0.0, ONE owner): BlockerEngine decides
-     * cover show/hide; this path only identifies the foreground
-     * and launches the right lock page when the accessibility
-     * service is dead/frozen. No UsageStats "safe" guess: unknown
-     * or stale foreground under a strict lock = cover ON
-     * (fail-closed), and a verified Bag/call surface (mayHide)
-     * is never re-covered by a stale usage reading.
-     * Hard: Focus/Routine/App limit/Reels/Task/Namaz.
-     * Reminder: Habit/Smart Break/Website/Adult/Shower.
+     * Backup enforcement for EVERY lock type (audit #4): session,
+     * study, Sleep, routine, daily limit and cycle. Reels/website
+     * surfaces cannot be scanned without the accessibility node
+     * tree, so those two still need the service alive — everything
+     * package-based is enforced here from UsageStats.
      */
     fun backupEnforce(c: Context, force: Boolean = false) {
         Prefs.trackRoutines(c)
-        // v4.32 legacy order: the accessibility service enforces
-        // while it is alive; this backup only takes over when its
-        // heartbeat/events are dead. Force-calling it every guard
-        // tick (v4.53+) made two enforcers fight over the cover.
-        if (!stale() && !eventsDead()) {
-            Reminder.active(c)?.let { Reminder.maybeShow(c, it) }
-            return
-        }
-        // Plain Focus + accessibility heartbeat alive: FocusEnforcer
-        // (event + 700ms root watchdog) owns it, even if events are
-        // frozen. Backup only steps in when the service is dead.
-        if (BlockerEngine.focusOnlyLock(c) && !stale()) return
-        if (!guardNeeded(c)) return
+        if (!force && !stale()) return
         val now = System.currentTimeMillis()
-        val strict = BlockerEngine.strictLock(c)
-        // Reminders repeat on their own alarm; nudge once here.
-        Reminder.active(c)?.let { Reminder.maybeShow(c, it) }
-        // Foreground: UsageStats, else a FRESH tracked foreground.
-        // Anything older is unknown, never "safe".
+        if (now - lastBackupAt < 700) return
+        val sleep = Prefs.sleepLocked(c)
+        val session = Prefs.sessionBlockingNow(c)
+        val routines = Prefs.routinesActiveNow(c)
+        val limits = Prefs.limits(c)
+        val emergency = Prefs.dailyEmergencyUnlocked(c)
+        val sleepFree = Prefs.sleepEmergencyUnlocked(c)
+        if (!sleep && !session && routines.isEmpty() && limits.isEmpty() &&
+            !emergency && !sleepFree) return
         var fg = Apps.foregroundByUsage(c)
-        if (fg.isEmpty() && now - lastForegroundAt < 5000) fg = lastForeground
-        if (fg.isNotEmpty()) BlockerEngine.noteForeground(c, fg)
-
-        fun launch(key: String, intent: Intent) {
-            // v4.32 legacy order: cover VISIBLE first, then the
-            // lock activity. A visible application overlay is the
-            // background-activity-launch exemption EMUI honours;
-            // launching first (v1.0.2) was swallowed and only a
-            // notification appeared over the offender app.
-            if (key == lastBackupKey && now - lastBackupAt < 700) return
-            lastBackupAt = now; lastBackupKey = key
-            LockCover.show(c)
-            BlockerEngine.log(c, "LEGACY-BACKUP key=$key fg=$fg cover=${LockCover.state()}")
-            try {
-                c.startActivity(intent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
+        if (fg.isEmpty()) fg = lastForeground
+        if (fg.isEmpty() || fg == c.packageName) return
+        val bag = Prefs.bag(c)
+        val bagExempt = Apps.isBagExempt(c, fg, bag)
+        val reason: String? = when {
+            CallGuard.isCallScreen(c, fg) || Apps.isKeyboard(c, fg) ||
+                fg.startsWith("com.android.systemui") ||
+                Apps.isSessionTransientSafe(fg) -> null
+            // Escape surfaces are covered during any lock, Bag or
+            // emergency free window — uninstall never opens.
+            Apps.isEscapePackage(fg) && Prefs.protectionActive(c) ->
+                if (sleep || routines.isNotEmpty()) "routine"
+                else if (Prefs.sessionEnd(c) > 0) "session" else "study"
+            emergency -> null // apps free, escape handled above
+            sleep -> "routine" // no Bag, no Home (sleepFree makes sleep false)
+            session && !bagExempt ->
+                if (Prefs.sessionEnd(c) > 0) "session" else "study"
+            // Sleeping key: apps open (Reels/Website scan needs the
+            // accessibility service; package blocking stops here).
+            sleepFree -> null
+            bagExempt -> null // Bag fully usable except Sleep (#28)
+            routines.any { it.apps.isEmpty() || fg in it.apps } -> "routine"
+            else -> {
+                val limit = limits[fg]
+                if (limit == null || limit <= 0) null
+                else {
+                    // Cycle ticks double as own accounting when Usage
+                    // access is off, so the cap still bites (#22).
+                    val cycle = Prefs.cycleTick(c, "app:$fg")
+                    val used = Apps.usageTodayMs(c, fg)
+                    when {
+                        cycle == -1L -> "cycle"
+                        Prefs.appCycleOn(c) && cycle != 0L -> "cycle"
+                        used >= 0 && used >= limit * 60000L -> "limit"
+                        else -> null
+                    }
+                }
+            }
+        }
+        if (reason == null) return
+        val key = "$reason:$fg"
+        if (key == lastBackupKey && now - lastBackupAt < 1500) return
+        lastBackupAt = now; lastBackupKey = key
+        try {
+            c.startActivity(
+                Intent(c, BlockActivity::class.java)
+                    .putExtra("reason", reason)
+                    .putExtra("key", fg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION))
-            } catch (e: Exception) {
-                BlockerEngine.log(c, "LEGACY-BACKUP-FAILED ${e.javaClass.simpleName}")
-            }
-        }
-        fun hardIntent(offender: String): Intent = when {
-            Prefs.taskLockActive(c) -> Intent(c, TaskAlertActivity::class.java)
-                .putExtra("taskId", Prefs.getStr(c, "taskLockTaskId"))
-                .putExtra("dateKey", Prefs.getStr(c, "taskLockDateKey"))
-                .putExtra("firedAtMs", Prefs.taskLockFiredAtMs(c)
-                    .takeIf { it > 0 } ?: now)
-            Prayer.locked(c) -> Intent(c, PrayerLockActivity::class.java)
-            else -> Intent(c, BlockActivity::class.java)
-                .putExtra("reason", when {
-                    Prefs.sleepLocked(c) ||
-                        Prefs.routinesActiveNow(c).isNotEmpty() -> "routine"
-                    Prefs.sessionEnd(c) > 0 -> "session"
-                    else -> "study" })
-                .putExtra("key", offender.ifEmpty { c.packageName })
-        }
-
-        // Escape surfaces (Settings/uninstall/permission) are
-        // covered under ANY protection, emergency included:
-        // uninstall never opens. Checked before Bag/call.
-        if (fg.isNotEmpty() && fg != c.packageName &&
-            Apps.isEscapePackage(fg) && Prefs.protectionActive(c)) {
-            launch("escape:$fg", hardIntent(fg)); return
-        }
-        if (strict) {
-            // Verified Bag (launch token) / live call / own lock
-            // page in front: the one owner hides the cover.
-            if (BlockerEngine.mayHide(c)) { LockCover.hide(c); return }
-            if (fg.isNotEmpty() && CallGuard.isCallScreen(c, fg)) {
-                BlockerEngine.markVerifiedSafe(c, fg)
-                LockCover.hide(c); return
-            }
-            if (fg.isNotEmpty() && Apps.isKeyboard(c, fg)) {
-                BlockerEngine.tick(c); return
-            }
-            // Home/Recents/SystemUI: cover is already ON (default);
-            // the lock page returns after 1s. Any app tap in that
-            // second is caught by the launcher click guard / the
-            // offender branch below, Bag included (no token).
-            if (fg.isNotEmpty() && (Apps.isLauncher(c, fg) ||
-                    fg.startsWith("com.android.systemui"))) {
-                // v4.32 Home grace: Home stays 1s (cover hidden,
-                // pill visible), then the focus page returns. Any
-                // app click inside the second blocks instantly via
-                // the launcher click guard. Sleep/Task/Namaz: no
-                // grace, cover + page at once.
-                if (Apps.isLauncher(c, fg) && BlockerEngine.homeGrace() &&
-                    !Prefs.sleepLocked(c) && !Prefs.taskLockActive(c) &&
-                    !Prayer.locked(c)) { LockCover.hide(c); return }
-                Prefs.clearBagLaunch(c)
-                launch("home:$fg", hardIntent(fg))
-                return
-            }
-            if (fg.isNotEmpty() && fg != c.packageName &&
-                Apps.isBagExempt(c, fg) && !Prefs.sleepLocked(c) &&
-                !Prefs.taskLockActive(c) && !Prayer.locked(c)) {
-                BlockerEngine.markVerifiedSafe(c, fg)
-                LockCover.hide(c); return
-            }
-            // Offender, own-but-not-resumed, or unknown/stale fg:
-            // fail-closed cover + lock page (throttled launch).
-            if (fg.isNotEmpty() && fg != c.packageName)
-                BlockAttempts.recordBlockAttempt(
-                    c, fg, BlockerEngine.hardLockName(c) ?: "strict")
-            launch("strict:${BlockerEngine.hardLockName(c)}:$fg",
-                hardIntent(fg))
-            return
-        }
-        if (fg.isEmpty() || fg == c.packageName ||
-            CallGuard.isCallScreen(c, fg) || Apps.isKeyboard(c, fg) ||
-            fg.startsWith("com.android.systemui") ||
-            Apps.isLauncher(c, fg)) return
-        // ---- Candidate hard blocks (no strict lock) ----
-        val pausePkg = Prefs.pauseGuardPkg(c)
-        if (pausePkg.isNotEmpty() && fg == pausePkg) {
-            launch("pause:$fg", Intent(c, PauseActivity::class.java)
-                .putExtra("pkg", pausePkg)); return
-        }
-        val bagExempt = Apps.isBagExempt(c, fg)
-        if (bagExempt) return // Bag usable outside strict locks
-        // Scoped routine: only its selected apps hard-block.
-        if (Prefs.routineBlocking(c, fg) != null) {
-            BlockAttempts.recordBlockAttempt(c, fg, "routine")
-            launch("routine:$fg", Intent(c, BlockActivity::class.java)
-                .putExtra("reason", "routine").putExtra("key", fg)); return
-        }
-        // App limit + cycle + open limit.
-        val limit = Prefs.limits(c)[fg]
-        if (limit != null && limit > 0) {
-            val cycle = Prefs.cycleTick(c, "app:$fg")
-            val used = Apps.usageTodayMs(c, fg)
-            val reason = when {
-                cycle == -1L -> "cycle"
-                Prefs.appCycleOn(c) && cycle != 0L -> "cycle"
-                used >= 0 && used >= limit * 60000L -> "limit"
-                else -> null
-            }
-            if (reason != null) {
-                BlockAttempts.recordBlockAttempt(c, fg, reason)
-                launch("$reason:$fg", Intent(c, BlockActivity::class.java)
-                    .putExtra("reason", reason).putExtra("key", fg)); return
-            }
-        }
-        val openLimit = Prefs.openLimits(c)[fg]
-        if (openLimit != null && openLimit > 0 &&
-            Prefs.opensToday(c, fg) > openLimit) {
-            launch("limit:$fg", Intent(c, BlockActivity::class.java)
-                .putExtra("reason", "limit").putExtra("key", fg)); return
-        }
-        // Scan-blind backup: accessibility events dead, so the
-        // Reels/Website/Adult node scan cannot run. Reels hard-
-        // blocks its apps; Website/Adult remind (never silent).
-        if (eventsDead()) {
-            val reelsApps = setOf("com.google.android.youtube",
-                "com.instagram.android", "com.facebook.katana",
-                "com.facebook.lite", "com.zhiliaoapp.musically",
-                "com.ss.android.ugc.trill", "com.snapchat.android",
-                "com.pinterest")
-            when {
-                fg in reelsApps && Prefs.getBool(c, "reelsBlock") -> {
-                    BlockAttempts.recordBlockAttempt(c, fg, "reels")
-                    launch("reels:$fg", Intent(c, BlockActivity::class.java)
-                        .putExtra("reason", "reels").putExtra("key", "reels"))
-                }
-                Apps.isBrowser(c, fg) && Prefs.getBool(c, "adultShieldOn") ->
-                    Reminder.maybeShow(c, "Adult site")
-                Apps.isBrowser(c, fg) &&
-                    Prefs.getBool(c, "websiteBlock", true) &&
-                    Prefs.websites(c).isNotEmpty() ->
-                    Reminder.maybeShow(c, "Website reminder")
-            }
-        }
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+        } catch (_: Exception) {}
     }
     /** Is a guard service needed right now (routine/session/limit
      *  enforcement must survive accessibility death)? */
     fun guardNeeded(c: Context): Boolean =
-        Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
-            Prefs.urgeLockActive(c) ||
-            Prefs.pauseGuardPkg(c).isNotEmpty() ||
-            Prefs.protectionActive(c) ||
+        Prefs.protectionActive(c) ||
             Prefs.dailyEmergencyUnlocked(c) || Prefs.sleepEmergencyUnlocked(c) ||
             Prefs.sessionRunning(c) || Prefs.studyFocusBlocking(c) ||
             Prefs.routinesActiveNow(c).isNotEmpty() ||
             (Prefs.nextRoutineStartInMs(c) in 0..180000L) ||
-            Prefs.limits(c).isNotEmpty() ||
-            Prefs.openLimits(c).isNotEmpty() ||
-            Prayer.locked(c) || SmartBreak.restActive(c) ||
-            Prefs.getBool(c, "pauseOn") ||
-            Prefs.getBool(c, "reelsBlock") ||
-            Prefs.getBool(c, "adultShieldOn") ||
-            (Prefs.getBool(c, "websiteBlock", true) &&
-                Prefs.websites(c).isNotEmpty())
-}
-
-
-/**
- * Lock-page launcher, v4.32 legacy order restored (v1.0.3):
- * the pre-attached application-overlay cover goes VISIBLE first,
- * then the lock activity launches. The visible overlay is what
- * exempts the launch from Android/EMUI background-activity
- * restrictions; v1.0.2 launched the activity first, EMUI
- * swallowed it, and only a full-screen-intent notification
- * appeared over YouTube. No resume-verification, no FSI spam:
- * if a launch is ever swallowed, the cover itself stays up
- * (tap returns), exactly as in the version that worked.
- */
-object LockLauncher {
-    @Volatile private var lastLaunchAt = 0L
-    @Volatile private var lastKey = ""
-    @Volatile var launches = 0
-    fun state(): String = "launches=$launches lastKey=$lastKey " +
-        "lastLaunchAge=${if (lastLaunchAt == 0L) -1 else System.currentTimeMillis() - lastLaunchAt}ms"
-
-    fun hardIntent(c: Context, offender: String): Intent = when {
-        Prefs.taskLockActive(c) -> Intent(c, TaskAlertActivity::class.java)
-            .putExtra("taskId", Prefs.getStr(c, "taskLockTaskId"))
-            .putExtra("dateKey", Prefs.getStr(c, "taskLockDateKey"))
-            .putExtra("firedAtMs", Prefs.taskLockFiredAtMs(c)
-                .takeIf { it > 0 } ?: System.currentTimeMillis())
-        Prayer.locked(c) -> Intent(c, PrayerLockActivity::class.java)
-        Prefs.urgeLockActive(c) -> Intent(c, HabitUrgeActivity::class.java)
-        Prefs.showerLockActive(c) -> Intent(c, ShowerLockActivity::class.java)
-        else -> Intent(c, BlockActivity::class.java)
-            .putExtra("reason", when {
-                Prefs.sleepLocked(c) ||
-                    Prefs.routinesActiveNow(c).isNotEmpty() -> "routine"
-                Prefs.sessionEnd(c) > 0 -> "session"
-                else -> "study" })
-            .putExtra("key", offender.ifEmpty { c.packageName })
-    }
-
-    private fun flags(i: Intent): Intent = i.addFlags(
-        Intent.FLAG_ACTIVITY_NEW_TASK or
-            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-            Intent.FLAG_ACTIVITY_NO_ANIMATION)
-
-    /** Cover first, then the live hard-lock page (v4.32 order).
-     *  Throttle matches the old showBlock/relaunch values. */
-    fun launch(c: Context, source: String,
-               offender: String = BlockerHeartbeat.lastForeground,
-               force: Boolean = false): Boolean {
-        // Plain Focus is FocusEnforcer's; old cover+launch must
-        // not fight it. Other hard locks launch as before.
-        if (BlockerEngine.focusOnlyLock(c)) return false
-        LockCover.show(c)
-        val key = "${BlockerEngine.hardLockName(c)}:$offender"
-        val now = System.currentTimeMillis()
-        if (!force && key == lastKey && now - lastLaunchAt < 150) return false
-        if (force && key == lastKey && now - lastLaunchAt < 80) return false
-        lastKey = key; lastLaunchAt = now; launches++
-        BlockerEngine.log(c, "LEGACY-LAUNCH src=$source hard=${BlockerEngine.hardLockName(c)} fg=$offender cover=${LockCover.state()}")
-        return try { c.startActivity(flags(hardIntent(c, offender))); true }
-        catch (e: Exception) {
-            BlockerEngine.log(c, "LEGACY-LAUNCH-FAILED ${e.javaClass.simpleName}")
-            false
-        }
-    }
-
-    /** Candidate hard block (limit/Reels/scoped routine/pause):
-     *  same legacy cover-first order. */
-    fun launchBlock(c: Context, source: String, reason: String,
-                    key: String, force: Boolean = false): Boolean {
-        LockCover.show(c)
-        val k = "$reason:$key"
-        val now = System.currentTimeMillis()
-        if (!force && k == lastKey && now - lastLaunchAt < 150) return false
-        if (force && k == lastKey && now - lastLaunchAt < 80) return false
-        lastKey = k; lastLaunchAt = now; launches++
-        BlockerEngine.log(c, "LEGACY-LAUNCH src=$source reason=$reason fg=$key cover=${LockCover.state()}")
-        return try {
-            c.startActivity(flags(Intent(c, BlockActivity::class.java)
-                .putExtra("reason", reason).putExtra("key", key)))
-            true
-        } catch (e: Exception) {
-            BlockerEngine.log(c, "LEGACY-LAUNCH-FAILED ${e.javaClass.simpleName}")
-            false
-        }
-    }
-}
-
-/**
- * Full-screen lock cover, v4.32 legacy mechanism restored
- * (v1.0.3): a TYPE_APPLICATION_OVERLAY TextView pre-attached
- * (GONE) as soon as a lock runs, shown/hidden by visibility
- * flip only. The v4.53+ TYPE_ACCESSIBILITY_OVERLAY shared
- * cover attached late/never on the user's EMUI phone
- * (diagnostics: COVER-ADDED type=2032 attached=false,
- * visible=false while YouTube ran), and detaching/re-adding
- * it on ticks kept it from ever appearing. This version never
- * detaches while a lock runs, never gates hide on a verified-
- * safe guess, and its visible overlay exempts the lock-page
- * launch that follows it. Needs "Display over other apps";
- * without it the permission warning shows (never silent).
- */
-object LockCover {
-    private val handler = Handler(Looper.getMainLooper())
-    @Volatile private var view: TextView? = null
-    @Volatile private var desiredVisible = false
-    @Volatile private var wmContext: Context? = null
-    @Volatile var a11y: BlockOnAccessibilityService? = null
-    fun state(): String {
-        val tv = view ?: return "none desired=$desiredVisible"
-        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} desired=$desiredVisible"
-    }
-    private fun detach(c: Context) {
-        val tv = view ?: return
-        view = null
-        val ctx = wmContext ?: c.applicationContext
-        wmContext = null
-        try { ctx.getSystemService(WindowManager::class.java)
-            ?.removeView(tv) } catch (_: Exception) {}
-    }
-    /** Pre-attach hidden (v4.32 prepareLockOverlay): showing on
-     *  Home/offender is then an instant visibility flip. */
-    fun prepare(c: Context) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { prepare(c) }; return
-        }
-        val existing = view
-        if (existing != null) {
-            if (!Settings.canDrawOverlays(c)) detach(c)
-            return
-        }
-        if (!BlockerHeartbeat.guardNeeded(c)) return
-        if (!Settings.canDrawOverlays(c)) return
-        try {
-            val ctx: Context = a11y ?: c.applicationContext
-            val tv = TextView(ctx).apply {
-                text = "BlockOn\n\nFocus mode on\nTap to return"
-                gravity = Gravity.CENTER
-                textSize = 24f
-                setTextColor(Ocean.Text.toArgb())
-                setBackgroundColor(Ocean.Bg.toArgb())
-                visibility = if (desiredVisible) View.VISIBLE else View.GONE
-                setOnTouchListener { _, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_DOWN)
-                        LockLauncher.launch(ctx, "cover-tap", force = true)
-                    true
-                }
-            }
-            val type = if (Build.VERSION.SDK_INT >= 26)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT, type,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.OPAQUE)
-            lp.gravity = Gravity.CENTER
-            ctx.getSystemService(WindowManager::class.java)?.addView(tv, lp)
-            view = tv; wmContext = ctx
-            BlockerEngine.log(c, "LEGACY-COVER-ADDED type=$type desired=$desiredVisible")
-        } catch (e: Exception) {
-            view = null
-            BlockerEngine.log(c, "LEGACY-COVER-FAILED ${e.javaClass.simpleName}")
-        }
-    }
-    /** Visibility flip only (v4.32 showLockOverlay). */
-    fun show(c: Context) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { show(c) }; return
-        }
-        desiredVisible = true
-        prepare(c)
-        view?.visibility = View.VISIBLE
-    }
-    fun showFallback(c: Context) = show(c)
-    /** Keep attached hidden while a lock runs (v4.32
-     *  hideLockOverlay) so the next show is instant. */
-    fun hide(c: Context) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { hide(c) }; return
-        }
-        desiredVisible = false
-        val tv = view ?: return
-        if (BlockerHeartbeat.guardNeeded(c)) tv.visibility = View.GONE
-        else detach(c)
-    }
-    fun remove(c: Context) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { remove(c) }; return
-        }
-        desiredVisible = false
-        detach(c)
-    }
+            (lastForeground.isNotEmpty() &&
+                Prefs.limits(c).containsKey(lastForeground))
 }
 
 class BlockOnAccessibilityService : AccessibilityService() {
-    // Uploaded FocusEnforcer: sole owner of a plain Focus session.
-    private var enforcer: FocusEnforcer? = null
-    private fun focusSessionActive(): Boolean = BlockerEngine.focusOnlyLock(this)
-    private fun focusShouldBlock(pkg: String): Boolean =
-        pkg != packageName &&
-            !Apps.isLauncher(this, pkg) &&
-            !Apps.isKeyboard(this, pkg) &&
-            !pkg.startsWith("com.android.systemui") &&
-            !CallGuard.isCallScreen(this, pkg) &&
-            !Apps.isSessionTransientSafe(pkg) &&
-            !Apps.isBagExempt(this, pkg)
     private var foreground = ""
     private var lastBlockAt = 0L
     private var lastBlockKey = ""
@@ -535,41 +188,26 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var lastPauseAt = 0L
     private var lastRelaunchAt = 0L
     private var lastScanAt = 0L
-    private var lastContentHandledAt = 0L
     private var lastRecheckAt = 0L
     private var lastCountedPkg = ""
     private var lastCountedAt = 0L
     private var lastWindowCheckAt = 0L
-    private val dismissTries = mutableMapOf<String, Int>()
     private val handler = Handler(Looper.getMainLooper())
     private var watchdogOn = false
+    private var lockOverlay: TextView? = null
     private var lastFocusVerifyAt = 0L
     private var homeGraceUntil = 0L
     private val homeReturnRunnable = Runnable {
         homeGraceUntil = 0L
-        // Home/Recents >1s under ANY strict lock (Focus/Routine/
-        // Task/Namaz) returns to that lock page. Cover was ON
-        // during the second, so no icon could be tapped through.
-        if (BlockerEngine.strictLock(this) &&
-            (Apps.isLauncher(this, foreground) ||
-                foreground.startsWith("com.android.systemui"))) {
-            showLockOverlay(); returnToHardLock()
+        if (sessionBlocking() && !sleepLocked() && Apps.isLauncher(this, foreground)) {
+            showLockOverlay(); relaunchSession()
         }
-    }
-
-    /** Relaunch the live hard-lock page (Task/Namaz own screens,
-     *  else the Focus/Routine block page). One choice, everywhere. */
-    private fun returnToHardLock() {
-        LockLauncher.launch(this, "event", foreground)
     }
     /** Home gets a 1s grace with the ◎ Focus pill on screen, then the
      *  focus page returns. Any app click/long-press or escape surface
      *  during the grace supersedes it instantly (see event handler). */
     private fun scheduleHomeReturn() {
-        // v4.32 legacy: Home gets a 1s grace (cover hidden, pill
-        // visible), then the focus page returns. Any app click
-        // during the grace blocks instantly (click guard below).
-        if (homeGraceUntil > System.currentTimeMillis()) return
+        if (homeGraceUntil > System.currentTimeMillis()) return // never restart
         homeGraceUntil = System.currentTimeMillis() + 1000
         handler.removeCallbacks(homeReturnRunnable)
         handler.postDelayed(homeReturnRunnable, 1000)
@@ -592,10 +230,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        LockCover.a11y = this
-        enforcer = FocusEnforcer(this, ::focusSessionActive, ::focusShouldBlock)
-            .also { it.start() }
-        BlockerHeartbeat.at = System.currentTimeMillis()
         // A session may have expired (or a Pomodoro phase ended) while the
         // service / phone was off. Timestamps in prefs decide, not uptime.
         try {
@@ -607,8 +241,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.resetOwnForeground(this)
             FloatingTimerService.sync(this)
             Prefs.scheduleRoutines(this)
-            Pinned.scheduleAll(this)
-            TaskScheduler.scheduleAll(this)
         } catch (_: Exception) {}
         startWatchdog()
         // The user may already be sitting in Gallery/another app when the
@@ -621,49 +253,20 @@ class BlockOnAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         // Force-remove: hideLockOverlay keeps the cover attached while
         // a lock runs, which would leak the window after service death.
-        // Shared cover must survive accessibility death while a lock
-        // runs — backup guard owns it then. Only detach when idle.
-        if (!Prefs.protectionActive(this) && !Prayer.locked(this))
-            removeLockOverlay()
+        removeLockOverlay()
         watchdogOn = false
-        enforcer?.stop(); enforcer = null
-        if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         // Guard service takes over enforcement while we are gone.
         try { FocusService.syncGuard(this) } catch (_: Exception) {}
-        warnAccessibilityOff()
         super.onDestroy()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        // Shared cover must survive accessibility death while a lock
-        // runs — backup guard owns it then. Only detach when idle.
-        if (!Prefs.protectionActive(this) && !Prayer.locked(this))
-            removeLockOverlay()
+        removeLockOverlay()
         watchdogOn = false
-        enforcer?.stop(); enforcer = null
-        if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         try { FocusService.syncGuard(this) } catch (_: Exception) {}
-        warnAccessibilityOff()
         return super.onUnbind(intent)
-    }
-
-    /** Accessibility switched off/killed: say so at once and keep
-     *  the backup guard enforcing package blockers. Android lets
-     *  the owner always turn accessibility off — honest limit —
-     *  but it must never happen silently. */
-    private fun warnAccessibilityOff() {
-        try {
-            if (Prefs.protectionActive(this) ||
-                Prefs.limits(this).isNotEmpty() ||
-                Prefs.routines(this).any { it.on } ||
-                Prefs.getBool(this, "reelsBlock"))
-                Notify.show(this, 48, "BlockOn protection is off",
-                    "Accessibility is off. Turn BlockOn back on in Permissions.", high = true)
-            FocusService.syncGuard(this)
-            BlockerHeartbeat.backupEnforce(this, force = true)
-        } catch (_: Exception) {}
     }
 
     /**
@@ -676,70 +279,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!watchdogOn) return
             BlockerHeartbeat.at = System.currentTimeMillis()
-            var nextDelay = 1000L
-            try { nextDelay = watchdogTick() } catch (_: Exception) {}
-            // NEVER die: an exception anywhere above must not kill
-            // the heartbeat (that silently stopped every blocker).
-            if (watchdogOn) handler.postDelayed(this, nextDelay)
-        }
-    }
-    private fun watchdogTick(): Long {
-            BlockerHeartbeat.at = System.currentTimeMillis()
-            try { BlockerEngine.tick(this) } catch (_: Exception) {}
-            // Verify foreground from the active-window root even
-            // when events stop arriving: safe root refreshes the
-            // verified-safe stamp, offender root blocks at once,
-            // null root leaves backup fail-closed cover to decide.
-            if (Prefs.sessionBlockingNow(this) || sleepLocked() ||
-                Prefs.routinesActiveNow(this).isNotEmpty() ||
-                Prefs.taskLockActive(this) || Prayer.locked(this)) {
-                try {
-                    val rootPkg = rootInActiveWindow?.packageName?.toString() ?: ""
-                    if (rootPkg.isNotEmpty()) {
-                        // Root is ground truth: refresh foreground so
-                        // sitting in own/Bag app never goes stale and
-                        // the cover never drops over the wrong app.
-                        BlockerHeartbeat.lastForeground = rootPkg
-                        BlockerHeartbeat.lastForegroundAt = System.currentTimeMillis()
-                        if (rootPkg == packageName) {
-                            foreground = rootPkg
-                        } else if (Apps.isBagExempt(this, rootPkg) ||
-                            CallGuard.isCallScreen(this, rootPkg)) {
-                            BlockerEngine.markVerifiedSafe(this, rootPkg)
-                            foreground = rootPkg
-                        } else if (!Apps.isSessionTransientSafe(rootPkg)) {
-                            foreground = rootPkg
-                            if (focusSessionActive()) {
-                                // FocusEnforcer watchdog owns plain Focus.
-                            } else if (Prefs.sessionBlockingNow(this) || sleepLocked()) {
-                                showLockOverlay()
-                                if (sleepLocked() || Apps.isLauncher(this, rootPkg))
-                                    showBlock("routine", rootPkg, force = true)
-                                else showBlock(
-                                    if (Prefs.sessionEnd(this) > 0) "session"
-                                    else "study", rootPkg, force = true)
-                            } else {
-                                // Routine/task/prayer offender seen via
-                                // root while events are frozen.
-                                BlockerHeartbeat.backupEnforce(this, force = true)
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            try { SmartBreak.tick(this@BlockOnAccessibilityService, foreground) } catch (_: Exception) {}
             var delay = 200L
             try {
-                if (Prefs.taskLockActive(this@BlockOnAccessibilityService) ||
-                    Prefs.showerLockActive(this@BlockOnAccessibilityService) ||
-                    Prefs.urgeLockActive(this@BlockOnAccessibilityService) ||
-                    Prefs.pauseGuardPkg(this@BlockOnAccessibilityService).isNotEmpty()) {
-                    delay = 200L
-                    if (Prefs.protectionActive(this@BlockOnAccessibilityService))
-                        prepareLockOverlay()
-                    checkWindows()
-                    enforceShortLockForeground()
-                }
                 if (Prefs.protectionActive(this@BlockOnAccessibilityService)) prepareLockOverlay()
                 val end = Prefs.sessionEnd(this@BlockOnAccessibilityService)
                 val now = System.currentTimeMillis()
@@ -764,13 +305,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
                                 // windows every tick (throttled inside);
                                 // Bag stays smooth, no scan of Bag UI.
                                 delay = 500L
-                                if (!focusSessionActive()) {
-                                    enforceLockForeground()
-                                    if (now - lastFocusVerifyAt >= 1000) {
-                                        lastFocusVerifyAt = now; checkWindows()
-                                    }
+                                enforceLockForeground()
+                                if (now - lastFocusVerifyAt >= 1000) {
+                                    lastFocusVerifyAt = now; checkWindows()
                                 }
-                            } else if (!focusSessionActive() && !(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
+                            } else if (!(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
                         } else hideLockOverlay()
                     }
                     else -> {
@@ -791,13 +330,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
                                 // windows every tick (throttled inside);
                                 // Bag stays smooth, no scan of Bag UI.
                                 delay = 500L
-                                if (!focusSessionActive()) {
-                                    enforceLockForeground()
-                                    if (now - lastFocusVerifyAt >= 1000) {
-                                        lastFocusVerifyAt = now; checkWindows()
-                                    }
+                                enforceLockForeground()
+                                if (now - lastFocusVerifyAt >= 1000) {
+                                    lastFocusVerifyAt = now; checkWindows()
                                 }
-                            } else if (!focusSessionActive() && !(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
+                            } else if (!(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
                         } else if (!sleepLocked()) hideLockOverlay()
                         // Routine just ended while user was elsewhere:
                         // queue its Congratulations (correct name/id,
@@ -847,16 +384,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // enforcement survives accessibility death (#4).
                 if (BlockerHeartbeat.guardNeeded(this@BlockOnAccessibilityService))
                     FocusService.syncGuard(this@BlockOnAccessibilityService)
-                if ((Prefs.routinesActiveNow(this@BlockOnAccessibilityService)
-                        .isNotEmpty() || Prefs.limits(this@BlockOnAccessibilityService)
-                        .isNotEmpty() || Prefs.getBool(this@BlockOnAccessibilityService, "pauseOn") ||
-                        Prefs.getBool(this@BlockOnAccessibilityService, "reelsBlock") ||
-                        Prefs.websites(this@BlockOnAccessibilityService).isNotEmpty()) &&
-                    System.currentTimeMillis() - lastFocusVerifyAt >= 1000) {
+                if (Prefs.routinesActiveNow(this@BlockOnAccessibilityService)
+                        .isNotEmpty() && System.currentTimeMillis() - lastFocusVerifyAt >= 1000) {
                     lastFocusVerifyAt = System.currentTimeMillis(); checkWindows()
                 }
             }
-            return delay
+            if (watchdogOn) handler.postDelayed(this, delay)
+        }
     }
 
     private fun startWatchdog() {
@@ -869,136 +403,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  no Bag, no Home — only calls, shade and the routine screen. */
     private fun sleepLocked(): Boolean = Prefs.sleepLocked(this)
 
-
-    private var lastShortLockAt = 0L
-    private fun relaunchTaskLock() {
-        val now = System.currentTimeMillis()
-        if (now - lastShortLockAt < 100) return
-        lastShortLockAt = now
-        LockLauncher.launch(this, "task-relaunch", foreground, force = true)
-    }
-    private fun relaunchPause(pkg: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastShortLockAt < 250) return
-        lastShortLockAt = now
-        try {
-            startActivity(Intent(this, PauseActivity::class.java)
-                .putExtra("pkg", pkg)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        } catch (_: Exception) {}
-    }
-    /** UsageStats backstop for the short locks (missed events). */
-    private fun enforceShortLockForeground() {
-        Reminder.active(this)?.let { Reminder.maybeShow(this, it) }
-        if (Prefs.taskLockActive(this) || Prayer.locked(this)) {
-            BlockerHeartbeat.backupEnforce(this, force = true); return
-        }
-        val pausePkg = Prefs.pauseGuardPkg(this)
-        if (pausePkg.isEmpty()) return
-        val fg = Apps.foregroundByUsage(this).ifEmpty { foreground }
-        if (fg == pausePkg) relaunchPause(pausePkg)
-    }
-    /**
-     * Short home locks: Task 30s (no Bag), Shower (Bag per session/
-     * routine rules), 10s pause. Home/recents/split/other apps
-     * relaunch the lock screen until it auto-releases; emergency
-     * calls, keyboard and shade stay usable. Returns true when the
-     * event was consumed by a short lock.
-     */
-    private fun shortLockGuard(pkg: String, cls: String, type: Int): Boolean {
-        // Task/Namaz hard-block in onAccessibilityEvent/enforce;
-        // Habit/Shower/Break remind; 10s pause hard-blocks here.
-        Reminder.active(this)?.let { Reminder.maybeShow(this, it) }
-        val pausePkg = Prefs.pauseGuardPkg(this)
-        if (pausePkg.isEmpty() || pkg != pausePkg) return false
-        if (CallGuard.isCallScreen(this, pkg)) return false
-        foreground = pkg
-        showLockOverlay(); relaunchPause(pausePkg)
-        scheduleWindowCheck(250)
-        return true
-    }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        BlockerHeartbeat.at = System.currentTimeMillis()
-        BlockerHeartbeat.lastEventAt = System.currentTimeMillis()
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg.isEmpty()) return
         val cls = event.className?.toString() ?: ""
         val type = event.eventType
         val bag = Prefs.bag(this)
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
             BlockerHeartbeat.lastForeground = pkg
-            BlockerHeartbeat.lastForegroundAt = System.currentTimeMillis()
-            BlockerEngine.noteForeground(this, pkg)
-            if (pkg == packageName || Apps.isLauncher(this, pkg) ||
-                pkg.startsWith("com.android.systemui"))
-                Prefs.clearBagLaunch(this)
-            BlockerEngine.markVerifiedSafe(this, pkg)
-            // Leaving an app/Reels surface: stop its cycle period
-            // clock so away time is never billed on return.
-            if (foreground.isNotEmpty() && foreground != pkg) {
-                Prefs.cycleAnchor(this, "app:$foreground")
-                if (pkg !in reelsApps) Prefs.cycleAnchor(this, "reels")
-            }
-        }
-        // Plain Focus: FocusEnforcer alone (cover + HOME). Old
-        // cover/HIDE-REFUSED/lock-launch paths below must not
-        // fight it. Bag apps still get Reels/website scan.
-        if (focusSessionActive()) {
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                foreground = pkg
-                enforcer?.enforce(pkg)
-            }
-            if (Apps.isBagExempt(this, pkg, bag) &&
-                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                    type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))
-                scanContent(pkg)
-            return
-        }
-        // v1.0.2 FAST PATH: strict lock + offender window event =
-        // lock activity launched instantly, before any scan/cover
-        // logic. Home/Recents included (no grace). Only own page,
-        // live call, keyboard, shade, consent dialogs and (outside
-        // Sleep/Task/Namaz) verified Bag apps pass.
-        if ((type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) &&
-            BlockerEngine.strictLock(this) && pkg != packageName &&
-            !CallGuard.isCallScreen(this, pkg) &&
-            !Apps.isKeyboard(this, pkg) && !isKeyboardClass(cls) &&
-            !Apps.isSessionTransientSafe(pkg) &&
-            !(pkg.startsWith("com.android.systemui") && !isRecents(pkg, cls)) &&
-            !(Apps.isBagExempt(this, pkg, bag) && !sleepLocked() &&
-                !Prefs.taskLockActive(this) && !Prayer.locked(this)) &&
-            // v4.32: plain Focus Home goes through the 1s grace
-            // branch below, not the instant offender path.
-            !(Apps.isLauncher(this, pkg) && sessionBlocking() &&
-                !sleepLocked() && !Prefs.taskLockActive(this) &&
-                !Prayer.locked(this) &&
-                Prefs.routinesActiveNow(this).none { it.apps.isEmpty() })) {
-            foreground = pkg
-            if (isEscapeSurface(pkg, cls))
-                try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-            LockLauncher.launch(this, "a11y-event", pkg)
-            scheduleWindowCheck(300)
-            return
-        }
-        if (shortLockGuard(pkg, cls, type)) return
-        // Content-changed storm throttle (Reels scroll): same
-        // foreground app, handled <150ms ago -> nothing new can be
-        // decided yet; the watchdog/enforce re-checks still run.
-        // Escape/shade/recents/launcher/own events are never throttled.
-        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            pkg == foreground && pkg != packageName &&
-            !isEscapeSurface(pkg, cls) && !isShade(pkg, cls) &&
-            !isRecents(pkg, cls) && !Apps.isLauncher(this, pkg)) {
-            val tNow = System.currentTimeMillis()
-            if (tNow - lastContentHandledAt < 150) return
-            lastContentHandledAt = tNow
-        }
         // Flood cut: content events need no work at all when nothing
         // is configured to block (no session/sleep/routine/scan/limit).
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -1006,7 +419,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
             !isEscapeSurface(pkg, cls) &&
             Prefs.routinesActiveNow(this).isEmpty() &&
             !Prefs.getBool(this, "reelsBlock") &&
-            !Prefs.getBool(this, "adultShieldOn") &&
             !(Prefs.getBool(this, "websiteBlock", true) &&
                 Prefs.websites(this).isNotEmpty()) &&
             !Prefs.limits(this).containsKey(pkg)) return
@@ -1030,48 +442,32 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             .ifEmpty { src?.contentDescription?.toString()?.trim().orEmpty() })
                     } catch (_: Exception) { "" }
                 }).lowercase()
-            // Bag apps open ONLY from the block page: tapping a
-            // Bag icon on Home blocks like any other app click.
-            val allowedLabel = label == "blockon"
+            val allowedLabel = label.isNotEmpty() &&
+                (label == "blockon" || bag.any { Apps.label(this, it).lowercase() == label })
             val uninstallLabel = label.contains("uninstall") ||
                 label.contains("app info") || label == "remove"
             val emergencyOnly = !sessionBlocking() && !sleepLocked() &&
                 (Prefs.dailyEmergencyUnlocked(this) || Prefs.sleepEmergencyUnlocked(this))
-            val scopedRoutineOnly = !BlockerEngine.strictLock(this) &&
-                Prefs.routineActiveNow(this) != null && !emergencyOnly
             // Emergency: apps are free, but long-pressing BlockOn
             // (or tapping Uninstall / App info) still hits the block.
             val blockTap = when {
                 uninstallLabel -> true
-                scopedRoutineOnly &&
-                    type == AccessibilityEvent.TYPE_VIEW_CLICKED -> false
-                scopedRoutineOnly -> label.isEmpty() || label == "blockon"
                 emergencyOnly && type == AccessibilityEvent.TYPE_VIEW_CLICKED -> false
                 emergencyOnly -> label.isEmpty() || label == "blockon"
                 type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> true
-                // Empty label (EMUI often sends none) cannot be verified
-                // as a Bag app: during a session it blocks, never passes.
-                else -> !allowedLabel
+                else -> label.isNotEmpty() && !allowedLabel
             }
             if (blockTap) {
                 cancelHomeGrace(); foreground = pkg; showLockOverlay()
                 try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-                // Any app click incl. Bag from Home -> lock page;
-                // uninstall/App-info long-press -> lock page too.
-                returnToHardLock()
+                if (sessionBlocking()) relaunchSession()
+                else showBlock("routine", pkg, force = true)
                 scheduleWindowCheck(200)
             }
             return
         }
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
-            // Interaction inside a floating window that never took
-            // foreground: verify windows instead of discarding.
-            if (pkg != packageName && !Apps.isBagExempt(this, pkg, bag) &&
-                !CallGuard.isCallScreen(this, pkg) &&
-                !Apps.isKeyboard(this, pkg)) scheduleWindowCheck(0)
-            return
-        }
+            type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) return
 
         // Content-changed flood cut: EMUI delivers a storm of these.
         // Only the tracked foreground app (Reels/website scan, limit
@@ -1087,9 +483,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Emergency frees ONLY its Focus session (checked in
-        // enforce/session branches); routine/limit/Reels/escape
-        // enforcement below stays fully on.
+        // Daily emergency key: apps free, but escape surfaces
+        // (Settings / uninstaller / permissions) stay blocked below.
+        if (Prefs.dailyEmergencyUnlocked(this) && !isEscapeSurface(pkg, cls)) {
+            cancelHomeGrace(); hideLockOverlay()
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
+            return
+        }
         // Hard escape guard FIRST, before Bag/shade/transient handling:
         // Settings, uninstallers, permission screens and security
         // centres can delete BlockOn or switch its permissions off, so
@@ -1099,7 +499,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // actual escape surface, never on every content event.
         val escape = isEscapeSurface(pkg, cls)
         val lockNow = escape && (sessionBlocking() || sleepLocked() ||
-            Prefs.taskLockActive(this) || Prayer.locked(this) ||
             Prefs.dailyEmergencyUnlocked(this) ||
             Prefs.sleepEmergencyUnlocked(this) ||
             (Prefs.sessionRunning(this) && Prefs.isPomodoroBreak(this)))
@@ -1113,7 +512,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 cancelHomeGrace(); foreground = pkg
                 showLockOverlay()
                 try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-                returnToHardLock()
+                if (sleepLocked() || routineNow || !sessionBlocking())
+                    showBlock("routine", pkg, force = true)
+                else relaunchSession()
                 scheduleWindowCheck(150)
             }
             return
@@ -1131,26 +532,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 foreground = pkg
                 showBlock("routine", pkg, force = true)
                 scheduleWindowCheck(400)
-            }
-            return
-        }
-
-        // Task (Lock-on) / Namaz: HARD everywhere — Home, Recents,
-        // Bag apps, every other app return to the lock page.
-        // Only own page, live call, keyboard and shade pass.
-        if ((Prefs.taskLockActive(this) || Prayer.locked(this)) &&
-            pkg != packageName && !CallGuard.isCallScreen(this, pkg) &&
-            !Apps.isKeyboard(this, pkg) && !isKeyboardClass(cls) &&
-            !isShade(pkg, cls)) {
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-                isVisibleAppWindow(pkg)) {
-                foreground = pkg
-                showLockOverlay()
-                if (Apps.isLauncher(this, pkg) || isRecents(pkg, cls))
-                    scheduleHomeReturn() // cover ON now, page in 1s
-                else returnToHardLock()
-                scheduleWindowCheck(300)
             }
             return
         }
@@ -1190,7 +571,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 isVisibleAppWindow(pkg)) hideLockOverlay()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foreground = pkg
-            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) scheduleWindowCheck(0)
             return
         }
         if (pkg == packageName) {
@@ -1215,19 +595,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
             // Only a visible recents surface returns; a stray background
             // content event from the launcher must not kick out of the bag.
             if ((sessionBlocking() || sleepLocked() ||
-                    Prefs.taskLockActive(this) || Prayer.locked(this) ||
                     Prefs.routineActiveNow(this) != null) &&
                 (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
-            ) { foreground = pkg
-                showLockOverlay()
-                if (sleepLocked() || Prefs.routinesActiveNow(this)
-                        .any { it.apps.isEmpty() })
-                    showBlock("routine", pkg, force = true)
-                else if (Prefs.taskLockActive(this) || Prayer.locked(this) ||
-                    (sessionBlocking() &&
-                        !Prefs.dailyEmergencyUnlocked(this)))
-                    scheduleHomeReturn() }
+            ) { foreground = pkg; showLockOverlay()
+                if (sleepLocked() || Prefs.routineActiveNow(this) != null)
+                    showBlock("routine", pkg, force = true) else relaunchSession() }
             return
         }
         // Notification shade / quick settings / volume / keyguard stay
@@ -1249,12 +622,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 when {
                     sleepLocked() -> { foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true) }
-                    Prefs.taskLockActive(this) || Prayer.locked(this) ->
-                        { foreground = pkg; showLockOverlay()
-                          scheduleHomeReturn() }
-                    sessionBlocking() && !Prefs.dailyEmergencyUnlocked(this) ->
-                        { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
-                    Prefs.routinesActiveNow(this).any { it.apps.isEmpty() } -> {
+                    sessionBlocking() -> { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
+                    !Prefs.dailyEmergencyUnlocked(this) &&
+                        !Prefs.sleepEmergencyUnlocked(this) &&
+                        Prefs.routineActiveNow(this) != null -> {
                         foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true)
                     }
@@ -1308,7 +679,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     private fun maybeScan(pkg: String) {
         val now = System.currentTimeMillis()
-        val interval = if (Apps.isBrowser(this, pkg) || pkg in reelsApps) 500L else 1000L
+        val interval = if (Apps.isBrowser(this, pkg) || pkg in reelsApps) 250L else 800L
         if (now - lastScanAt >= interval) {
             lastScanAt = now
             scanContent(pkg)
@@ -1364,89 +735,16 @@ class BlockOnAccessibilityService : AccessibilityService() {
      * and tiny bubbles/toasts do not kick the user out of the bag.
      */
     private fun checkWindows() {
-        if (focusSessionActive()) return // FocusEnforcer owns plain Focus
-        val pausePkgW = Prefs.pauseGuardPkg(this)
-        val anyBlocker = Prefs.protectionActive(this) ||
-            Prefs.limits(this).isNotEmpty() ||
-            Prefs.openLimits(this).isNotEmpty() ||
-            Prefs.getBool(this, "pauseOn") ||
-            Prefs.getBool(this, "adultShieldOn") ||
-            Prefs.getBool(this, "reelsBlock") ||
-            (Prefs.getBool(this, "websiteBlock", true) &&
-                Prefs.websites(this).isNotEmpty())
-        if (!anyBlocker && pausePkgW.isEmpty()) return
-        // Short locks: any visible non-exempt window (split pane,
-        // floating, Home/recents, other app) relaunches the lock
-        // screen. Split divider exits split first, since a pane
-        // floats above the overlay.
-        if (pausePkgW.isNotEmpty()) {
-            try {
-                val wins0 = windows ?: return
-                val split = wins0.any {
-                    it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
-                val bounds0 = Rect()
-                val dm0 = resources.displayMetrics
-                val screenArea0 = dm0.widthPixels.toLong() *
-                    dm0.heightPixels.toLong()
-                var safeCover0: Rect? = null
-                for (w in wins0.sortedByDescending { it.layer }) {
-                    if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION)
-                        continue
-                    val root = try { w.root } catch (_: Exception) { null }
-                        ?: continue
-                    val wpkg = root.packageName?.toString() ?: continue
-                    if (wpkg == packageName ||
-                        CallGuard.isCallScreen(this, wpkg) ||
-                        Apps.isKeyboard(this, wpkg) ||
-                        wpkg.startsWith("com.android.systemui")) {
-                        if (safeCover0 == null && (w.isFocused || w.isActive)) {
-                            try { w.getBoundsInScreen(bounds0)
-                                safeCover0 = Rect(bounds0) }
-                            catch (_: Exception) {}
-                        }
-                        continue
-                    }
-                    try { w.getBoundsInScreen(bounds0) }
-                    catch (_: Exception) { continue }
-                    val frac0 = if (screenArea0 > 0)
-                        bounds0.width().toLong() * bounds0.height() /
-                            screenArea0.toDouble() else 1.0
-                    if (!w.isFocused && !w.isActive && frac0 < 0.02) continue
-                    // Covered background window under the lock
-                    // screen is not an escape (split panes are not
-                    // covered, and the divider path handles them).
-                    if (!split && !w.isFocused && !w.isActive &&
-                        safeCover0 != null) {
-                        val inter = Rect(bounds0)
-                        val area0 = bounds0.width().toLong() *
-                            bounds0.height()
-                        if (area0 > 0 && inter.intersect(safeCover0) &&
-                            inter.width().toLong() * inter.height() * 50 >=
-                                area0 * 49) continue
-                    }
-                    if (wpkg != pausePkgW) continue
-                    foreground = wpkg
-                    if (split) exitSplitAndBlock(wpkg) {
-                        relaunchPause(pausePkgW)
-                    } else { showLockOverlay(); relaunchPause(pausePkgW) }
-                    scheduleWindowCheck(300)
-                    return
-                }
-            } catch (_: Exception) {}
-            return
-        }
+        if (!Prefs.protectionActive(this)) return
         // Emergency / routine-only: only escape windows are policed
         // here; apps themselves stay open (routine/limit enforcement
         // runs in enforce()).
-        val routineNow = Prefs.routineActiveNow(this) != null
-        val taskNow = Prefs.taskLockActive(this)
-        val namazNow = Prayer.locked(this)
-        val escapeOnly = (Prefs.dailyEmergencyUnlocked(this) &&
-                !routineNow && !taskNow && !namazNow) ||
-            (Prefs.sleepEmergencyUnlocked(this) && !sessionBlocking() &&
-                !taskNow && !namazNow) ||
-            (!sessionBlocking() && !sleepLocked() && !routineNow &&
-                !taskNow && !namazNow)
+        val routineNow = Prefs.routineActiveNow(this) != null &&
+            !Prefs.dailyEmergencyUnlocked(this) &&
+            !Prefs.sleepEmergencyUnlocked(this)
+        val escapeOnly = Prefs.dailyEmergencyUnlocked(this) ||
+            (Prefs.sleepEmergencyUnlocked(this) && !sessionBlocking()) ||
+            (!sessionBlocking() && !sleepLocked() && !routineNow)
         val now = System.currentTimeMillis()
         if (now - lastWindowCheckAt < 30) {
             scheduleWindowCheck(40 - (now - lastWindowCheckAt))
@@ -1465,34 +763,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
             // full-screen block activity instead.
             val splitDivider = wins.any {
                 it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
-            if (splitDivider && (sessionBlocking() || sleepLocked() ||
-                    routineNow || taskNow || namazNow)) {
-                val offenderPane = wins.any { w ->
-                    if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) false
-                    else {
-                        val rp = (try { w.root } catch (_: Exception) { null })
-                            ?.packageName?.toString() ?: ""
-                        rp.isNotEmpty() && rp != packageName &&
-                            !Apps.isBagExempt(this, rp, bag) &&
-                            !CallGuard.isCallScreen(this, rp) &&
-                            !Apps.isKeyboard(this, rp) &&
-                            !rp.startsWith("com.android.systemui")
-                    }
-                }
-                if (offenderPane) {
-                    if (taskNow || namazNow)
-                        exitSplitAndBlock(foreground) { returnToHardLock() }
-                    else exitSplitAndBlock(foreground)
-                    return
-                }
+            if (splitDivider && (sessionBlocking() || sleepLocked() || routineNow)) {
+                exitSplitAndBlock(foreground)
+                return
             }
             // Bounds of a higher-layer bag/session/call window: a covered
             // background window underneath it (some OEMs still list it) is
             // not an escape, while a floating window above it is seen
             // first and still returns.
             var safeCover: Rect? = null
-            var safeLayer = Int.MIN_VALUE
-            var safeFrac = 0.0
             for (w in wins.sortedByDescending { it.layer }) {
                 if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val root = try { w.root } catch (_: Exception) { null } ?: continue
@@ -1505,56 +784,24 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     foreground = wpkg
                     showLockOverlay()
                     try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-                    returnToHardLock()
+                    if (sleepLocked() || !sessionBlocking())
+                        showBlock("routine", wpkg, force = true)
+                    else relaunchSession()
                     scheduleWindowCheck(300)
                     return
                 }
-                if (escapeOnly) {
-                    // No session/routine, but limit/cycle/pause/
-                    // Reels/website blockers still apply to a
-                    // floating/pop-up/split window that never took
-                    // foreground (screenshot bypass class).
-                    if (wpkg == packageName ||
-                        Apps.isBagExempt(this, wpkg, bag) ||
-                        CallGuard.isCallScreen(this, wpkg) ||
-                        Apps.isKeyboard(this, wpkg) ||
-                        Apps.isLauncher(this, wpkg) ||
-                        wpkg.startsWith("com.android.systemui") ||
-                        Apps.isSystemSafe(this, wpkg)) {
-                        if (safeCover == null && (w.isFocused || w.isActive))
-                            safeCover = Rect(bounds)
-                        continue
-                    }
-                    if (!w.isFocused && !w.isActive && wFrac < 0.02) continue
-                    if (!w.isFocused && !w.isActive && safeCover != null &&
-                        wArea > 0 && wFrac < 0.12) {
-                        val inter2 = Rect(bounds)
-                        if (inter2.intersect(safeCover) &&
-                            inter2.width().toLong() * inter2.height() * 50 >=
-                                wArea * 49) continue
-                    }
-                    foreground = wpkg
-                    if (!enforce(wpkg, countOpen = false, fromOpen = true))
-                        scanContent(wpkg)
-                    continue
-                }
+                if (escapeOnly) continue
                 if (wpkg == packageName ||
                     (Apps.isBagExempt(this, wpkg, bag) && !sleepLocked()) ||
                     CallGuard.isCallScreen(this, wpkg)) {
-                    if (safeCover == null && (w.isFocused || w.isActive)) {
-                        safeCover = Rect(bounds); safeLayer = w.layer; safeFrac = wFrac
-                    }
+                    if (safeCover == null && (w.isFocused || w.isActive)) safeCover = Rect(bounds)
                     continue
                 }
-                // Keyboard package ACTIVITY windows are normal apps;
-                // only the IME window itself (not TYPE_APPLICATION)
-                // is exempt, and it never reaches this loop.
-                if (Apps.isSessionTransientSafe(wpkg)) continue
+                if (Apps.isKeyboard(this, wpkg) || Apps.isSessionTransientSafe(wpkg)) continue
                 if (wpkg.startsWith("com.android.systemui")) continue // shade over session/bag
                 val area = bounds.width().toLong() * bounds.height().toLong()
                 val frac = if (screenArea > 0) area.toDouble() / screenArea else 1.0
-                if (!w.isFocused && !w.isActive && safeCover != null && area > 0 && frac < 0.12 &&
-                    w.layer < safeLayer && safeFrac > 0.95) {
+                if (!w.isFocused && !w.isActive && safeCover != null && area > 0 && frac < 0.12) {
                     val inter = Rect(bounds)
                     if (inter.intersect(safeCover) &&
                         inter.width().toLong() * inter.height().toLong() * 50 >= area * 49
@@ -1566,17 +813,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     // Home/recents visible with no bag/session above it.
                     if (frac > 0.12) {
                         foreground = wpkg
-                        BlockerEngine.noteForeground(this, wpkg)
-                        if (!sessionBlocking() && !sleepLocked() &&
-                            !taskNow && !namazNow && routineNow &&
-                            Prefs.routinesActiveNow(this)
-                                .none { it.apps.isEmpty() }) continue
-                        showLockOverlay()
-                        if (sleepLocked() || Prefs.routinesActiveNow(this)
-                                .any { it.apps.isEmpty() })
-                            showBlock("routine", wpkg, force = true)
-                        else if (BlockerEngine.homeGrace()) scheduleHomeReturn()
-                        else returnToHardLock()
+                        if (sleepLocked() || routineNow) { showLockOverlay(); showBlock("routine", wpkg, force = true) }
+                        else if (inHomeGrace()) { hideLockOverlay(); scheduleHomeReturn() }
+                        else { showLockOverlay(); relaunchSession() }
                         return
                     }
                     continue
@@ -1599,35 +838,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 if (!w.isFocused && !w.isActive && frac < minUnfocused) continue
                 if (frac < 0.002) continue
                 foreground = wpkg
-                if (frac < 0.9) {
-                    // Floating/pop-up/PiP sits ABOVE overlay and a
-                    // newly launched block screen: dismiss it first
-                    // (Back only when the offender itself is focused,
-                    // never when Table/Bag is), then block.
-                    try {
-                        if (w.isFocused) performGlobalAction(GLOBAL_ACTION_BACK)
-                        else performGlobalAction(GLOBAL_ACTION_HOME)
-                    } catch (_: Exception) {}
-                    // Last resort after repeated dismissals fail:
-                    // kill the offender's background processes
-                    // (never own/Bag/call/keyboard/SystemUI — those
-                    // never reach here as offenders).
-                    val tries = (dismissTries[wpkg] ?: 0) + 1
-                    dismissTries[wpkg] = tries
-                    if (tries >= 3) {
-                        dismissTries.remove(wpkg)
-                        try {
-                            getSystemService(android.app.ActivityManager::class.java)
-                                ?.killBackgroundProcesses(wpkg)
-                        } catch (_: Exception) {}
-                    }
-                }
-                if (taskNow || namazNow) {
-                    // Floating/split offender under Task/Namaz.
-                    showLockOverlay(); returnToHardLock()
-                } else if (routineNow && !sessionBlocking()) {
-                    // Scoped routine blocks only its selected apps;
-                    // all-apps routine blocks every non-Bag window.
+                if (routineNow && !sessionBlocking()) {
+                    // Normal routine = Sleeping hard lock for every
+                    // non-Bag window, floating/split included.
                     if (Prefs.routineBlocking(this, wpkg) == null) continue
                     exitSplitAndBlock(wpkg, "routine")
                 } else {
@@ -1646,8 +859,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     /** Split/floating escape: no overlay (the pane floats above
      *  it). Pause audio, toggle split off, go Home to drop the
      *  floating pane, then launch the full-screen block page. */
-    private fun exitSplitAndBlock(pkg: String, reason: String? = null,
-                                  after: (() -> Unit)? = null) {
+    private fun exitSplitAndBlock(pkg: String, reason: String? = null) {
         val now = System.currentTimeMillis()
         if (now - lastSplitExitAt < 600) return
         lastSplitExitAt = now
@@ -1674,8 +886,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             Prefs.sessionEnd(this) > 0 -> "session"
             else -> "study"
         }
-        if (after != null) handler.postDelayed({ after() }, 120)
-        else handler.postDelayed({ showBlock(r, pkg, force = true) }, 120)
+        handler.postDelayed({ showBlock(r, pkg, force = true) }, 120)
         scheduleWindowCheck(600)
     }
 
@@ -1728,7 +939,28 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun sessionBlocking(): Boolean = Prefs.sessionBlockingNow(this)
 
     private fun relaunchSession() {
-        LockLauncher.launch(this, "session-relaunch", foreground)
+        if (sleepLocked()) { showBlock("routine", foreground, force = true); return }
+        val now = System.currentTimeMillis()
+        if (now - lastRelaunchAt < 120) {
+            // A repeat Home/Recents press inside the throttle still gets a
+            // verified return instead of a free pass to tap an app icon.
+            scheduleWindowCheck(150)
+            return
+        }
+        lastRelaunchAt = now
+        try {
+            startActivity(
+                Intent(this, BlockActivity::class.java)
+                    .putExtra("reason", if (Prefs.sessionEnd(this) > 0) "session" else "study")
+                    .putExtra("key", foreground).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+            )
+        } catch (_: Exception) {}
+        // If the launcher/recents is still visible shortly after (launch
+        // swallowed by an OEM), the window check relaunches again.
         scheduleWindowCheck(200)
     }
 
@@ -1742,17 +974,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (isEscapeSurface(pkg, "") && Prefs.protectionActive(this)) {
             showLockOverlay()
             try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-            foreground = pkg; returnToHardLock()
+            showBlock(if (sleepLocked() || !sessionBlocking()) "routine"
+                      else if (Prefs.sessionEnd(this) > 0) "session" else "study",
+                pkg, force = true)
             return true
         }
-        // Task/Namaz hard-block every app, Bag included.
-        if ((Prefs.taskLockActive(this) || Prayer.locked(this)) &&
-            pkg != packageName && !CallGuard.isCallScreen(this, pkg) &&
-            !Apps.isKeyboard(this, pkg) &&
-            !pkg.startsWith("com.android.systemui")) {
-            foreground = pkg; showLockOverlay(); returnToHardLock()
-            return true
-        }
+        if (Prefs.dailyEmergencyUnlocked(this)) return false // apps free
         if (pkg == packageName || Apps.isLauncher(this, pkg)) return false
         val now = System.currentTimeMillis()
         val bag = Prefs.bag(this)
@@ -1766,8 +993,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         }
         // Focus/Study session: only the Bag (Phone/keyboard/shade are
         // handled by the caller / transient-safe check).
-        if (sessionBlocking() && !bagExempt &&
-            !Prefs.dailyEmergencyUnlocked(this)) {
+        if (sessionBlocking() && !bagExempt) {
             if (Apps.isSessionTransientSafe(pkg) ||
                 CallGuard.isCallScreen(this, pkg) || Apps.isKeyboard(this, pkg) ||
                 pkg.startsWith("com.android.systemui")) return false
@@ -1785,9 +1011,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Sleeping key: apps open; routine/limit/cycle pause stops
         // here, Reels/Website scan still runs in scanContent.
         if (Prefs.sleepEmergencyUnlocked(this)) return false
-        run {
-            // ALL overlapping routines enforced; emergency frees
-            // only its Focus session, never a routine.
+        if (!Prefs.dailyEmergencyUnlocked(this)) {
+            // ALL overlapping routines enforced (audit #13).
             val routine = Prefs.routinesActiveNow(this)
                 .firstOrNull { it.apps.isEmpty() || pkg in it.apps }
             if (routine != null) { showBlock("routine", pkg); return true }
@@ -1815,21 +1040,18 @@ class BlockOnAccessibilityService : AccessibilityService() {
             showBlock("limit", pkg); return true
         }
         // 10-second pause before chosen apps (not in a session/break).
-        // The guard state holds Home/recents/split for the 10s;
-        // Back/Close grants NO cooldown, so reopening pauses again.
-        // Only "Open anyway" after the full wait earns a cooldown.
-        if (!Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pauseOn") &&
+        if (fromOpen && !Prefs.isPomodoroBreak(this) && Prefs.getBool(this, "pauseOn") &&
             pkg in Prefs.getSet(this, "pauseApps")
         ) {
-            if (Prefs.pauseGuardPkg(this) == pkg) {
-                relaunchPause(pkg); return true
-            }
             val cooldownUntil = Prefs.getLong(this, "pauseCooldown_$pkg")
-            if (fromOpen && now > cooldownUntil) {
+            if (now > cooldownUntil && !(pkg == lastPausePkg && now - lastPauseAt < 15000)) {
                 lastPausePkg = pkg; lastPauseAt = now
-                Prefs.setPauseGuard(this, pkg, now + 10000L)
-                FocusService.start(this)
-                relaunchPause(pkg)
+                try {
+                    startActivity(
+                        Intent(this, PauseActivity::class.java).putExtra("pkg", pkg)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    )
+                } catch (_: Exception) {}
                 return true
             }
         }
@@ -1858,32 +1080,18 @@ class BlockOnAccessibilityService : AccessibilityService() {
         RegexOption.IGNORE_CASE)
 
     private fun scanContent(pkg: String, reelsForce: Boolean = false) {
-        // Emergency frees only its Focus session; Reels/website/
-        // adult scan stays on.
+        if (Prefs.dailyEmergencyUnlocked(this)) return // fully free
         // Bag: websites exempt, but Reels/Shorts block everywhere
         // (incl. Bag and Sleeping-key hour).
         val bagExempt = !sleepLocked() && Apps.isBagExempt(this, pkg)
         val blockedSites = if (!bagExempt && Prefs.getBool(this, "websiteBlock", true)) Prefs.websites(this) else emptyList()
         val wantSites = blockedSites.isNotEmpty()
         val wantReels = Prefs.getBool(this, "reelsBlock")
-        val wantAdult = AdultShield.on(this)
-        if (!wantSites && !wantReels && !wantAdult) return
+        if (!wantSites && !wantReels) return
         val browser = Apps.isBrowser(this, pkg)
-        // Reels-only in an app with no Reels surface and no browser
-        // chrome: nothing to find. Still anchor the cycle clock
-        // (leaving the surface stops it), then skip the tree walk.
-        if (!wantSites && !wantAdult && wantReels && pkg !in reelsApps && !browser) {
-            Prefs.cycleAnchor(this, "reels"); return
-        }
-        // Node cap by need: address bars / in-app browsers may sit
-        // deep (keep 1800); a Reels surface (tab/player) is found
-        // early in BFS order, so 1100 is plenty and scroll stays smooth.
-        val nodeCap = if (browser || wantSites || wantAdult) 1800 else 1100
         var siteHit: String? = null
-        var adultHit: String? = null
         var reelsHit = reelsForce
         var sawReelLabel = reelsForce
-        var sawActiveReelLabel = reelsForce
         var sawLargePager = false
         var scanned = 0
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
@@ -1892,9 +1100,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Cheap prefilter: only nodes mentioning a blocked host (or a
         // short-video host) are ever parsed, so scanning every node of an
         // in-app browser stays fast on a 3GB phone.
-        val needles = (blockedSites +
-            (if (wantAdult) AdultShield.DOMAINS.toList() +
-                listOf("porn", "hentai", "xnxx", "xxx") else emptyList()) + listOf(
+        val needles = (blockedSites + listOf(
             "youtube.com", "youtu.be", "instagram.com", "facebook.com",
             "fb.watch", "tiktok.com", "snapchat.com"
         )).distinct()
@@ -1927,7 +1133,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // Window titles of custom tabs / in-app browsers often carry the
         // page URL or host even when the address bar node is not exposed.
         for (title in if (browser) titles else emptyList()) { // title hit: browsers only, never WhatsApp
-            if (siteHit != null || reelsHit || adultHit != null) break
+            if (siteHit != null || reelsHit) break
             val lower = title.lowercase()
             if (!lower.contains('.') || needles.none { lower.contains(it) }) continue
             // Title counts only when it IS a URL/host (custom-tab
@@ -1936,7 +1142,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
             for (candidate in urlCandidates(title)) {
                 val host = hostOf(candidate) ?: continue
                 if (wantReels && isShortVideoUrl(host, candidate)) { reelsHit = true; break }
-                if (wantAdult && AdultShield.hostBlocked(host)) { adultHit = host; break }
                 if (wantSites && Prefs.siteBlocked(this, host) &&
                     !Apps.bagHostExempt(this, host)) { siteHit = host; break }
             }
@@ -1958,7 +1163,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
             var sawWebSurface = browser || rootPkg in reelsApps
             val stack = ArrayDeque<Frame>()
             stack.addLast(Frame(root, 0, false, false))
-            while (stack.isNotEmpty() && scanned < nodeCap) {
+            while (stack.isNotEmpty() && scanned < 1800) {
                 val f = stack.removeFirst() // BFS: nav/player found early
                 val n = f.node
                 scanned++
@@ -1979,56 +1184,29 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 // --- Reels / Shorts surface ---
                 if (wantReels && pkg in reelsApps) {
                     val active = n.isSelected || n.isChecked || n.isFocused
-                    // Tab labels are short; lowercasing long captions
-                    // for every node was pure scroll jank.
-                    val label = if (text.length + desc.length <= 64)
-                        (text.trim() + " " + desc.trim()).trim().lowercase() else ""
-                    val labelT = text.trim().lowercase()
-                    val labelD = desc.trim().lowercase()
+                    val label = (text + " " + desc).lowercase()
                     val reelWord = id.contains("shorts") || id.contains("reel") ||
                         id.contains("clips") || id.contains("spotlight") ||
                         cls.contains("shorts") || cls.contains("reel") ||
                         cls.contains("clips")
-                    // Exact tab labels only: a caption starting
-                    // "Reels are..." or a post mentioning shorts is
-                    // not the Reels surface (false-positive guard).
-                    val labelHit = labelT in setOf("shorts","reels","clips") ||
-                        labelD in setOf("shorts","reels","clips") ||
-                        label == "shorts" || label == "reels" ||
-                        label == "clips" || label.startsWith("shorts,") ||
-                        label.startsWith("reels,") ||
-                        label.startsWith("clips,") ||
-                        label.contains("reels tab") ||
-                        label.contains("shorts tab") ||
-                        label.contains("clips tab")
-                    if (labelHit) {
-                        sawReelLabel = true
-                        if (active) sawActiveReelLabel = true
-                    }
+                    val labelHit = label.startsWith("shorts") || label.startsWith("reels") ||
+                        label.startsWith("clips") || label.contains("reels tab") ||
+                        label.contains("shorts tab")
+                    if (labelHit) sawReelLabel = true
                     val player = reelWord && (id.contains("player") || id.contains("viewer") ||
                         id.contains("recycler") || id.contains("watch") ||
                         id.contains("fragment") || id.contains("container") ||
                         cls.contains("fragment") || cls.contains("activity"))
                     var large = false
-                    var full = false
                     if (reelWord || cls.contains("viewpager")) {
                         try {
                             n.getBoundsInScreen(bounds)
-                            large = bounds.height() > screenH / 2 &&
-                                bounds.width() > screenW / 2
-                            full = bounds.height() > screenH * 2 / 3 &&
-                                bounds.width() > screenW * 4 / 5
+                            large = bounds.height() > screenH / 2 && bounds.width() > screenW / 2
                         } catch (_: Exception) {}
                     }
                     if (large && cls.contains("viewpager")) sawLargePager = true
-                    // Strong evidence only: a full-screen reel player,
-                    // a selected Reels tab over a large pager, or a
-                    // full-size reel container. A selected tab label
-                    // alone, an unselected tab + home pager, or a
-                    // feed thumbnail must never block the whole app.
-                    if (!reelsHit && ((player && large) ||
-                            (full && reelWord) ||
-                            (sawActiveReelLabel && sawLargePager)))
+                    if (!reelsHit && (player || (active && (reelWord || labelHit)) ||
+                            (large && reelWord) || (sawReelLabel && sawLargePager)))
                         reelsHit = true
                 }
 
@@ -2045,15 +1223,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 //     (pending, confirmed below).
                 // A site merely mentioned inside a chat sentence, with no
                 // web surface on screen, still does not block.
-                if (wantAdult && adultHit == null && browser) {
-                    val idSearch = id.contains("url") || id.contains("address") ||
-                        id.contains("omnibox") || id.contains("search") ||
-                        id.contains("location")
-                    if ((n.isEditable || idSearch) &&
-                        (AdultShield.keywordHit(text) ||
-                         AdultShield.keywordHit(desc)))
-                        adultHit = "search"
-                }
                 if (siteHit == null && !reelsHit) {
                     val addressId = id.contains("url") || id.contains("address") ||
                         id.contains("omnibox") || id.contains("location_bar") ||
@@ -2088,10 +1257,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         for (candidate in urlCandidates(raw)) {
                             val host = hostOf(candidate) ?: continue
                             val isReels = wantReels && isShortVideoUrl(host, candidate)
-                            val isAdult = wantAdult && AdultShield.hostBlocked(host)
                             val isSite = wantSites && Prefs.siteBlocked(this, host) &&
                                 !Apps.bagHostExempt(this, host)
-                            if (isAdult && strong && sawWebSurface) adultHit = host
                             if (!isReels && !isSite) continue
                             if (strong) {
                                 if (isReels) reelsHit = true
@@ -2109,20 +1276,12 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 }
                 if (siteHit != null || reelsHit) break
 
-                if (f.depth < 20 && n.childCount > 0) {
-                    // Off-screen recycled items (Reels scroll) are not
-                    // visible: their subtrees cannot be the surface or
-                    // address bar on screen, so do not walk them.
-                    val visible = f.depth == 0 ||
-                        try { n.isVisibleToUser } catch (_: Exception) { true }
-                    if (visible) {
-                        // Cap fan-out: one huge list must not flood BFS.
-                        for (i in 0 until minOf(n.childCount, 80)) {
-                            val child = try { n.getChild(i) } catch (_: Exception) { null }
-                            if (child != null) {
-                                obtained.add(child)
-                                stack.addLast(Frame(child, f.depth + 1, inWebView, inToolbar))
-                            }
+                if (f.depth < 20) {
+                    for (i in 0 until n.childCount) {
+                        val child = try { n.getChild(i) } catch (_: Exception) { null }
+                        if (child != null) {
+                            obtained.add(child)
+                            stack.addLast(Frame(child, f.depth + 1, inWebView, inToolbar))
                         }
                     }
                 }
@@ -2135,12 +1294,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
             obtained.forEach { try { it.recycle() } catch (_: Exception) {} }
         }
         when {
-            adultHit != null -> Reminder.maybeShow(this, "Adult site")
-            !reelsHit && wantReels -> {
-                // Left the Reels surface: stop its cycle clock.
-                Prefs.cycleAnchor(this, "reels")
-                if (siteHit != null) Reminder.maybeShow(this, "Website reminder")
-            }
             reelsHit -> {
                 // Reels cycle: allowed X min, blocked Y min, daily
                 // cap = full off. The daily cap (reelsCycleCapMin)
@@ -2154,7 +1307,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     if (cycle != 0L) showBlock("cycle", "reels")
                 }
             }
-            siteHit != null -> Reminder.maybeShow(this, "Website reminder")
+            siteHit != null -> showBlock("website", siteHit)
         }
     }
 
@@ -2203,10 +1356,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  has no usable launcher root. Bag/call/keyboard/shade stay usable. */
     private var lastUsageCheckAt = 0L
     private fun enforceLockForeground(force: Boolean = false) {
-        if (focusSessionActive()) return // FocusEnforcer owns plain Focus
-        if (Prefs.dailyEmergencyUnlocked(this) &&
-            !Prefs.taskLockActive(this) && !Prayer.locked(this) &&
-            Prefs.routineActiveNow(this) == null) {
+        if (Prefs.dailyEmergencyUnlocked(this)) {
             val fgE = Apps.foregroundByUsage(this).ifEmpty { foreground }
             if (fgE.isNotEmpty() && isEscapeSurface(fgE, "")) {
                 foreground = fgE; showLockOverlay()
@@ -2215,24 +1365,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
             } else hideLockOverlay()
             return
         }
-        if (!BlockerEngine.strictLock(this)) { hideLockOverlay(); return }
+        if (!sessionBlocking() && !sleepLocked()) { hideLockOverlay(); return }
         val nowMs = System.currentTimeMillis()
         if (!force && nowMs - lastUsageCheckAt < 450) return
         lastUsageCheckAt = nowMs
         val usageFg = Apps.foregroundByUsage(this)
         val fg = if (usageFg.isNotEmpty()) usageFg else foreground
         if (fg.isEmpty()) return
-        BlockerEngine.noteForeground(this, fg)
-        if ((Apps.isLauncher(this, fg) ||
-                fg.startsWith("com.android.systemui")) && !sleepLocked()) {
-            if (BlockerEngine.homeGrace() && Apps.isLauncher(this, fg) &&
-                !Prefs.taskLockActive(this) && !Prayer.locked(this)) {
-                hideLockOverlay(); scheduleHomeReturn(); return
-            }
-            foreground = fg; showLockOverlay(); relaunchSession(); return
-        }
         val allowed = fg == packageName || CallGuard.isCallScreen(this, fg) ||
-            Apps.isKeyboard(this, fg) ||
+            Apps.isKeyboard(this, fg) || fg.startsWith("com.android.systemui") ||
             Apps.isSessionTransientSafe(fg) ||
             (Apps.isBagExempt(this, fg) && !sleepLocked())
         if (allowed) {
@@ -2243,10 +1384,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
         showLockOverlay()
         if (isEscapeSurface(fg, ""))
             try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
-        if (Apps.isLauncher(this, fg) &&
-            !Prefs.taskLockActive(this) && !Prayer.locked(this) &&
-            !sleepLocked()) relaunchSession()
-        else returnToHardLock()
+        if (sleepLocked()) showBlock("routine", fg, force = true)
+        else if (Apps.isLauncher(this, fg)) { if (inHomeGrace()) { hideLockOverlay(); scheduleHomeReturn() } else relaunchSession() }
+        else showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", fg, force = true)
     }
 
     /** Full-screen lock cover over Home/other apps. Activity launches can
@@ -2257,26 +1397,72 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  showing it on Home is a visibility flip — instant, before any
      *  app icon can be tapped — instead of a slow WindowManager add. */
     private fun prepareLockOverlay() {
-        if (focusSessionActive()) return // no old cover pre-attach in Focus
-        if (!Settings.canDrawOverlays(this) && Prefs.protectionActive(this))
+        if (lockOverlay != null) {
+            if (!Settings.canDrawOverlays(this)) removeLockOverlay()
+            return
+        }
+        if (!Prefs.protectionActive(this)) return
+        if (!Settings.canDrawOverlays(this)) {
             warnOverlayPermissionOff()
-        LockCover.prepare(this)
+            return
+        }
+        try {
+            val tv = TextView(this).apply {
+                text = "BlockOn\n\nFocus mode on\nTap to return"
+                gravity = Gravity.CENTER
+                textSize = 24f
+                setTextColor(Ocean.Text.toArgb())
+                setBackgroundColor(Ocean.Bg.toArgb())
+                visibility = View.GONE
+                setOnTouchListener { _, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                        if (sleepLocked()) showBlock("routine", this@BlockOnAccessibilityService.foreground, force = true)
+                        else relaunchSession()
+                        handler.postDelayed({ enforceLockForeground() }, 350)
+                    }
+                    true
+                }
+            }
+            val type = if (Build.VERSION.SDK_INT >= 26)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT, type,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.OPAQUE)
+            lp.gravity = Gravity.CENTER
+            getSystemService(WindowManager::class.java)?.addView(tv, lp)
+            lockOverlay = tv
+        } catch (_: Exception) { lockOverlay = null }
     }
-
-    /** Study Table is BlockOn itself: never cover or block it. */
-    private fun tableTimerFg() = Prefs.getBool(this, "tableTimerFg")
 
     private fun showLockOverlay() {
-        if (focusSessionActive()) return // FocusEnforcer cover only
         if (!Prefs.protectionActive(this)) return
-        LockCover.show(this)
+        prepareLockOverlay()
+        lockOverlay?.visibility = View.VISIBLE
     }
 
-    private fun hideLockOverlay() { LockCover.hide(this) }
+    private fun hideLockOverlay() {
+        val tv = lockOverlay ?: return
+        if (Prefs.protectionActive(this)) {
+            // Keep it attached (hidden) for an instant re-show on Home.
+            tv.visibility = View.GONE
+            return
+        }
+        removeLockOverlay()
+    }
 
     /** Always detach the cover (service death, permission revoked,
      *  lock over): a hidden attached window must never leak (#23). */
-    private fun removeLockOverlay() { LockCover.remove(this) }
+    private fun removeLockOverlay() {
+        val tv = lockOverlay ?: return
+        lockOverlay = null
+        try { getSystemService(WindowManager::class.java)?.removeView(tv) }
+        catch (_: Exception) {}
+    }
 
     /** Overlay permission missing during a lock: warn once a day
      *  instead of silently having no lock cover (audit #23). */
@@ -2289,10 +1475,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
     }
 
     private fun showBlock(reasonIn: String, key: String, force: Boolean = false) {
-        // key==own package is the only self-exempt: tableTimerFg
-        // stays true under a floating window, so it must never
-        // veto blocking that window (screenshot bypass).
-        if (key == packageName) return
         // Sleep never shows the session/study screen with its Bag
         // row, whatever path got here (audit #3).
         val reason = if (sleepLocked() && reasonIn != "routine") "routine" else reasonIn
@@ -2301,13 +1483,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!force && k == lastBlockKey && now - lastBlockAt < 150) return
         if (force && k == lastBlockKey && now - lastBlockAt < 80) return
         lastBlockKey = k; lastBlockAt = now
-        BlockAttempts.recordBlockAttempt(this, key, reason)
-        // v4.32 legacy order inside LockLauncher: cover VISIBLE
-        // first, then the lock activity launch.
-        if (BlockerEngine.strictLock(this))
-            LockLauncher.launch(this, "showBlock:$reason", key, force = force)
-        else
-            LockLauncher.launchBlock(this, "showBlock:$reason", reason, key, force = force)
+        if (reason == "session" || reason == "study" || reason == "routine") showLockOverlay()
+        try {
+            startActivity(
+                Intent(this, BlockActivity::class.java)
+                    .putExtra("reason", reason).putExtra("key", key)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+        } catch (_: Exception) {}
     }
 }
 
@@ -2323,31 +1506,16 @@ class FocusService : Service() {
     private var lastLabel = ""
     private val tick = object : Runnable {
         override fun run() {
-            lastTickAt = System.currentTimeMillis()
-            try { tickBody() } catch (_: Exception) {
-                // Guard must never die silently from one bad tick.
-                handler.removeCallbacks(this)
-                handler.postDelayed(this, 1000L)
-            }
-        }
-        private fun tickBody() {
-            lastTickAt = System.currentTimeMillis()
-            LockCover.prepare(this@FocusService)
-            try { BlockerEngine.tick(this@FocusService) } catch (_: Exception) {}
             Prefs.trackRoutines(this@FocusService)
             if (!Prefs.reconcileSession(this@FocusService)) {
                 // No session: guard mode or stop.
                 if (!BlockerHeartbeat.guardNeeded(this@FocusService)) {
-                    LockCover.remove(this@FocusService)
                     running = false
                     try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
                     stopSelf(); return
                 }
-                try { SmartBreak.tick(this@FocusService, "") } catch (_: Exception) {}
                 BlockerHeartbeat.backupEnforce(this@FocusService, force = true)
                 val label = when {
-                    Prefs.taskLockActive(this@FocusService) -> "Task lock on"
-                    Prayer.locked(this@FocusService) -> "Namaz time"
                     Prefs.sleepLocked(this@FocusService) -> "Sleep routine on"
                     Prefs.routinesActiveNow(this@FocusService).isNotEmpty() ->
                         "Routine on · ${Prefs.routinesActiveNow(this@FocusService).first().name}"
@@ -2360,11 +1528,7 @@ class FocusService : Service() {
                             ?.notify(7, Notify.sessionNotification(this@FocusService, label))
                     } catch (_: Exception) {}
                 }
-                handler.postDelayed(this,
-                    if (BlockerEngine.strictLock(this@FocusService)) 250L
-                    else if (Prefs.protectionActive(this@FocusService) ||
-                        Prayer.locked(this@FocusService) ||
-                        SmartBreak.restActive(this@FocusService)) 500L else 1000L)
+                handler.postDelayed(this, 1000L)
                 return
             }
             val end = Prefs.sessionEnd(this@FocusService)
@@ -2387,7 +1551,7 @@ class FocusService : Service() {
             }
             BlockerHeartbeat.backupEnforce(this@FocusService)
             val remaining = end - System.currentTimeMillis()
-            handler.postDelayed(this, remaining.coerceIn(1L, 250L))
+            handler.postDelayed(this, remaining.coerceIn(1L, 1000L))
         }
     }
 
@@ -2419,46 +1583,22 @@ class FocusService : Service() {
             }
         } catch (_: Exception) {}
         if (hasSession) Prefs.scheduleSessionEnd(this)
-        Prefs.scheduleGuardHeartbeat(this)
-        Prefs.scheduleRearm(this)
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
     }
 
-    /** Recents swipe / cache clear: EMUI kills the process despite
-     *  stopWithTask=false. Schedule a 1s restart alarm + try immediate
-     *  restart so the session/guard survives the swipe. */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        try {
-            if (BlockerHeartbeat.guardNeeded(this) || Prefs.sessionRunning(this)) {
-                Prefs.scheduleGuardHeartbeat(this, 1000L)
-                Prefs.scheduleRearm(this)
-                running = false; lastTickAt = 0L; lastStartAttemptAt = 0L
-                start(this)
-            }
-        } catch (_: Exception) {}
-        super.onTaskRemoved(rootIntent)
-    }
-
     override fun onDestroy() {
         running = false
         handler.removeCallbacks(tick)
-        // Killed while a lock is active: alarm revives us in 5s.
-        try {
-            if (BlockerHeartbeat.guardNeeded(this) || Prefs.sessionRunning(this))
-                Prefs.scheduleGuardHeartbeat(this, 5000L)
-        } catch (_: Exception) {}
         super.onDestroy()
     }
 
     companion object {
         @Volatile private var running = false
-        @Volatile var lastTickAt = 0L
         @Volatile private var lastStartAttemptAt = 0L
         fun start(c: Context) {
-            if (running && System.currentTimeMillis() - lastTickAt < 3000) return
-            running = false // stale tick: OEM killed it, restart
+            if (running) return
             val now = System.currentTimeMillis()
             if (now - lastStartAttemptAt < 3000) return
             lastStartAttemptAt = now
@@ -2491,21 +1631,6 @@ class BlockOnReceiver : BroadcastReceiver() {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
                 } else FocusService.syncGuard(c)
                 FloatingTimerService.sync(c)
-            }
-            "guard_restart" -> {
-                // Revived after recents swipe/cache clear/EMUI kill:
-                // restart guard, enforce at once, re-arm heartbeat.
-                FocusService.syncGuard(c)
-                BlockerHeartbeat.backupEnforce(c, force = true)
-                Prefs.scheduleGuardHeartbeat(c)
-                Prefs.scheduleRearm(c)
-            }
-            "rearm" -> {
-                Prefs.scheduleRoutines(c); TaskScheduler.scheduleAll(c)
-                Prayer.scheduleAll(c); Pinned.onBoot(c); Features433.onBoot(c)
-                Habit.scheduleCheckIn(c)
-                Prefs.scheduleRearm(c); FocusService.syncGuard(c)
-                BlockerHeartbeat.backupEnforce(c, force = true)
             }
             "routine" -> {
                 val ended = Prefs.trackRoutines(c)
@@ -2542,11 +1667,6 @@ class BlockOnReceiver : BroadcastReceiver() {
                 Prefs.recoverPendingCredits(c)
                 Prefs.trackRoutines(c)
                 Prefs.scheduleRoutines(c)
-                TaskScheduler.scheduleAll(c)
-                Prayer.scheduleAll(c)
-                if (Prayer.locked(c)) Prayer.showLock(c)
-                Pinned.onBoot(c) // Shower/Water survive reboot/tz/import
-                Features433.onBoot(c)
                 // Clock/timezone changes also land here: reconcile finishes
                 // a session the jump passed (elapsed anchor decides),
                 // scheduleSessionEnd re-arms at the adjusted end.
@@ -2576,25 +1696,10 @@ class BlockOnReceiver : BroadcastReceiver() {
                         Prefs.sessionEnd(c) > 0 -> "session"
                         else -> "study"
                     }
-                    val bootIntent = when {
-                        Prefs.taskLockActive(c) ->
-                            Intent(c, TaskAlertActivity::class.java)
-                                .putExtra("taskId",
-                                    Prefs.getStr(c, "taskLockTaskId"))
-                                .putExtra("dateKey",
-                                    Prefs.getStr(c, "taskLockDateKey"))
-                                .putExtra("firedAtMs",
-                                    Prefs.taskLockFiredAtMs(c)
-                                        .takeIf { it > 0 }
-                                        ?: System.currentTimeMillis())
-                        Prayer.locked(c) ->
-                            Intent(c, PrayerLockActivity::class.java)
-                        else -> Intent(c, BlockActivity::class.java)
+                    try {
+                        c.startActivity(Intent(c, BlockActivity::class.java)
                             .putExtra("reason", reason)
                             .putExtra("key", c.packageName)
-                    }
-                    try {
-                        c.startActivity(bootIntent
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -2602,23 +1707,6 @@ class BlockOnReceiver : BroadcastReceiver() {
                     } catch (_: Exception) {}
                 }
                 BlockerHeartbeat.backupEnforce(c, force = true)
-                // Reboot persistence: alarms/guard re-armed above.
-                // Accessibility + device admin cannot be re-enabled
-                // by an app (Android rule) — if either is off after
-                // reboot/update, warn at once, never silently.
-                val blockersOn = Prefs.protectionActive(c) ||
-                    Prefs.limits(c).isNotEmpty() ||
-                    Prefs.routines(c).any { it.on } ||
-                    Prefs.getBool(c, "reelsBlock") ||
-                    Prefs.getBool(c, "pauseOn")
-                if (blockersOn && !Perms.accessibility(c))
-                    Notify.show(c, 48, "BlockOn protection is off",
-                        "Accessibility is off. Turn BlockOn back on in Permissions.",
-                        high = true)
-                if (blockersOn && !Perms.deviceAdmin(c))
-                    Notify.show(c, 49, "Uninstall protection is off",
-                        "Turn it on in BlockOn Permissions.", high = true)
-                if (blockersOn) FocusService.syncGuard(c)
             }
         }
     }
@@ -2683,7 +1771,7 @@ class FloatingTimerService : Service() {
 
     /** Time only (audit #35): study elapsed, else session left. */
     private fun pillText(): String {
-        val sec = if (Prefs.studyFocusBlocking(this) || Prefs.studyTimerRunning(this))
+        val sec = if (Prefs.studyFocusBlocking(this))
             Prefs.studyTimerElapsedMs(this) / 1000
         else ((Prefs.sessionEnd(this) - System.currentTimeMillis())
             .coerceAtLeast(0) + 999) / 1000
@@ -2753,14 +1841,7 @@ class FloatingTimerService : Service() {
                             // Sleep the routine screen (no Bag row),
                             // never the session screen (audit #3).
                             val sleep = Prefs.sleepLocked(this)
-                            if (!sleep && Prefs.studyTimerOnly(this) &&
-                                !Prefs.sessionBlockingNow(this)) {
-                                // Timer-only: back to the app, no lock page.
-                                startActivity(Intent(this, MainActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                            } else startActivity(Intent(this, BlockActivity::class.java)
+                            startActivity(Intent(this, BlockActivity::class.java)
                                 .putExtra("reason", when {
                                     sleep -> "routine"
                                     Prefs.studyFocusBlocking(this) -> "study"
@@ -2798,10 +1879,8 @@ class FloatingTimerService : Service() {
          *  Starting this FGS only when Home is pressed can be refused
          *  as a background start, leaving Home with no pill at all. */
         fun shouldRun(c: Context): Boolean =
-            (Prefs.sessionBlockingNow(c) ||
-                (Prefs.studyTimerOnly(c) && Prefs.studyTimerRunning(c))) &&
-                Settings.canDrawOverlays(c)
- && !Prefs.ownForeground(c)
+            Prefs.sessionBlockingNow(c) && Settings.canDrawOverlays(c)
+        fun shouldShow(c: Context): Boolean = shouldRun(c) && !Prefs.ownForeground(c)
         /** Start/stop to match lock state + permission. */
         fun sync(c: Context) {
             try {

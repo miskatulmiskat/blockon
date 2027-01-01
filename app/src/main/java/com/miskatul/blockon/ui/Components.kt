@@ -69,6 +69,19 @@ fun DialerIcon(modifier: Modifier = Modifier) {
     }
 }
 
+/** Custom settings icon: three sliders with knobs (not the stock gear). */
+@Composable
+fun SlidersIcon(modifier: Modifier = Modifier, color: Color = Ocean.DeepOrange) {
+    Canvas(modifier.size(24.dp)) {
+        val u = size.minDimension / 100f
+        val rows = listOf(26f to 66f, 50f to 34f, 74f to 58f)
+        rows.forEach { (y, knobX) ->
+            drawLine(color.copy(alpha = .45f), Offset(10f * u, y * u), Offset(90f * u, y * u), 8f * u, StrokeCap.Round)
+            drawCircle(color, 13f * u, Offset(knobX * u, y * u))
+            drawCircle(Ocean.Bg, 5.5f * u, Offset(knobX * u, y * u))
+        }
+    }
+}
 
 /** Custom bell icon for the header inbox. */
 @Composable
@@ -147,6 +160,11 @@ fun DepthDial(minutes: Int, onChange: (Int) -> Unit, onTap: () -> Unit = {}, mod
                     lineTo(center.x + inner, center.y + inner); close()
                 }
                 drawPath(water, SolidColor(Ocean.DeepOrange.copy(alpha = .28f)))
+                for (i in 0 until 8) {
+                    val bx = center.x - inner + (i * 37 % 100) / 100f * 2 * inner
+                    val by = center.y + inner - ((phase * 20 + i * 29) % (2 * inner * level).coerceAtLeast(1f))
+                    if (by > top) drawCircle(Ocean.Text.copy(alpha = .35f), 3f + i % 3 * 2f, Offset(bx, by), style = Stroke(1.5f))
+                }
             }
             drawCircle(Ocean.Card, r, style = Stroke(ring))
             val sweep = if (minutes % 60 == 0 && minutes > 0) 360f else (minutes % 60) * 6f
