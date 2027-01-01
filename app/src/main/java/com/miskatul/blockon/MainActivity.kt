@@ -486,7 +486,6 @@ fun openPermission(ctx: android.content.Context, index: Int) {
                 T(sleepNow.name, 26, Ocean.Text, true)
                 Spacer(Modifier.height(8.dp))
                 T("Sleep mode", 15, Ocean.Muted)
-                T("Emergency keys ${Prefs.emergencyKeysLeft(ctx)}/2", 14, Ocean.Orange, true)
             }
         }
         return

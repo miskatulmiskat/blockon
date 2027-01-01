@@ -442,10 +442,14 @@ object LockCover {
         prepare(c)
         val tv = view
         if (tv != null) { tv.visibility = View.VISIBLE; return }
-        // No overlay permission: full-screen-intent fallback.
+        // No overlay permission: HARD fallback — relaunch the
+        // lock activity itself (throttle 700ms) + FSI. The old
+        // 15s FSI-only path left Home/YouTube open between
+        // notifications; that was the intermittent-cover bug.
         val now = System.currentTimeMillis()
-        if (now - lastFsiAt < 15000) return
+        if (now - lastFsiAt < 700) return
         lastFsiAt = now
+        returnToLock(c)
         try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
     }
     fun hide(c: Context) {

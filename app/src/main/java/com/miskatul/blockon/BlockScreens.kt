@@ -539,7 +539,6 @@ class BlockActivity : ComponentActivity() {
                                     }
                                     Spacer(Modifier.height(14.dp))
                                 }
-                                DailyEmergencyBtn { closeToHome() }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     BagCard(launch = true, slot = 58)
                                 }
@@ -563,53 +562,6 @@ class BlockActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
-}
-
-/** Small corner emergency key: hold 3s, out of sight, no big
- *  button to tempt a tap. Releasing early cancels, key not used. */
-@Composable fun EmergencyKeyIcon(onUsed: () -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf(0f) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box(Modifier.size(44.dp).clip(CircleShape)
-            .background(Ocean.Card.copy(alpha = .55f))
-            .border(1.dp, Ocean.Border.copy(alpha = .6f), CircleShape)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    val job = scope.launch {
-                        val start = System.currentTimeMillis()
-                        while (true) {
-                            progress = ((System.currentTimeMillis() - start) / 3000f)
-                                .coerceIn(0f, 1f)
-                            if (progress >= 1f) break
-                            delay(16)
-                        }
-                    }
-                    tryAwaitRelease(); job.cancel()
-                    if (progress >= 1f) {
-                        progress = 0f
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onUsed()
-                    } else progress = 0f
-                })
-            }, contentAlignment = Alignment.Center) {
-            if (progress > 0f) Box(Modifier.fillMaxHeight()
-                .fillMaxWidth(progress).align(Alignment.CenterStart)
-                .background(Ocean.Orange.copy(alpha = .35f)))
-            Icon(Icons.Filled.Key, "Emergency key", tint = Ocean.Muted,
-                modifier = Modifier.size(18.dp))
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-}
-
-/** Weekly emergency key: 1/week, 15 min free, small corner icon. */
-@Composable fun DailyEmergencyBtn(onUsed: () -> Unit) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    if (Prefs.dailyEmergencyUnlocked(ctx)) return
-    if (Prefs.dailyEmergencyLeft(ctx) <= 0) return
-    EmergencyKeyIcon { if (Prefs.useDailyEmergencyKey(ctx)) onUsed() }
 }
 
 class PauseActivity : ComponentActivity() {

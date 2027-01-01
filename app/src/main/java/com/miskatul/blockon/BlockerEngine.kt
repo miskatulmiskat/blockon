@@ -48,7 +48,6 @@ object BlockerEngine {
     fun decide(i: Input): Pair<Cover, String> {
         if (i.candidateReason != null) return Cover.SHOW to i.candidateReason
         if (!i.strictLock) return Cover.HIDE to "no-strict-lock"
-        if (i.emergencyFree) return Cover.HIDE to "emergency-session"
         if (i.fgIsSystemUi) return Cover.SHOW to "systemui-never-safe"
         val verified = i.fg.isNotEmpty() && i.fgVerifiedAgeMs in 0..VERIFIED_MS
         if (verified && (i.fgIsOwn || i.fgIsBag || i.fgIsCall || i.fgIsKeyboard))
@@ -82,8 +81,11 @@ object BlockerEngine {
      *  AFTER the last offender show and is still fresh. */
     fun mayHide(c: Context): Boolean {
         if (!strictLock(c)) return true
-        if (Prefs.dailyEmergencyUnlocked(c)) return true
-        if (Prefs.ownForeground(c)) return true
+        // Own resumed counts ONLY if no offender foreground is
+        // known: a stale ownForeground flag must never drop the
+        // cover over Home/YouTube (hard block, no unlock path).
+        val fg = BlockerHeartbeat.lastForeground
+        if (Prefs.ownForeground(c) && (fg.isEmpty() || fg == c.packageName)) return true
         if (CallGuard.phoneCallActive(c)) return true
         val at = BlockerHeartbeat.lastVerifiedSafeAt
         val age = System.currentTimeMillis() - at
@@ -100,7 +102,7 @@ object BlockerEngine {
      *  detector fires, the cover comes back within one tick and
      *  STAYS. Home is never visible beyond that tick. */
     fun tick(c: Context) {
-        if (!strictLock(c) || Prefs.dailyEmergencyUnlocked(c)) return
+        if (!strictLock(c)) return
         if (mayHide(c)) LockCover.hide(c) else LockCover.show(c)
     }
 

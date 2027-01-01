@@ -479,10 +479,7 @@ object Prefs {
         return dayKey(cal.timeInMillis)
     }
     /** Sleeping keys left this week (legacy keys kept: migration). */
-    fun emergencyKeysLeft(c: Context): Int {
-        if (getStr(c, "emergencyWeek") != emergencyWeekKey()) return 2
-        return (2 - getInt(c, "emergencyUsed")).coerceIn(0, 2)
-    }
+    fun emergencyKeysLeft(c: Context): Int = 0 // feature deleted
     fun sleepEmergencyUntil(c: Context) = getLong(c, "sleepEmergencyUntilMs")
         .coerceAtLeast(getLong(c, "emergencyUntilMs")) // legacy active key
     // Emergency key exists ONLY in Focus now: sleeping/routine/
@@ -493,25 +490,7 @@ object Prefs {
      *  blocker draws from this one pool; after 15 min blocking
      *  resumes automatically. */
     fun unifiedKeysLeft(c: Context): Int = emergencyKeysLeft(c)
-    @Synchronized fun useUnifiedKey(c: Context): Boolean {
-        if (dailyEmergencyUnlocked(c) || sleepEmergencyUnlocked(c)) return true
-        val today = dayKey(System.currentTimeMillis())
-        if (getStr(c, "unifiedKeyDay") == today) return false // max 1/day
-        val left = emergencyKeysLeft(c)
-        if (left <= 0) return false
-        // Session-bound: the window frees ONLY the Focus session
-        // running right now. No session, no key. A later session
-        // never inherits the window.
-        if (!sessionBlockingNow(c)) return false
-        val bound = sessionEndStored(c).takeIf { it > System.currentTimeMillis() } ?: -2L
-        val until = System.currentTimeMillis() + 15 * 60000L
-        return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
-            .putInt("emergencyUsed", 2 - left + 1)
-            .putString("unifiedKeyDay", today)
-            .putLong("emergencyBoundEndMs", bound)
-            .putLong("dailyEmergencyUntilMs", until)
-            .commit()
-    }
+    @Synchronized fun useUnifiedKey(c: Context): Boolean = false // deleted
     @Synchronized fun useSleepEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
     /** Weekly all-open key left (1/week). Function names keep the
@@ -520,18 +499,15 @@ object Prefs {
     fun dailyEmergencyLeft(c: Context): Int = emergencyKeysLeft(c)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context): Boolean {
-        val now = System.currentTimeMillis()
-        if (dailyEmergencyUntil(c) <= now) return false
-        val bound = getLong(c, "emergencyBoundEndMs")
-        if (bound == 0L) {
-            // Legacy window from an old version: never honoured,
-            // cleared on sight so it cannot unlock a new session.
+        // Emergency key DELETED (user order): purge any stored
+        // window so it can never unlock anything again.
+        if (getLong(c, "dailyEmergencyUntilMs") != 0L ||
+            getLong(c, "sleepEmergencyUntilMs") != 0L ||
+            getLong(c, "emergencyUntilMs") != 0L)
             p(c).edit().remove("dailyEmergencyUntilMs")
-                .remove("sleepEmergencyUntilMs").apply()
-            return false
-        }
-        return if (bound > 0) bound == sessionEndStored(c) && bound > now
-        else studyFocusBlocking(c) && sessionEndStored(c) <= now
+                .remove("sleepEmergencyUntilMs").remove("emergencyUntilMs")
+                .remove("emergencyBoundEndMs").apply()
+        return false
     }
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
