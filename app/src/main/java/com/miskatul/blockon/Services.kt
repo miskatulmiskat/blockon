@@ -90,6 +90,7 @@ object BlockerHeartbeat {
     /** Last foreground the accessibility service saw; backup uses it
      *  when UsageStats has no recent event (already-open app). */
     @Volatile var lastForeground: String = ""
+    @Volatile var lastForegroundAt: Long = 0L
     @Volatile private var lastBackupAt: Long = 0L
     @Volatile private var lastBackupKey: String = ""
     fun stale(): Boolean = System.currentTimeMillis() - at > 3000
@@ -102,7 +103,7 @@ object BlockerHeartbeat {
      */
     fun backupEnforce(c: Context, force: Boolean = false) {
         Prefs.trackRoutines(c)
-        if (!force && !stale()) return
+        if (!force && !stale() && !Prefs.sessionBlockingNow(c)) return
         val now = System.currentTimeMillis()
         if (now - lastBackupAt < 700) return
         val sleep = Prefs.sleepLocked(c)
@@ -116,7 +117,30 @@ object BlockerHeartbeat {
             !Prefs.showerLockActive(c) && !Prefs.urgeLockActive(c) &&
             Prefs.pauseGuardPkg(c).isEmpty()) return
         var fg = Apps.foregroundByUsage(c)
-        if (fg.isEmpty()) fg = lastForeground
+        if (fg.isEmpty()) {
+            // Stale tracked foreground (e.g. Bag app from minutes ago,
+            // Usage access off) must never read as "safe" while the
+            // accessibility service is dead: fail closed to the
+            // session screen instead of leaving every app open.
+            val fresh = System.currentTimeMillis() - lastForegroundAt < 5000
+            fg = if (fresh) lastForeground else ""
+            if (fg.isEmpty() && session && stale() &&
+                !Prefs.dailyEmergencyUnlocked(c)) {
+                if (now - lastBackupAt < 1500) return
+                lastBackupAt = now; lastBackupKey = "session:unknown"
+                try {
+                    c.startActivity(Intent(c, BlockActivity::class.java)
+                        .putExtra("reason",
+                            if (Prefs.sessionEnd(c) > 0) "session" else "study")
+                        .putExtra("key", c.packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                } catch (_: Exception) {}
+                return
+            }
+        }
         if (fg.isEmpty() || fg == c.packageName) return
         // Namaz lock holds even with accessibility dead.
         if (Prayer.locked(c) && !CallGuard.isCallScreen(c, fg) &&
@@ -210,7 +234,7 @@ object BlockerHeartbeat {
         if (reason == null) return
         BlockAttempts.recordBlockAttempt(c, fg, reason)
         val key = "$reason:$fg"
-        if (key == lastBackupKey && now - lastBackupAt < 1500) return
+        if (key == lastBackupKey && now - lastBackupAt < 700) return
         lastBackupAt = now; lastBackupKey = key
         try {
             c.startActivity(
@@ -274,12 +298,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  focus page returns. Any app click/long-press or escape surface
      *  during the grace supersedes it instantly (see event handler). */
     private fun scheduleHomeReturn() {
-        if (homeGraceUntil > System.currentTimeMillis()) return // never restart
-        homeGraceUntil = 0L // HARD: no 1s home stay, instant return
+        // HARD: no Home stay at all. The old 1s delay was the bypass:
+        // Home -> tap Proton VPN/other app before the return fired.
+        homeGraceUntil = 0L
         handler.removeCallbacks(homeReturnRunnable)
-        handler.postDelayed(homeReturnRunnable, 1000)
+        if (sessionBlocking() && !sleepLocked()) {
+            showLockOverlay(); relaunchSession()
+        }
         FloatingTimerService.sync(this)
-        handler.postDelayed({ FloatingTimerService.sync(this) }, 180)
     }
     private fun cancelHomeGrace() {
         homeGraceUntil = 0L
@@ -629,6 +655,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val bag = Prefs.bag(this)
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             BlockerHeartbeat.lastForeground = pkg
+            BlockerHeartbeat.lastForegroundAt = System.currentTimeMillis()
             // Leaving an app/Reels surface: stop its cycle period
             // clock so away time is never billed on return.
             if (foreground.isNotEmpty() && foreground != pkg) {
@@ -693,7 +720,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 emergencyOnly && type == AccessibilityEvent.TYPE_VIEW_CLICKED -> false
                 emergencyOnly -> label.isEmpty() || label == "blockon"
                 type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> true
-                else -> label.isNotEmpty() && !allowedLabel
+                // Empty label (EMUI often sends none) cannot be verified
+                // as a Bag app: during a session it blocks, never passes.
+                else -> !allowedLabel
             }
             if (blockTap) {
                 cancelHomeGrace(); foreground = pkg; showLockOverlay()
@@ -868,7 +897,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 when {
                     sleepLocked() -> { foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true) }
-                    sessionBlocking() -> { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
+                    sessionBlocking() -> { foreground = pkg; showLockOverlay(); relaunchSession() }
                     !Prefs.dailyEmergencyUnlocked(this) &&
                         !Prefs.sleepEmergencyUnlocked(this) &&
                         Prefs.routineActiveNow(this) != null -> {
@@ -1195,7 +1224,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     if (frac > 0.12) {
                         foreground = wpkg
                         if (sleepLocked() || routineNow) { showLockOverlay(); showBlock("routine", wpkg, force = true) }
-                        else if (inHomeGrace()) { hideLockOverlay(); scheduleHomeReturn() }
                         else { showLockOverlay(); relaunchSession() }
                         return
                     }
@@ -1862,7 +1890,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (isEscapeSurface(fg, ""))
             try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
         if (sleepLocked()) showBlock("routine", fg, force = true)
-        else if (Apps.isLauncher(this, fg)) { if (inHomeGrace()) { hideLockOverlay(); scheduleHomeReturn() } else relaunchSession() }
+        else if (Apps.isLauncher(this, fg)) relaunchSession()
         else showBlock(if (Prefs.sessionEnd(this) > 0) "session" else "study", fg, force = true)
     }
 
@@ -2056,7 +2084,7 @@ class FocusService : Service() {
             }
             BlockerHeartbeat.backupEnforce(this@FocusService)
             val remaining = end - System.currentTimeMillis()
-            handler.postDelayed(this, remaining.coerceIn(1L, 1000L))
+            handler.postDelayed(this, remaining.coerceIn(1L, 500L))
         }
     }
 
