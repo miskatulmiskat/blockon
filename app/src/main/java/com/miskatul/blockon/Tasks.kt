@@ -1032,6 +1032,20 @@ object TaskScheduler {
 internal fun taskIcon(task: BlockTask): ImageVector {
     val n = task.title.lowercase()
     return when {
+        "physics" in n -> Icons.Filled.Science
+        "chem" in n -> Icons.Filled.Science
+        "math" in n -> Icons.Filled.Calculate
+        "biology" in n || "bio" in n -> Icons.Filled.Biotech
+        "english" in n -> Icons.Filled.Translate
+        "bangla" in n -> Icons.Filled.Translate
+        "ict" in n || "computer" in n || "coding" in n -> Icons.Filled.Computer
+        "history" in n -> Icons.Filled.HistoryEdu
+        "geography" in n || "geo" in n -> Icons.Filled.Public
+        "civics" in n || "political" in n -> Icons.Filled.AccountBalance
+        "agriculture" in n || "agri" in n -> Icons.Filled.Agriculture
+        "namaz" in n || "prayer" in n || "quran" in n -> Icons.Filled.Mosque
+        "gym" in n || "workout" in n -> Icons.Filled.FitnessCenter
+        "code" in n || "app" in n -> Icons.Filled.Code
         task.isCoaching -> Icons.Filled.School
         task.type == TaskType.STUDY -> Icons.Filled.MenuBook
         task.type == TaskType.COUNT -> Icons.Filled.LocalDrink

@@ -504,8 +504,12 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
             while (breathLeft > 0) { delay(1000); breathLeft-- }
         }
     }
-    // Back held on lock tasks and during skip breathing.
-    BackHandler { if (!lockOn && !breathing) once(onTimeout) }
+    // Back during breathing returns to the task screen and resets
+    // the 2-minute timer; back on the lock screen itself is held.
+    BackHandler {
+        if (breathing) { breathing = false; breathLeft = 120 }
+        else if (!lockOn) once(onTimeout)
+    }
     OceanBg {
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -524,9 +528,15 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
                     modifier = Modifier.size(96.dp)
                         .scale(scale))
                 Spacer(Modifier.height(22.dp))
-                T("শ্বাস নাও বন্ধু। তুমি পারবে।", 20, Ocean.Text, true)
+                // 4-4-6 breathing: in 4s, hold 4s, out 6s (14s cycle).
+                val phaseSec = (120 - breathLeft) % 14
+                T(when {
+                    phaseSec < 4 -> "Breathe in"
+                    phaseSec < 8 -> "Hold"
+                    else -> "Breathe out"
+                }, 22, Ocean.Text, true)
                 Spacer(Modifier.height(6.dp))
-                T("Breathe. You can do this.", 15, Ocean.Muted)
+                T("Put the phone down. Do the work.", 15, Ocean.Muted)
                 Spacer(Modifier.height(14.dp))
                 T("%d:%02d".format(breathLeft / 60, breathLeft % 60),
                     34, Ocean.Orange, true)
@@ -562,6 +572,8 @@ private fun TaskAlertScreen(task: BlockTask, dateKey: String, firedAtMs: Long,
                     task.timeMin >= 0 -> fmtClockMin(task.timeMin)
                     else -> TaskDates.label(dateKey)
                 }, 16, Ocean.Muted)
+                Spacer(Modifier.height(10.dp))
+                T("Put the phone down. Do the work.", 15, Ocean.Orange, true)
                 if (bagItems.isNotEmpty()) {
                     Spacer(Modifier.height(18.dp))
                     Column(Modifier.fillMaxWidth().clip(

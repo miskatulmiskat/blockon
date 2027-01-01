@@ -48,11 +48,12 @@ class MainActivity : ComponentActivity() {
             MorningReport.setTaskSnapshot(this, it.total, it.done,
                 it.topTitles.firstOrNull() ?: it.coachingTitles.firstOrNull() ?: "")
         }
-        if (Prefs.sessionRunning(this)) FocusService.start(this)
+        FocusService.syncGuard(this)
+        BlockerHeartbeat.backupEnforce(this, force = true)
         setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, secondary = Ocean.DeepOrange, background = Ocean.Bg, surface = Ocean.Card)) { App() } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent) }
-    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true); if (Prefs.sessionRunning(this)) FocusService.start(this) }
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true); FocusService.syncGuard(this) }
     override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 }
 

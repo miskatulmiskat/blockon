@@ -92,7 +92,7 @@ object Features433 {
     fun onBoot(c: Context) {
         try { MorningReport.schedule(c) } catch (_: Exception) {}
         try { RevisionReminder.rescheduleAll(c) } catch (_: Exception) {}
-        try { FlipToFocus.sync(c) } catch (_: Exception) {}
+        try { FlipToFocus.setEnabled(c, false) } catch (_: Exception) {} // deleted feature
         try { StreakFreeze.maybeAutoFreeze(c) } catch (_: Exception) {}
         try { QuickFocusTileService.requestUpdate(c) } catch (_: Exception) {}
     }

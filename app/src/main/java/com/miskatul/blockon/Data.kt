@@ -2439,6 +2439,17 @@ object Perms {
     /** Switched on in Settings (the toggle), whether or not the
      *  service process is actually bound and ticking. */
     fun accessibility(c: Context): Boolean {
+        // Authoritative list first (EMUI sometimes returns the secure
+        // setting in a flattened form the split below would miss).
+        try {
+            val am = c.getSystemService(
+                android.view.accessibility.AccessibilityManager::class.java)
+            val list = am?.getEnabledAccessibilityServiceList(
+                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            if (list != null && list.any {
+                    it.resolveInfo.serviceInfo.packageName == c.packageName })
+                return true
+        } catch (_: Exception) {}
         val enabled = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return enabled.split(":").any {
             it.substringBefore("/").trim() == c.packageName

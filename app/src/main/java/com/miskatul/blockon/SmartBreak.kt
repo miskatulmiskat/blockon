@@ -199,7 +199,7 @@ object SmartBreak {
 }
 
 @Composable
-fun SmartBreakCard() {
+fun SmartBreakCard(guardedOff: (String, String, () -> Unit) -> Unit = { _, _, f -> f() }) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(SmartBreak.on(ctx)) }
     var mins by remember { mutableStateOf(SmartBreak.minutes(ctx)) }
@@ -218,8 +218,10 @@ fun SmartBreakCard() {
                   else "Off", 13, Ocean.Muted)
                 T("Rest 30 min screen-off", 12, Ocean.Muted)
             }
-            Switch(checked = on, onCheckedChange = {
-                on = it; SmartBreak.setOn(ctx, it)
+            Switch(checked = on, onCheckedChange = { v ->
+                if (v) { Prefs.cancelTurnOff(ctx, "smartBreak"); on = true; SmartBreak.setOn(ctx, true) }
+                else guardedOff("smartBreak", "Smart Break") {
+                    on = false; SmartBreak.setOn(ctx, false) }
             }, colors = SwitchDefaults.colors(
                 checkedThumbColor = Ocean.OnOrange,
                 checkedTrackColor = Ocean.Orange,

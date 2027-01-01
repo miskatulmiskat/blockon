@@ -125,11 +125,11 @@ import java.util.*
     val lockedToast = { toast(ctx, "Locked while routine / focus is running") }
     Spacer(Modifier.height(8.dp))
     T("Use", 13, Ocean.Muted, true); Spacer(Modifier.height(6.dp))
-    PresetDurationRow("Use", useMin, listOf(5, 10, 15, 30, 60), locked,
+    PresetDurationRow("Use", useMin, listOf(5, 10, 15, 30), locked,
         onLocked = lockedToast, onChange = onUse)
     Spacer(Modifier.height(10.dp))
     T("Pause", 13, Ocean.Muted, true); Spacer(Modifier.height(6.dp))
-    PresetDurationRow("Pause", pauseMin, listOf(5, 10, 15, 30, 60), locked,
+    PresetDurationRow("Pause", pauseMin, listOf(5, 10, 15, 30), locked,
         onLocked = lockedToast, onChange = onPause)
 }
 
@@ -533,7 +533,7 @@ fun routineDurationMin(r: Routine): Int =
             SectionTitle("Smart Break", Icons.Filled.SelfImprovement,
                 if (SmartBreak.on(ctx)) "${SmartBreak.minutes(ctx)} min" else "Off")
             if (SmartBreak.on(ctx)) PermWarning(listOf("accessibility", "overlay"))
-            CompactCard { SmartBreakCard() }
+            CompactCard { SmartBreakCard(::guardedOff) }
             // 3) Websites / Reels / 10-second pause — all directly
             // visible on Shield, nothing hidden behind "More".
             SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
@@ -617,21 +617,13 @@ fun routineDurationMin(r: Routine): Int =
                     }
                     Spacer(Modifier.height(6.dp))
                     if (reelsCycleOn) CycleRows(reelsUse, reelsPause, shieldLocked,
-                        onUse = { v ->
-                            if (v > reelsUse) guardedWeaken("reelsCycleUse", "Use") {
-                                reelsUse = v; Prefs.setInt(ctx, "reelsCycleUseMin", v) }
-                            else { reelsUse = v; Prefs.setInt(ctx, "reelsCycleUseMin", v) } },
-                        onPause = { v ->
-                            if (v < reelsPause) guardedWeaken("reelsCyclePause", "Pause") {
-                                reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) }
-                            else { reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) } })
+                        onUse = { v -> reelsUse = v; Prefs.setInt(ctx, "reelsCycleUseMin", v) },
+                        onPause = { v -> reelsPause = v; Prefs.setInt(ctx, "reelsCyclePauseMin", v) })
                     if (reelsCycleOn) Box(Modifier.fillMaxWidth().height(1.dp).background(Ocean.Border.copy(alpha = .6f)))
                     if (reelsCycleOn) BigTimeRow("Daily limit", reelsCap, shieldLocked,
                         presetsMin = listOf(30, 60, 120, 180)) { v ->
                         val nv = v.coerceAtLeast(1)
-                        if (nv > reelsCap) guardedWeaken("reelsCap", "Daily limit") {
-                            reelsCap = nv; Prefs.setInt(ctx, "reelsCycleCapMin", nv) }
-                        else { reelsCap = nv; Prefs.setInt(ctx, "reelsCycleCapMin", nv) }
+                        reelsCap = nv; Prefs.setInt(ctx, "reelsCycleCapMin", nv)
                     }
                 }
             }

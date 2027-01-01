@@ -614,9 +614,8 @@ import java.util.*
                 var taskVibrate by remember {
                     mutableStateOf(Prefs.getBool(ctx, "taskAlertVibrate", true)) }
                 val onCount = listOf(routine, done, haptics, taskSound, taskVibrate,
-                    MorningReport.isEnabled(ctx), RevisionReminder.isEnabled(ctx),
-                    FlipToFocus.isEnabled(ctx)).count { it }
-                SetHeader(Icons.Filled.Notifications, "Alerts", "$onCount of 8 on",
+                    MorningReport.isEnabled(ctx), RevisionReminder.isEnabled(ctx)).count { it }
+                SetHeader(Icons.Filled.Notifications, "Alerts", "$onCount of 7 on",
                     Ocean.Muted, open) { open = !open }
                 if (open) {
                     SetDivider()
@@ -629,7 +628,6 @@ import java.util.*
                     }
                     SetDivider(); MorningReportRow()
                     SetDivider(); RevisionReminderRow()
-                    SetDivider(); FlipToFocusRow()
                     SetDivider()
                     SetRow("Task alert sound") {
                         OceanSwitch(taskSound, "Task alert sound") {

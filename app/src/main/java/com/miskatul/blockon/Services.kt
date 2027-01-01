@@ -118,6 +118,14 @@ object BlockerHeartbeat {
         var fg = Apps.foregroundByUsage(c)
         if (fg.isEmpty()) fg = lastForeground
         if (fg.isEmpty() || fg == c.packageName) return
+        // Namaz lock holds even with accessibility dead.
+        if (Prayer.locked(c) && !CallGuard.isCallScreen(c, fg) &&
+            !fg.startsWith("com.android.systemui")) {
+            if (now - lastBackupAt >= 700) {
+                lastBackupAt = now; Prayer.showLock(c)
+            }
+            return
+        }
         // Short home locks first: Task 30s / Shower / 10s pause.
         // Home, recents, split panes and other apps relaunch the
         // lock screen; calls/keyboard/shade stay exempt. This is
@@ -178,6 +186,9 @@ object BlockerHeartbeat {
             // accessibility service; package blocking stops here).
             sleepFree -> null
             bagExempt -> null // Bag fully usable except Sleep (#28)
+            // Routine: Home/launcher and Recents block within 1s too,
+            // everything blocks like the other blockers.
+            routines.isNotEmpty() && Apps.isLauncher(c, fg) -> "routine"
             routines.any { it.apps.isEmpty() || fg in it.apps } -> "routine"
             else -> {
                 val limit = limits[fg]
@@ -226,6 +237,7 @@ object BlockerHeartbeat {
             (Prefs.nextRoutineStartInMs(c) in 0..180000L) ||
             Prefs.limits(c).isNotEmpty() ||
             Prefs.openLimits(c).isNotEmpty() ||
+            Prayer.locked(c) ||
             Prefs.getBool(c, "pauseOn") ||
             Prefs.getBool(c, "reelsBlock") ||
             Prefs.getBool(c, "adultShieldOn") ||
@@ -285,6 +297,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        BlockerHeartbeat.at = System.currentTimeMillis()
         // A session may have expired (or a Pomodoro phase ended) while the
         // service / phone was off. Timestamps in prefs decide, not uptime.
         try {
@@ -354,6 +367,15 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (!watchdogOn) return
+            BlockerHeartbeat.at = System.currentTimeMillis()
+            var nextDelay = 1000L
+            try { nextDelay = watchdogTick() } catch (_: Exception) {}
+            // NEVER die: an exception anywhere above must not kill
+            // the heartbeat (that silently stopped every blocker).
+            if (watchdogOn) handler.postDelayed(this, nextDelay)
+        }
+    }
+    private fun watchdogTick(): Long {
             BlockerHeartbeat.at = System.currentTimeMillis()
             try { SmartBreak.tick(this@BlockOnAccessibilityService, foreground) } catch (_: Exception) {}
             var delay = 200L
@@ -480,8 +502,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     lastFocusVerifyAt = System.currentTimeMillis(); checkWindows()
                 }
             }
-            if (watchdogOn) handler.postDelayed(this, delay)
-        }
+            return delay
     }
 
     private fun startWatchdog() {
@@ -599,6 +620,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        BlockerHeartbeat.at = System.currentTimeMillis()
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg.isEmpty()) return
@@ -1980,6 +2002,14 @@ class FocusService : Service() {
     private var lastLabel = ""
     private val tick = object : Runnable {
         override fun run() {
+            lastTickAt = System.currentTimeMillis()
+            try { tickBody() } catch (_: Exception) {
+                // Guard must never die silently from one bad tick.
+                handler.removeCallbacks(this)
+                handler.postDelayed(this, 1000L)
+            }
+        }
+        private fun tickBody() {
             lastTickAt = System.currentTimeMillis()
             Prefs.trackRoutines(this@FocusService)
             if (!Prefs.reconcileSession(this@FocusService)) {
