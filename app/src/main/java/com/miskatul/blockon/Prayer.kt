@@ -201,7 +201,7 @@ object Prayer {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                     Intent.FLAG_ACTIVITY_NO_ANIMATION))
         } catch (_: Exception) {
-            try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
+            // Cover stays up (tap returns); no FSI notification.
         }
     }
     fun confirmDone(c: Context) {

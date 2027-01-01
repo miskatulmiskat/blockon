@@ -133,6 +133,12 @@ object BlockerEngine {
         if (Prefs.ownForeground(c) && fg == c.packageName &&
             fgAge in 0..VERIFIED_MS) return true
         if (CallGuard.phoneCallActive(c)) return true
+        // v4.32 Home grace: launcher foreground inside the 1s
+        // window hides the cover; the return runnable brings
+        // the focus page back, app clicks block instantly.
+        if (homeGrace() && fg.isNotEmpty() && Apps.isLauncher(c, fg) &&
+            fgAge in 0..VERIFIED_MS && !Prefs.sleepLocked(c) &&
+            !Prefs.taskLockActive(c) && !Prayer.locked(c)) return true
         // Task/Namaz: Bag never hides the cover (no Bag row on
         // those lock pages, token cannot be earned there); only a
         // live call does. A token verified before the task/namaz
@@ -185,10 +191,10 @@ object BlockerEngine {
                 "eventsAge=${if (BlockerHeartbeat.lastEventAt == 0L) -1
                     else System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
         }
-        // Lock activity primary (v1.0.2); cover is only the
-        // delayed fallback if the activity does not resume.
+        // v4.32 legacy: the cover itself is the enforcement;
+        // the lock page launches on offender events / cover tap.
         if (hide) LockCover.hide(c)
-        else LockLauncher.launch(c, "tick")
+        else LockCover.show(c)
     }
 
     /** Mark Bag/call verified-safe. Own package and keyboard do

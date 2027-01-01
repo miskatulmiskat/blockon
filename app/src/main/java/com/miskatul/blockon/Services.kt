@@ -122,8 +122,14 @@ object BlockerHeartbeat {
      */
     fun backupEnforce(c: Context, force: Boolean = false) {
         Prefs.trackRoutines(c)
-        if (!force && !stale() && !eventsDead() &&
-            !BlockerEngine.strictLock(c)) return
+        // v4.32 legacy order: the accessibility service enforces
+        // while it is alive; this backup only takes over when its
+        // heartbeat/events are dead. Force-calling it every guard
+        // tick (v4.53+) made two enforcers fight over the cover.
+        if (!stale() && !eventsDead()) {
+            Reminder.active(c)?.let { Reminder.maybeShow(c, it) }
+            return
+        }
         if (!guardNeeded(c)) return
         val now = System.currentTimeMillis()
         val strict = BlockerEngine.strictLock(c)
@@ -136,15 +142,25 @@ object BlockerHeartbeat {
         if (fg.isNotEmpty()) BlockerEngine.noteForeground(c, fg)
 
         fun launch(key: String, intent: Intent) {
-            // Lock activity is primary; cover is delayed fallback
-            // inside LockLauncher's resume verification.
-            if (key == lastBackupKey && now - lastBackupAt < 900) return
+            // v4.32 legacy order: cover VISIBLE first, then the
+            // lock activity. A visible application overlay is the
+            // background-activity-launch exemption EMUI honours;
+            // launching first (v1.0.2) was swallowed and only a
+            // notification appeared over the offender app.
+            if (key == lastBackupKey && now - lastBackupAt < 700) return
             lastBackupAt = now; lastBackupKey = key
-            val reason = intent.getStringExtra("reason")
-            if (reason != null && !strict)
-                LockLauncher.launchBlock(c, "backup:$key", reason,
-                    intent.getStringExtra("key") ?: fg)
-            else LockLauncher.launch(c, "backup:$key", fg)
+            LockCover.show(c)
+            BlockerEngine.log(c, "LEGACY-BACKUP key=$key fg=$fg cover=${LockCover.state()}")
+            try {
+                c.startActivity(intent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            } catch (e: Exception) {
+                BlockerEngine.log(c, "LEGACY-BACKUP-FAILED ${e.javaClass.simpleName}")
+            }
         }
         fun hardIntent(offender: String): Intent = when {
             Prefs.taskLockActive(c) -> Intent(c, TaskAlertActivity::class.java)
@@ -186,7 +202,14 @@ object BlockerHeartbeat {
             // offender branch below, Bag included (no token).
             if (fg.isNotEmpty() && (Apps.isLauncher(c, fg) ||
                     fg.startsWith("com.android.systemui"))) {
-                // No Home grace (v1.0.2): lock page returns at once.
+                // v4.32 Home grace: Home stays 1s (cover hidden,
+                // pill visible), then the focus page returns. Any
+                // app click inside the second blocks instantly via
+                // the launcher click guard. Sleep/Task/Namaz: no
+                // grace, cover + page at once.
+                if (Apps.isLauncher(c, fg) && BlockerEngine.homeGrace() &&
+                    !Prefs.sleepLocked(c) && !Prefs.taskLockActive(c) &&
+                    !Prayer.locked(c)) { LockCover.hide(c); return }
                 Prefs.clearBagLaunch(c)
                 launch("home:$fg", hardIntent(fg))
                 return
@@ -294,19 +317,17 @@ object BlockerHeartbeat {
 
 
 /**
- * PRIMARY enforcement (v1.0.2): the lock ACTIVITY, launched the
- * instant an accessibility event / guard tick sees an offender.
- * The overlay cover is only a delayed fallback if the activity
- * did not resume (EMUI background-launch swallow) — v1.0.0/1.0.1
- * made the cover primary and on the user's phone it attached
- * late/never, so YouTube stayed usable under a "Tap to return"
- * sheet. Every launch + resume check is logged for diagnostics:
- * LOCK-LAUNCH -> LOCK-RESUMED proves it worked;
- * LOCK-NOT-RESUMED proves EMUI swallowed the launch, and then
- * the full-screen-intent notification + cover fire as fallback.
+ * Lock-page launcher, v4.32 legacy order restored (v1.0.3):
+ * the pre-attached application-overlay cover goes VISIBLE first,
+ * then the lock activity launches. The visible overlay is what
+ * exempts the launch from Android/EMUI background-activity
+ * restrictions; v1.0.2 launched the activity first, EMUI
+ * swallowed it, and only a full-screen-intent notification
+ * appeared over YouTube. No resume-verification, no FSI spam:
+ * if a launch is ever swallowed, the cover itself stays up
+ * (tap returns), exactly as in the version that worked.
  */
 object LockLauncher {
-    private val handler = Handler(Looper.getMainLooper())
     @Volatile private var lastLaunchAt = 0L
     @Volatile private var lastKey = ""
     @Volatile var launches = 0
@@ -335,181 +356,111 @@ object LockLauncher {
         Intent.FLAG_ACTIVITY_NEW_TASK or
             Intent.FLAG_ACTIVITY_CLEAR_TOP or
             Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
             Intent.FLAG_ACTIVITY_NO_ANIMATION)
 
-    /** Launch the live hard-lock page NOW. Throttled only against
-     *  relaunching the same page for the same offender inside
-     *  800ms; a new offender or [force] launches instantly. */
+    /** Cover first, then the live hard-lock page (v4.32 order).
+     *  Throttle matches the old showBlock/relaunch values. */
     fun launch(c: Context, source: String,
                offender: String = BlockerHeartbeat.lastForeground,
                force: Boolean = false): Boolean {
-        if (Prefs.ownForeground(c)) return false
+        LockCover.show(c)
         val key = "${BlockerEngine.hardLockName(c)}:$offender"
         val now = System.currentTimeMillis()
-        if (!force && key == lastKey && now - lastLaunchAt < 800) return false
+        if (!force && key == lastKey && now - lastLaunchAt < 150) return false
+        if (force && key == lastKey && now - lastLaunchAt < 80) return false
         lastKey = key; lastLaunchAt = now; launches++
-        BlockerEngine.noteShow()
-        BlockerEngine.log(c, "LOCK-LAUNCH src=$source hard=${BlockerEngine.hardLockName(c)} fg=$offender")
-        try { c.startActivity(flags(hardIntent(c, offender))) }
+        BlockerEngine.log(c, "LEGACY-LAUNCH src=$source hard=${BlockerEngine.hardLockName(c)} fg=$offender cover=${LockCover.state()}")
+        return try { c.startActivity(flags(hardIntent(c, offender))); true }
         catch (e: Exception) {
-            BlockerEngine.log(c, "LOCK-LAUNCH-FAILED ${e.javaClass.simpleName}")
-            try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
-            return false
-        }
-        verifyResumed(c, source)
-        return true
-    }
-
-    /** Candidate hard block (limit/Reels/scoped routine/pause):
-     *  same instant activity launch, no cover first. */
-    fun launchBlock(c: Context, source: String, reason: String,
-                    key: String, force: Boolean = false): Boolean {
-        if (Prefs.ownForeground(c)) return false
-        val k = "$reason:$key"
-        val now = System.currentTimeMillis()
-        if (!force && k == lastKey && now - lastLaunchAt < 800) return false
-        lastKey = k; lastLaunchAt = now; launches++
-        BlockerEngine.noteShow()
-        BlockerEngine.log(c, "LOCK-LAUNCH src=$source reason=$reason fg=$key")
-        return try {
-            c.startActivity(flags(Intent(c, BlockActivity::class.java)
-                .putExtra("reason", reason).putExtra("key", key)))
-            verifyResumed(c, source)
-            true
-        } catch (e: Exception) {
-            BlockerEngine.log(c, "LOCK-LAUNCH-FAILED ${e.javaClass.simpleName}")
-            try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
+            BlockerEngine.log(c, "LEGACY-LAUNCH-FAILED ${e.javaClass.simpleName}")
             false
         }
     }
 
-    /** 450ms after launch: did the lock page actually resume?
-     *  If not (and no verified Bag/call surface), EMUI swallowed
-     *  the background launch — fire the BAL-exempt full-screen
-     *  intent and only then raise the overlay cover fallback. */
-    private fun verifyResumed(c: Context, source: String) {
-        val app = c.applicationContext
-        handler.postDelayed({
-            if (Prefs.ownForeground(app)) return@postDelayed
-            if (BlockerEngine.strictLock(app) && BlockerEngine.mayHide(app))
-                return@postDelayed
-            if (!BlockerEngine.strictLock(app) &&
-                BlockerHeartbeat.lastForeground == app.packageName)
-                return@postDelayed
-            BlockerEngine.log(app, "LOCK-NOT-RESUMED src=$source " +
-                "fg=${BlockerHeartbeat.lastForeground} cover=${LockCover.state()}")
-            try { Notify.fullScreenBlock(app) } catch (_: Exception) {}
-            LockCover.showFallback(app)
-        }, 450)
+    /** Candidate hard block (limit/Reels/scoped routine/pause):
+     *  same legacy cover-first order. */
+    fun launchBlock(c: Context, source: String, reason: String,
+                    key: String, force: Boolean = false): Boolean {
+        LockCover.show(c)
+        val k = "$reason:$key"
+        val now = System.currentTimeMillis()
+        if (!force && k == lastKey && now - lastLaunchAt < 150) return false
+        if (force && k == lastKey && now - lastLaunchAt < 80) return false
+        lastKey = k; lastLaunchAt = now; launches++
+        BlockerEngine.log(c, "LEGACY-LAUNCH src=$source reason=$reason fg=$key cover=${LockCover.state()}")
+        return try {
+            c.startActivity(flags(Intent(c, BlockActivity::class.java)
+                .putExtra("reason", reason).putExtra("key", key)))
+            true
+        } catch (e: Exception) {
+            BlockerEngine.log(c, "LEGACY-LAUNCH-FAILED ${e.javaClass.simpleName}")
+            false
+        }
     }
 }
 
 /**
- * Shared full-screen lock cover (overlay). ROOT-CAUSE FIX: the cover
- * used to live inside BlockOnAccessibilityService, so when EMUI
- * froze/killed that service the cover died with it and the backup
- * guard was left with startActivity only — which EMUI blocks from
- * the background (separate "pop-up while running in background"
- * permission), so offenders (Proton VPN) stayed open freely.
- * Now ANY guard (accessibility, FocusService backup, floating
- * pill) can show/hide the same pre-attached cover: a visibility
- * flip, no activity launch needed, instant and smooth. Tap
- * returns to the right lock screen. If overlay permission is off,
- * a throttled full-screen-intent notification is the fallback
- * launch path (BAL-exempt), never a silent no-op.
+ * Full-screen lock cover, v4.32 legacy mechanism restored
+ * (v1.0.3): a TYPE_APPLICATION_OVERLAY TextView pre-attached
+ * (GONE) as soon as a lock runs, shown/hidden by visibility
+ * flip only. The v4.53+ TYPE_ACCESSIBILITY_OVERLAY shared
+ * cover attached late/never on the user's EMUI phone
+ * (diagnostics: COVER-ADDED type=2032 attached=false,
+ * visible=false while YouTube ran), and detaching/re-adding
+ * it on ticks kept it from ever appearing. This version never
+ * detaches while a lock runs, never gates hide on a verified-
+ * safe guess, and its visible overlay exempts the lock-page
+ * launch that follows it. Needs "Display over other apps";
+ * without it the permission warning shows (never silent).
  */
 object LockCover {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var view: TextView? = null
-    @Volatile private var lastFsiAt = 0L
-    /** Desired visibility, owned here. v1.0.1 root-cause fix:
-     *  prepare() used to detach+re-add any view that was not yet
-     *  attached — but isAttachedToWindow is false right after
-     *  addView until WindowManager attaches it, and ticks run
-     *  every 200-250ms from two services, so the cover was
-     *  removed and re-added (GONE) before it could ever attach:
-     *  diagnostics showed COVER-ADDED attached=false x3 in 1s
-     *  and TICK SHOW cover visible=false while YouTube ran.
-     *  Now an attach-pending view is left alone, desiredVisible
-     *  is applied on attach, and show() falls back to launching
-     *  the lock page whenever the cover is not actually visible. */
     @Volatile private var desiredVisible = false
-    @Volatile private var addedAt = 0L
     @Volatile private var wmContext: Context? = null
-    /** Live accessibility service: its TYPE_ACCESSIBILITY_OVERLAY
-     *  window needs NO "Display over other apps" permission and
-     *  sits above every app — the old TYPE_APPLICATION_OVERLAY
-     *  cover silently did not exist when overlay permission was
-     *  off/revoked, leaving only BAL-blocked activity launches. */
     @Volatile var a11y: BlockOnAccessibilityService? = null
     fun state(): String {
         val tv = view ?: return "none desired=$desiredVisible"
-        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} desired=$desiredVisible a11y=${a11y != null}"
+        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} desired=$desiredVisible"
     }
     private fun detach(c: Context) {
         val tv = view ?: return
-        view = null; addedAt = 0L
-        // Remove through the SAME context that added the window
-        // (accessibility service vs app): removing via a different
-        // context can silently fail and leak a dead window.
+        view = null
         val ctx = wmContext ?: c.applicationContext
         wmContext = null
         try { ctx.getSystemService(WindowManager::class.java)
             ?.removeView(tv) } catch (_: Exception) {}
     }
+    /** Pre-attach hidden (v4.32 prepareLockOverlay): showing on
+     *  Home/offender is then an instant visibility flip. */
     fun prepare(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { prepare(c) }; return
         }
         val existing = view
         if (existing != null) {
-            if (existing.isAttachedToWindow) {
-                existing.visibility =
-                    if (desiredVisible) View.VISIBLE else View.GONE
-                return
-            }
-            // Attach-pending is NORMAL right after addView: leave
-            // it alone. Only a view still unattached after 2s is
-            // a true EMUI detach (cache clear, permission flip)
-            // worth removing and re-adding.
-            if (System.currentTimeMillis() - addedAt < 2000) return
-            BlockerEngine.log(c, "COVER-DETACHED-RETRY")
-            detach(c)
+            if (!Settings.canDrawOverlays(c)) detach(c)
+            return
         }
         if (!BlockerHeartbeat.guardNeeded(c)) return
-        val svc = a11y
-        if (svc == null && !Settings.canDrawOverlays(c)) return
+        if (!Settings.canDrawOverlays(c)) return
         try {
-            val app = c.applicationContext
-            val tv = TextView(app).apply {
+            val ctx: Context = a11y ?: c.applicationContext
+            val tv = TextView(ctx).apply {
                 text = "BlockOn\n\nFocus mode on\nTap to return"
                 gravity = Gravity.CENTER
                 textSize = 24f
                 setTextColor(Ocean.Text.toArgb())
                 setBackgroundColor(Ocean.Bg.toArgb())
                 visibility = if (desiredVisible) View.VISIBLE else View.GONE
-                addOnAttachStateChangeListener(
-                    object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) {
-                            v.visibility =
-                                if (desiredVisible) View.VISIBLE else View.GONE
-                            BlockerEngine.log(app,
-                                "COVER-ATTACHED visible=${v.visibility == View.VISIBLE}")
-                        }
-                        override fun onViewDetachedFromWindow(v: View) {
-                            BlockerEngine.log(app, "COVER-DETACHED")
-                        }
-                    })
                 setOnTouchListener { _, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                        returnToLock(app)
-                    }
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN)
+                        LockLauncher.launch(ctx, "cover-tap", force = true)
                     true
                 }
             }
-            val type = if (svc != null)
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-            else if (Build.VERSION.SDK_INT >= 26)
+            val type = if (Build.VERSION.SDK_INT >= 26)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
             val lp = WindowManager.LayoutParams(
@@ -520,57 +471,30 @@ object LockCover {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.OPAQUE)
             lp.gravity = Gravity.CENTER
-            val wmCtx: Context = svc ?: app
-            wmCtx.getSystemService(WindowManager::class.java)?.addView(tv, lp)
-            view = tv; wmContext = wmCtx
-            addedAt = System.currentTimeMillis()
-            BlockerEngine.log(c, "COVER-ADDED type=$type desired=$desiredVisible")
+            ctx.getSystemService(WindowManager::class.java)?.addView(tv, lp)
+            view = tv; wmContext = ctx
+            BlockerEngine.log(c, "LEGACY-COVER-ADDED type=$type desired=$desiredVisible")
         } catch (e: Exception) {
             view = null
-            BlockerEngine.log(c, "COVER-ADD-FAILED ${e.javaClass.simpleName}")
+            BlockerEngine.log(c, "LEGACY-COVER-FAILED ${e.javaClass.simpleName}")
         }
     }
-    /** v1.0.2: cover is NOT primary. A strict lock launches its
-     *  lock activity instantly; the cover only appears via
-     *  [showFallback] if that activity did not resume. */
+    /** Visibility flip only (v4.32 showLockOverlay). */
     fun show(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { show(c) }; return
         }
         desiredVisible = true
         prepare(c)
-        if (BlockerEngine.strictLock(c)) {
-            LockLauncher.launch(c, "cover-show")
-            return
-        }
-        showFallback(c)
+        view?.visibility = View.VISIBLE
     }
-    /** Overlay cover itself — delayed fallback only. */
-    fun showFallback(c: Context) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { showFallback(c) }; return
-        }
-        if (Prefs.ownForeground(c)) return
-        if (BlockerEngine.strictLock(c) && BlockerEngine.mayHide(c)) return
-        BlockerEngine.noteShow()
-        desiredVisible = true
-        prepare(c)
-        val tv = view
-        if (tv != null) {
-            tv.visibility = View.VISIBLE
-            if (tv.isAttachedToWindow) { tv.bringToFront(); return }
-        }
-        val now = System.currentTimeMillis()
-        if (now - lastFsiAt < 1500) return
-        lastFsiAt = now
-        BlockerEngine.log(c, "COVER-NOT-VISIBLE overlay=${Settings.canDrawOverlays(c)} a11y=${a11y != null} cover=${state()}")
-        try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
-    }
+    fun showFallback(c: Context) = show(c)
+    /** Keep attached hidden while a lock runs (v4.32
+     *  hideLockOverlay) so the next show is instant. */
     fun hide(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { hide(c) }; return
         }
-        if (!BlockerEngine.mayHide(c)) return
         desiredVisible = false
         val tv = view ?: return
         if (BlockerHeartbeat.guardNeeded(c)) tv.visibility = View.GONE
@@ -580,12 +504,8 @@ object LockCover {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { remove(c) }; return
         }
-        if (!BlockerEngine.mayHide(c)) return
         desiredVisible = false
         detach(c)
-    }
-    private fun returnToLock(c: Context) {
-        LockLauncher.launch(c, "cover-tap", force = true)
     }
 }
 
@@ -628,19 +548,22 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  focus page returns. Any app click/long-press or escape surface
      *  during the grace supersedes it instantly (see event handler). */
     private fun scheduleHomeReturn() {
-        // v1.0.2: NO Home grace. The 1s window was the escape
-        // hatch on EMUI (tap raced the return, click events often
-        // never arrived). Lock activity launches instantly.
-        homeGraceUntil = 0L
+        // v4.32 legacy: Home gets a 1s grace (cover hidden, pill
+        // visible), then the focus page returns. Any app click
+        // during the grace blocks instantly (click guard below).
+        if (homeGraceUntil > System.currentTimeMillis()) return
+        homeGraceUntil = System.currentTimeMillis() + 1000
         handler.removeCallbacks(homeReturnRunnable)
-        if (BlockerEngine.strictLock(this)) returnToHardLock()
+        handler.postDelayed(homeReturnRunnable, 1000)
         FloatingTimerService.sync(this)
+        handler.postDelayed({ FloatingTimerService.sync(this) }, 180)
     }
     private fun cancelHomeGrace() {
         homeGraceUntil = 0L
         handler.removeCallbacks(homeReturnRunnable)
     }
-    private fun inHomeGrace(): Boolean = false // v1.0.2: no grace
+    private fun inHomeGrace(): Boolean =
+        System.currentTimeMillis() < homeGraceUntil && !sleepLocked()
 
     // Apps where a selected Shorts/Reels/Clips surface is meaningful.
     private val reelsApps = setOf(
@@ -1007,7 +930,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
             !Apps.isSessionTransientSafe(pkg) &&
             !(pkg.startsWith("com.android.systemui") && !isRecents(pkg, cls)) &&
             !(Apps.isBagExempt(this, pkg, bag) && !sleepLocked() &&
-                !Prefs.taskLockActive(this) && !Prayer.locked(this))) {
+                !Prefs.taskLockActive(this) && !Prayer.locked(this)) &&
+            // v4.32: plain Focus Home goes through the 1s grace
+            // branch below, not the instant offender path.
+            !(Apps.isLauncher(this, pkg) && sessionBlocking() &&
+                !sleepLocked() && !Prefs.taskLockActive(this) &&
+                !Prayer.locked(this) &&
+                Prefs.routinesActiveNow(this).none { it.apps.isEmpty() })) {
             foreground = pkg
             if (isEscapeSurface(pkg, cls))
                 try { performGlobalAction(GLOBAL_ACTION_BACK) } catch (_: Exception) {}
@@ -1282,7 +1211,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         { foreground = pkg; showLockOverlay()
                           scheduleHomeReturn() }
                     sessionBlocking() && !Prefs.dailyEmergencyUnlocked(this) ->
-                        { foreground = pkg; scheduleHomeReturn() }
+                        { foreground = pkg; hideLockOverlay(); scheduleHomeReturn() }
                     Prefs.routinesActiveNow(this).any { it.apps.isEmpty() } -> {
                         foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true)
@@ -2252,7 +2181,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
         BlockerEngine.noteForeground(this, fg)
         if ((Apps.isLauncher(this, fg) ||
                 fg.startsWith("com.android.systemui")) && !sleepLocked()) {
-            if (BlockerEngine.homeGrace()) { scheduleHomeReturn(); return }
+            if (BlockerEngine.homeGrace() && Apps.isLauncher(this, fg) &&
+                !Prefs.taskLockActive(this) && !Prayer.locked(this)) {
+                hideLockOverlay(); scheduleHomeReturn(); return
+            }
             foreground = fg; showLockOverlay(); relaunchSession(); return
         }
         val allowed = fg == packageName || CallGuard.isCallScreen(this, fg) ||
@@ -2324,8 +2256,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (force && k == lastBlockKey && now - lastBlockAt < 80) return
         lastBlockKey = k; lastBlockAt = now
         BlockAttempts.recordBlockAttempt(this, key, reason)
-        // Lock activity primary (v1.0.2); cover only if it does
-        // not resume (LockLauncher verification).
+        // v4.32 legacy order inside LockLauncher: cover VISIBLE
+        // first, then the lock activity launch.
         if (BlockerEngine.strictLock(this))
             LockLauncher.launch(this, "showBlock:$reason", key, force = force)
         else
