@@ -597,8 +597,12 @@ class BlockActivity : ComponentActivity() {
             if (progress > 0f) Box(Modifier.fillMaxHeight()
                 .fillMaxWidth(progress).align(Alignment.CenterStart)
                 .background(Ocean.Orange.copy(alpha = .35f)))
-            Icon(Icons.Filled.Key, "Emergency key", tint = Ocean.Muted,
-                modifier = Modifier.size(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Key, "Emergency key", tint = Ocean.Orange,
+                    modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                T("Hold 3s · Emergency 20 min", 13, Ocean.Text, true)
+            }
         }
     }
     Spacer(Modifier.height(6.dp))
