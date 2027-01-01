@@ -284,9 +284,11 @@ class PrayerLockActivity : ComponentActivity() {
         }
     }
     override fun onResume() {
-        super.onResume()
+        super.onResume(); Prefs.setOwnForeground(this, true)
+        BlockerEngine.log(this, "LOCK-RESUMED PrayerLockActivity")
         if (!Prayer.locked(this)) finish()
     }
+    override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 }
 
 @Composable

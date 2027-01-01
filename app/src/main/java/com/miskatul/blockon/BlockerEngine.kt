@@ -105,6 +105,7 @@ object BlockerEngine {
         System.currentTimeMillis() - homeSinceAt >= 1000L
     @Volatile var lastShowAt: Long = 0L
     @Volatile var verifiedPkg: String = ""
+    @Volatile private var lastHideRefusedAt = 0L
     fun noteShow() { lastShowAt = System.currentTimeMillis() }
 
     /** Gate for every cover hide. Strict: hide ONLY when BlockOn's
@@ -148,9 +149,12 @@ object BlockerEngine {
         // Honest ages: fgAge is the foreground's age; verifiedAge
         // is -1 when nothing was ever verified (at==0 used to log
         // a ~1.8e12ms epoch age and mislead the diagnosis).
-        if (!ok) log(c, "HIDE-REFUSED fg=$fg " +
+        if (!ok && System.currentTimeMillis() - lastHideRefusedAt > 5000) {
+            lastHideRefusedAt = System.currentTimeMillis()
+            log(c, "HIDE-REFUSED fg=$fg " +
             "fgAge=${if (BlockerHeartbeat.lastForegroundAt == 0L) -1 else fgAge}ms " +
             "verified=$verifiedPkg verifiedAge=${if (at == 0L) -1 else age}ms")
+        }
         return ok
     }
 
@@ -181,7 +185,10 @@ object BlockerEngine {
                 "eventsAge=${if (BlockerHeartbeat.lastEventAt == 0L) -1
                     else System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
         }
-        if (hide) LockCover.hide(c) else LockCover.show(c)
+        // Lock activity primary (v1.0.2); cover is only the
+        // delayed fallback if the activity does not resume.
+        if (hide) LockCover.hide(c)
+        else LockLauncher.launch(c, "tick")
     }
 
     /** Mark Bag/call verified-safe. Own package and keyboard do
@@ -211,7 +218,7 @@ object BlockerEngine {
         try {
             val p = c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             val lines = (p.getString(KEY, "") ?: "").split("\n")
-                .filter { it.isNotEmpty() }.takeLast(49)
+                .filter { it.isNotEmpty() }.takeLast(79)
             val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
                 .format(java.util.Date(now))
             p.edit().putString(KEY,

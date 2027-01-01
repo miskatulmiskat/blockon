@@ -145,7 +145,8 @@ class BlockActivity : ComponentActivity() {
         finish()
     }
 
-    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true) }
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true)
+        BlockerEngine.log(this, "LOCK-RESUMED BlockActivity reason=${blockReason.value}") }
     override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 
     override fun onCreate(savedInstanceState: Bundle?) {

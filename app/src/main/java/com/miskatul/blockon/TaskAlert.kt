@@ -347,6 +347,9 @@ class TaskAlertReceiver : BroadcastReceiver() {
  * repeat; Back on a lock task is held.
  */
 class TaskAlertActivity : ComponentActivity() {
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true)
+        BlockerEngine.log(this, "LOCK-RESUMED TaskAlertActivity") }
+    override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
