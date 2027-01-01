@@ -407,6 +407,7 @@ import java.util.*
     var refreshTick by remember { mutableStateOf(0) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var restoredDialog by remember { mutableStateOf(false) }
+    var showDiag by remember { mutableStateOf(false) }
     val undoFile = remember { java.io.File(ctx.filesDir, "backup-undo.json") }
     var hasUndo by remember { mutableStateOf(undoFile.exists()) }
     fun doUndo() {
@@ -715,6 +716,12 @@ import java.util.*
                         modifier = Modifier.size(22.dp))
                 }
                 SetDivider()
+                SetRow("Blocker diagnostics", "Last blocker decisions",
+                    onClick = { showDiag = true }) {
+                    Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(22.dp))
+                }
+                SetDivider()
                 SetRow("Support BlockOn", "Free for everyone. No ads.",
                     onClick = { onPage("Support") }) {
                     Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Orange,
@@ -748,6 +755,11 @@ import java.util.*
         text = { T("Undo brings back your previous data.", 14, Ocean.Muted) },
         confirmButton = { PrimaryBtn("Done") { restoredDialog = false } },
         dismissButton = { GhostBtn("Undo") { restoredDialog = false; doUndo() } })
+    if (showDiag) AlertDialog(
+        onDismissRequest = { showDiag = false }, containerColor = Ocean.Card,
+        title = { T("Blocker diagnostics", 20, Ocean.Text, true) },
+        text = { T(BlockerEngine.diagnostics(ctx).ifEmpty { "No decisions logged yet." }, 12, Ocean.Muted) },
+        confirmButton = { PrimaryBtn("Done") { showDiag = false } })
     if (showPin != null) PinSheet(showPin!!, onDone = { showPin = null; bump() })
 }
 

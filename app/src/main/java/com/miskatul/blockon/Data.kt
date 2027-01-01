@@ -499,11 +499,16 @@ object Prefs {
         if (getStr(c, "unifiedKeyDay") == today) return false // max 1/day
         val left = emergencyKeysLeft(c)
         if (left <= 0) return false
+        // Session-bound: the window frees ONLY the Focus session
+        // running right now. No session, no key. A later session
+        // never inherits the window.
+        if (!sessionBlockingNow(c)) return false
+        val bound = sessionEndStored(c).takeIf { it > System.currentTimeMillis() } ?: -2L
         val until = System.currentTimeMillis() + 15 * 60000L
         return p(c).edit().putString("emergencyWeek", emergencyWeekKey())
             .putInt("emergencyUsed", 2 - left + 1)
             .putString("unifiedKeyDay", today)
-            .putLong("sleepEmergencyUntilMs", until)
+            .putLong("emergencyBoundEndMs", bound)
             .putLong("dailyEmergencyUntilMs", until)
             .commit()
     }
@@ -514,10 +519,20 @@ object Prefs {
      *  the stored until timestamp is preserved across the change. */
     fun dailyEmergencyLeft(c: Context): Int = emergencyKeysLeft(c)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
-    fun dailyEmergencyUnlocked(c: Context) =
-        dailyEmergencyUntil(c) > System.currentTimeMillis() &&
-            (sessionEndStored(c) > System.currentTimeMillis() ||
-                studyFocusBlocking(c))
+    fun dailyEmergencyUnlocked(c: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (dailyEmergencyUntil(c) <= now) return false
+        val bound = getLong(c, "emergencyBoundEndMs")
+        if (bound == 0L) {
+            // Legacy window from an old version: never honoured,
+            // cleared on sight so it cannot unlock a new session.
+            p(c).edit().remove("dailyEmergencyUntilMs")
+                .remove("sleepEmergencyUntilMs").apply()
+            return false
+        }
+        return if (bound > 0) bound == sessionEndStored(c) && bound > now
+        else studyFocusBlocking(c) && sessionEndStored(c) <= now
+    }
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
     /** Uninstall protection is armed: any lock, routine, or an
@@ -2032,19 +2047,9 @@ object Apps {
         if (pkg.isEmpty() && now - fgWideAt >= 2000) {
             fgWideAt = now
             pkg = scan(now - 2 * 3600000L)
-            if (pkg.isEmpty()) {
-                // Last resort: most recently used app today.
-                try {
-                    val cal = Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                    }
-                    pkg = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY,
-                        cal.timeInMillis, now)
-                        .filter { it.packageName != c.packageName }
-                        .maxByOrNull { it.lastTimeUsed }?.packageName ?: ""
-                } catch (_: Exception) {}
-            }
+            // No "most recently used today" guess: a stale Bag app
+            // guessed as foreground masked real offenders (video
+            // bug). Unknown foreground stays unknown -> fail-closed.
         }
         fgCachePkg = pkg; fgCacheAt = now
         return pkg
