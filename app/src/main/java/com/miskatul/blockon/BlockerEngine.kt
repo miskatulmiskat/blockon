@@ -3,7 +3,7 @@ package com.miskatul.blockon
 import android.content.Context
 
 /**
- * THE single blocker decision point (v4.56 rebuild).
+ * THE single blocker decision point (v1.0.0 rewrite).
  *
  * Why: v4.49–v4.55 grew four enforcers (accessibility events,
  * watchdog, UsageStats backup, FocusService guard) that each
@@ -12,8 +12,9 @@ import android.content.Context
  * Patching that race never converged, so every show/hide now
  * funnels through here:
  *
- *  - Strict lock (Focus/Study/Sleep/Task/Namaz/SmartBreak rest/
- *    block-all routine): cover is ON by default.
+ *  - Strict lock (Focus/Study/Sleep/all-apps Routine/Task/Namaz):
+ *    cover is ON by default. App limit/Reels/scoped Routine are
+ *    candidate hard blocks; Habit/Break/Website/Adult remind.
  *  - Cover hides ONLY for a foreground verified within
  *    [VERIFIED_MS] as own app / Bag / call / keyboard.
  *  - SystemUI (Home shade, Recents) is NEVER safe and never
@@ -57,15 +58,30 @@ object BlockerEngine {
         return Cover.SHOW to "offender:${i.fg}"
     }
 
-    /** Strict = cover-default-ON HARD blockers only (clean model):
-     *  Focus and Routine. App limit and Reels are candidate-reason
-     *  hard blocks. Namaz/Task/Habit/Break/Website/Adult are
-     *  full-screen reminders (Reminder), never strict — their
-     *  enforcer branches were what tangled the cover show/hide. */
+    /** Strict = cover-default-ON HARD blockers (v1.0.0 model):
+     *  Focus, Sleep, all-apps Routine, Task (Lock-on) and Namaz.
+     *  App limit, Reels and a scoped Routine (selected apps only)
+     *  are candidate hard blocks for their own packages — a scoped
+     *  routine must not cover apps outside its scope. Habit,
+     *  Smart Break, Website and Adult are full-screen reminders
+     *  (Reminder), never strict. Emergency key frees ONLY the
+     *  Focus session it was spent in, never Task/Namaz/Routine. */
     fun strictLock(c: Context): Boolean =
         (Prefs.sessionBlockingNow(c) && !Prefs.dailyEmergencyUnlocked(c)) ||
             Prefs.sleepLocked(c) ||
-            Prefs.routinesActiveNow(c).isNotEmpty()
+            Prefs.taskLockActive(c) ||
+            Prayer.locked(c) ||
+            Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }
+
+    /** Which hard lock is live, for diagnostics / lock-page choice. */
+    fun hardLockName(c: Context): String? = when {
+        Prefs.taskLockActive(c) -> "task"
+        Prayer.locked(c) -> "namaz"
+        Prefs.sleepLocked(c) -> "sleep"
+        Prefs.sessionBlockingNow(c) && !Prefs.dailyEmergencyUnlocked(c) -> "focus"
+        Prefs.routinesActiveNow(c).any { it.apps.isEmpty() } -> "routine"
+        else -> null
+    }
 
     /** Offender latch: last time the cover was shown for a block.
      *  A verified-safe stamp from BEFORE that show must never hide
@@ -110,6 +126,12 @@ object BlockerEngine {
         // YouTube in the screen recordings).
         if (Prefs.ownForeground(c) && fg == c.packageName) return true
         if (CallGuard.phoneCallActive(c)) return true
+        // Task/Namaz: Bag never hides the cover (no Bag row on
+        // those lock pages, token cannot be earned there); only a
+        // live call does. A token verified before the task/namaz
+        // lock started must not carry into it.
+        if ((Prefs.taskLockActive(c) || Prayer.locked(c)) &&
+            !CallGuard.isCallScreen(c, fg)) return false
         val at = BlockerHeartbeat.lastVerifiedSafeAt
         val age = System.currentTimeMillis() - at
         // Verified Bag/call must BE the current foreground, fresh.
@@ -128,13 +150,21 @@ object BlockerEngine {
      *  detector fires, the cover comes back within one tick and
      *  STAYS. Home is never visible beyond that tick. */
     @Volatile private var lastTickDecision = ""
+    @Volatile private var wasStrict = false
     fun tick(c: Context) {
-        if (!strictLock(c)) return
+        if (!strictLock(c)) {
+            // Lock just ended: the one owner lifts its own cover
+            // once. Candidate covers (limit/Reels/pause) are not
+            // touched on later ticks.
+            if (wasStrict) { wasStrict = false; LockCover.hide(c) }
+            return
+        }
+        wasStrict = true
         val hide = mayHide(c)
         val decision = if (hide) "HIDE" else "SHOW"
         if (decision != lastTickDecision) {
             lastTickDecision = decision
-            log(c, "TICK $decision fg=${BlockerHeartbeat.lastForeground} " +
+            log(c, "TICK $decision hard=${hardLockName(c)} fg=${BlockerHeartbeat.lastForeground} " +
                 "overlay=${android.provider.Settings.canDrawOverlays(c)} " +
                 "cover=${LockCover.state()} " +
                 "eventsAge=${System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
@@ -148,7 +178,8 @@ object BlockerEngine {
     fun markVerifiedSafe(c: Context, pkg: String) {
         if (pkg.isEmpty() || pkg == c.packageName ||
             pkg.startsWith("com.android.systemui")) return
-        val bag = Apps.isBagExempt(c, pkg) && !Prefs.sleepLocked(c)
+        val bag = Apps.isBagExempt(c, pkg) && !Prefs.sleepLocked(c) &&
+            !Prefs.taskLockActive(c) && !Prayer.locked(c)
         if (bag || CallGuard.isCallScreen(c, pkg)) {
             verifiedPkg = pkg
             BlockerHeartbeat.lastVerifiedSafeAt = System.currentTimeMillis()

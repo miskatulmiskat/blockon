@@ -558,6 +558,7 @@ object Prefs {
         sessionBlockingNow(c) || sleepLocked(c) ||
             routineActiveNow(c) != null || dailyEmergencyUnlocked(c) ||
             sleepEmergencyUnlocked(c) || taskLockActive(c) ||
+            Prayer.locked(c) ||
             showerLockActive(c) || urgeLockActive(c)
     @Synchronized fun useEmergencyKey(c: Context, minutes: Int = 60): Boolean =
         useSleepEmergencyKey(c)
@@ -2291,10 +2292,14 @@ object Apps {
         // Same app tapped on Home/Recents -> not exempt -> focus
         // page. Emergency window frees the session, token not
         // needed there.
-        val strict = (Prefs.sessionBlockingNow(c) ||
-            Prefs.studyFocusBlocking(c) ||
-            Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }) &&
-            !Prefs.dailyEmergencyUnlocked(c)
+        // Emergency frees only its Focus session: Task/Namaz and
+        // a routine covering this package still need the token
+        // (which cannot be earned on their lock pages).
+        val strict = ((Prefs.sessionBlockingNow(c) ||
+            Prefs.studyFocusBlocking(c)) &&
+            !Prefs.dailyEmergencyUnlocked(c)) ||
+            Prefs.taskLockActive(c) || Prayer.locked(c) ||
+            Prefs.routineBlocking(c, pkg) != null
         if (pkg in bag) return !strict || Prefs.bagLaunchAllowed(c, pkg)
         // A browser in the Bag exempts ONLY itself (exact match
         // above); a TWA/PWA in the Bag exempts only the browser
@@ -2608,9 +2613,17 @@ object Notify {
             Prefs.sessionEnd(c) > 0 -> "session"
             else -> "study"
         }
-        val pi = PendingIntent.getActivity(c, 9106,
-            Intent(c, BlockActivity::class.java)
+        val target = when {
+            Prefs.taskLockActive(c) -> Intent(c, TaskAlertActivity::class.java)
+                .putExtra("taskId", Prefs.getStr(c, "taskLockTaskId"))
+                .putExtra("dateKey", Prefs.getStr(c, "taskLockDateKey"))
+                .putExtra("firedAtMs", Prefs.taskLockFiredAtMs(c)
+                    .takeIf { it > 0 } ?: System.currentTimeMillis())
+            Prayer.locked(c) -> Intent(c, PrayerLockActivity::class.java)
+            else -> Intent(c, BlockActivity::class.java)
                 .putExtra("reason", reason).putExtra("key", c.packageName)
+        }
+        val pi = PendingIntent.getActivity(c, 9106, target
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP),

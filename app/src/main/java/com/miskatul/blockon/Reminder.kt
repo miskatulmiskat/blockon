@@ -29,12 +29,14 @@ import androidx.core.app.NotificationCompat
 import com.miskatul.blockon.ui.Ocean
 
 /**
- * Clean model (user design): hard blockers are ONLY Focus, Routine,
- * App limit and Reels. Everything else — Namaz, Task, Habit, Smart
- * Break, Website, Adult — is a full-screen REMINDER: it comes back
- * every 5 minutes via an exact alarm (survives cache/recents clear
- * and process death; alarms live in the system, not the process)
- * until its condition ends, and offers a 15-minute Focus shortcut.
+ * v1.0.0 model (user design): hard blockers are Focus, Routine,
+ * App limit, Reels, Task (Lock-on) and Namaz — everywhere, cover
+ * default ON (BlockerEngine). Everything else — Habit, Smart
+ * Break, Website, Adult, Shower — is a full-screen REMINDER: it
+ * comes back every 5 minutes via an exact alarm (survives
+ * cache/recents clear and process death; alarms live in the
+ * system, not the process) until its condition ends, and offers
+ * a 15-minute Focus shortcut.
  */
 object Reminder {
     const val REPEAT_MS = 5 * 60000L
@@ -42,8 +44,7 @@ object Reminder {
 
     /** A reminder condition is live right now. */
     fun active(c: Context): String? = when {
-        Prayer.locked(c) -> "Namaz time"
-        Prefs.taskLockActive(c) -> "Task time"
+        // Task/Namaz are hard locks now, never reminders.
         SmartBreak.restActive(c) -> "Take a break"
         Prefs.showerLockActive(c) -> "Shower time"
         Prefs.urgeLockActive(c) -> "Stay strong"

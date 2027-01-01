@@ -190,8 +190,19 @@ object Prayer {
         scheduleAll(c)
     }
     fun showLock(c: Context) {
-        // Clean model: Namaz is a repeating full-screen reminder.
-        Reminder.maybeShow(c, "Namaz time")
+        // v1.0.0: Namaz is a HARD lock everywhere (cover default
+        // ON via BlockerEngine) until prayed/snoozed/window ends.
+        try { FocusService.start(c) } catch (_: Exception) {}
+        try { LockCover.show(c) } catch (_: Exception) {}
+        try {
+            c.startActivity(Intent(c, PrayerLockActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        } catch (_: Exception) {
+            try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
+        }
     }
     fun confirmDone(c: Context) {
         Prefs.setStr(c, "prayerDoneKey", Prefs.getStr(c, "prayerLockKey"))
