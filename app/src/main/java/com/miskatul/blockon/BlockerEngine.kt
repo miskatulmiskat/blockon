@@ -73,6 +73,18 @@ object BlockerEngine {
             Prayer.locked(c) ||
             Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }
 
+    /** Plain Focus session with no other hard lock on top: the
+     *  uploaded FocusEnforcer is the ONE owner then. The old
+     *  LockCover/LockLauncher path must not show/hide/launch
+     *  against it (that fight is what broke Focus). Task/Namaz/
+     *  Sleep/all-apps Routine keep the old path and their own
+     *  lock pages. */
+    fun focusOnlyLock(c: Context): Boolean =
+        Prefs.sessionBlockingNow(c) && !Prefs.dailyEmergencyUnlocked(c) &&
+            !Prefs.sleepLocked(c) && !Prefs.taskLockActive(c) &&
+            !Prayer.locked(c) &&
+            Prefs.routinesActiveNow(c).none { it.apps.isEmpty() }
+
     /** Which hard lock is live, for diagnostics / lock-page choice. */
     fun hardLockName(c: Context): String? = when {
         Prefs.taskLockActive(c) -> "task"
@@ -173,6 +185,12 @@ object BlockerEngine {
     @Volatile private var lastTickDecision = ""
     @Volatile private var wasStrict = false
     fun tick(c: Context) {
+        if (focusOnlyLock(c)) {
+            // FocusEnforcer owns Focus; lift the old cover once
+            // and never fight it from the tick.
+            if (wasStrict) { wasStrict = false; LockCover.hide(c) }
+            return
+        }
         if (!strictLock(c)) {
             // Lock just ended: the one owner lifts its own cover
             // once. Candidate covers (limit/Reels/pause) are not

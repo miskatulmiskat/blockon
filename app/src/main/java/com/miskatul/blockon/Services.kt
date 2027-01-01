@@ -130,6 +130,10 @@ object BlockerHeartbeat {
             Reminder.active(c)?.let { Reminder.maybeShow(c, it) }
             return
         }
+        // Plain Focus + accessibility heartbeat alive: FocusEnforcer
+        // (event + 700ms root watchdog) owns it, even if events are
+        // frozen. Backup only steps in when the service is dead.
+        if (BlockerEngine.focusOnlyLock(c) && !stale()) return
         if (!guardNeeded(c)) return
         val now = System.currentTimeMillis()
         val strict = BlockerEngine.strictLock(c)
@@ -364,6 +368,9 @@ object LockLauncher {
     fun launch(c: Context, source: String,
                offender: String = BlockerHeartbeat.lastForeground,
                force: Boolean = false): Boolean {
+        // Plain Focus is FocusEnforcer's; old cover+launch must
+        // not fight it. Other hard locks launch as before.
+        if (BlockerEngine.focusOnlyLock(c)) return false
         LockCover.show(c)
         val key = "${BlockerEngine.hardLockName(c)}:$offender"
         val now = System.currentTimeMillis()
@@ -510,6 +517,17 @@ object LockCover {
 }
 
 class BlockOnAccessibilityService : AccessibilityService() {
+    // Uploaded FocusEnforcer: sole owner of a plain Focus session.
+    private var enforcer: FocusEnforcer? = null
+    private fun focusSessionActive(): Boolean = BlockerEngine.focusOnlyLock(this)
+    private fun focusShouldBlock(pkg: String): Boolean =
+        pkg != packageName &&
+            !Apps.isLauncher(this, pkg) &&
+            !Apps.isKeyboard(this, pkg) &&
+            !pkg.startsWith("com.android.systemui") &&
+            !CallGuard.isCallScreen(this, pkg) &&
+            !Apps.isSessionTransientSafe(pkg) &&
+            !Apps.isBagExempt(this, pkg)
     private var foreground = ""
     private var lastBlockAt = 0L
     private var lastBlockKey = ""
@@ -575,6 +593,8 @@ class BlockOnAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         LockCover.a11y = this
+        enforcer = FocusEnforcer(this, ::focusSessionActive, ::focusShouldBlock)
+            .also { it.start() }
         BlockerHeartbeat.at = System.currentTimeMillis()
         // A session may have expired (or a Pomodoro phase ended) while the
         // service / phone was off. Timestamps in prefs decide, not uptime.
@@ -606,6 +626,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!Prefs.protectionActive(this) && !Prayer.locked(this))
             removeLockOverlay()
         watchdogOn = false
+        enforcer?.stop(); enforcer = null
         if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         // Guard service takes over enforcement while we are gone.
@@ -620,6 +641,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!Prefs.protectionActive(this) && !Prayer.locked(this))
             removeLockOverlay()
         watchdogOn = false
+        enforcer?.stop(); enforcer = null
         if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         try { FocusService.syncGuard(this) } catch (_: Exception) {}
@@ -687,7 +709,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             foreground = rootPkg
                         } else if (!Apps.isSessionTransientSafe(rootPkg)) {
                             foreground = rootPkg
-                            if (Prefs.sessionBlockingNow(this) || sleepLocked()) {
+                            if (focusSessionActive()) {
+                                // FocusEnforcer watchdog owns plain Focus.
+                            } else if (Prefs.sessionBlockingNow(this) || sleepLocked()) {
                                 showLockOverlay()
                                 if (sleepLocked() || Apps.isLauncher(this, rootPkg))
                                     showBlock("routine", rootPkg, force = true)
@@ -740,11 +764,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
                                 // windows every tick (throttled inside);
                                 // Bag stays smooth, no scan of Bag UI.
                                 delay = 500L
-                                enforceLockForeground()
-                                if (now - lastFocusVerifyAt >= 1000) {
-                                    lastFocusVerifyAt = now; checkWindows()
+                                if (!focusSessionActive()) {
+                                    enforceLockForeground()
+                                    if (now - lastFocusVerifyAt >= 1000) {
+                                        lastFocusVerifyAt = now; checkWindows()
+                                    }
                                 }
-                            } else if (!(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
+                            } else if (!focusSessionActive() && !(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
                         } else hideLockOverlay()
                     }
                     else -> {
@@ -765,11 +791,13 @@ class BlockOnAccessibilityService : AccessibilityService() {
                                 // windows every tick (throttled inside);
                                 // Bag stays smooth, no scan of Bag UI.
                                 delay = 500L
-                                enforceLockForeground()
-                                if (now - lastFocusVerifyAt >= 1000) {
-                                    lastFocusVerifyAt = now; checkWindows()
+                                if (!focusSessionActive()) {
+                                    enforceLockForeground()
+                                    if (now - lastFocusVerifyAt >= 1000) {
+                                        lastFocusVerifyAt = now; checkWindows()
+                                    }
                                 }
-                            } else if (!(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
+                            } else if (!focusSessionActive() && !(Apps.isLauncher(this@BlockOnAccessibilityService, fgNow) && inHomeGrace())) { checkWindows(); enforceLockForeground(force = true) }
                         } else if (!sleepLocked()) hideLockOverlay()
                         // Routine just ended while user was elsewhere:
                         // queue its Congratulations (correct name/id,
@@ -916,6 +944,20 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 Prefs.cycleAnchor(this, "app:$foreground")
                 if (pkg !in reelsApps) Prefs.cycleAnchor(this, "reels")
             }
+        }
+        // Plain Focus: FocusEnforcer alone (cover + HOME). Old
+        // cover/HIDE-REFUSED/lock-launch paths below must not
+        // fight it. Bag apps still get Reels/website scan.
+        if (focusSessionActive()) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                foreground = pkg
+                enforcer?.enforce(pkg)
+            }
+            if (Apps.isBagExempt(this, pkg, bag) &&
+                (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                    type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))
+                scanContent(pkg)
+            return
         }
         // v1.0.2 FAST PATH: strict lock + offender window event =
         // lock activity launched instantly, before any scan/cover
@@ -1322,6 +1364,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      * and tiny bubbles/toasts do not kick the user out of the bag.
      */
     private fun checkWindows() {
+        if (focusSessionActive()) return // FocusEnforcer owns plain Focus
         val pausePkgW = Prefs.pauseGuardPkg(this)
         val anyBlocker = Prefs.protectionActive(this) ||
             Prefs.limits(this).isNotEmpty() ||
@@ -2160,6 +2203,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  has no usable launcher root. Bag/call/keyboard/shade stay usable. */
     private var lastUsageCheckAt = 0L
     private fun enforceLockForeground(force: Boolean = false) {
+        if (focusSessionActive()) return // FocusEnforcer owns plain Focus
         if (Prefs.dailyEmergencyUnlocked(this) &&
             !Prefs.taskLockActive(this) && !Prayer.locked(this) &&
             Prefs.routineActiveNow(this) == null) {
@@ -2213,6 +2257,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  showing it on Home is a visibility flip — instant, before any
      *  app icon can be tapped — instead of a slow WindowManager add. */
     private fun prepareLockOverlay() {
+        if (focusSessionActive()) return // no old cover pre-attach in Focus
         if (!Settings.canDrawOverlays(this) && Prefs.protectionActive(this))
             warnOverlayPermissionOff()
         LockCover.prepare(this)
@@ -2222,6 +2267,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private fun tableTimerFg() = Prefs.getBool(this, "tableTimerFg")
 
     private fun showLockOverlay() {
+        if (focusSessionActive()) return // FocusEnforcer cover only
         if (!Prefs.protectionActive(this)) return
         LockCover.show(this)
     }
