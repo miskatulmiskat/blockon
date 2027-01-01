@@ -539,6 +539,32 @@ class BlockActivity : ComponentActivity() {
                                     }
                                     Spacer(Modifier.height(14.dp))
                                 }
+                                // Emergency key: Focus only, hold 3s
+                                // feel via long-press. 2/week, 1/day,
+                                // 15 min, bound to this session.
+                                if (end > now) {
+                                    var keyMsg by remember { mutableStateOf("") }
+                                    val keysLeft = Prefs.emergencyKeysLeft(this@BlockActivity)
+                                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                                        .background(Ocean.Card)
+                                        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                                        .pointerInput(keysLeft) {
+                                            detectTapGestures(onLongPress = {
+                                                if (Prefs.useUnifiedKey(this@BlockActivity)) {
+                                                    LockCover.hide(this@BlockActivity)
+                                                    closeToHome()
+                                                } else keyMsg = "No key left"
+                                            })
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                        T("🔑 $keysLeft · hold for emergency", 13, Ocean.Muted, true)
+                                    }
+                                    if (keyMsg.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        T(keyMsg, 13, Ocean.Orange, true)
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     BagCard(launch = true, slot = 58)
                                 }

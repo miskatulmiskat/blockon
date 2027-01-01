@@ -478,8 +478,24 @@ object Prefs {
         cal.add(Calendar.DATE, -back)
         return dayKey(cal.timeInMillis)
     }
-    /** Sleeping keys left this week (legacy keys kept: migration). */
-    fun emergencyKeysLeft(c: Context): Int = 0 // feature deleted
+    /** Emergency keys left this week: 2/week total (user final). */
+    fun emergencyKeysLeft(c: Context): Int {
+        val wk = emergencyWeekKey()
+        val used = if (getStr(c, "emergencyWeek") == wk)
+            getInt(c, "emergencyWeekUsed") else 0
+        return (2 - used).coerceIn(0, 2)
+    }
+    // Bag launch token (user design): Bag apps open ONLY from the
+    // block/focus page, never from Home. Launching from the page
+    // stamps the package; enforcement exempts only that package.
+    // Opening the same app from Home/Recents has no stamp -> block.
+    fun markBagLaunch(c: Context, pkg: String) =
+        p(c).edit().putString("bagLaunchPkg", pkg)
+            .putLong("bagLaunchAt", System.currentTimeMillis()).commit()
+    fun bagLaunchAllowed(c: Context, pkg: String): Boolean =
+        pkg.isNotEmpty() && getStr(c, "bagLaunchPkg") == pkg
+    fun clearBagLaunch(c: Context) =
+        p(c).edit().remove("bagLaunchPkg").remove("bagLaunchAt").commit()
     fun sleepEmergencyUntil(c: Context) = getLong(c, "sleepEmergencyUntilMs")
         .coerceAtLeast(getLong(c, "emergencyUntilMs")) // legacy active key
     // Emergency key exists ONLY in Focus now: sleeping/routine/
@@ -490,7 +506,28 @@ object Prefs {
      *  blocker draws from this one pool; after 15 min blocking
      *  resumes automatically. */
     fun unifiedKeysLeft(c: Context): Int = emergencyKeysLeft(c)
-    @Synchronized fun useUnifiedKey(c: Context): Boolean = false // deleted
+    /** Use one emergency key: Focus session only, 2/week, max
+     *  1/day, 15 minutes, bound to THIS session's start stamp so
+     *  a new session never inherits the window. Secure: counts
+     *  are committed before the window opens. */
+    @Synchronized fun useUnifiedKey(c: Context): Boolean {
+        val now = System.currentTimeMillis()
+        if (sessionEnd(c) <= now) return false // Focus only
+        if (dailyEmergencyUnlocked(c)) return false
+        if (emergencyKeysLeft(c) <= 0) return false
+        val today = dayKey(now)
+        if (getStr(c, "emergencyDay") == today) return false // 1/day
+        val wk = emergencyWeekKey()
+        val used = if (getStr(c, "emergencyWeek") == wk)
+            getInt(c, "emergencyWeekUsed") else 0
+        return p(c).edit()
+            .putString("emergencyWeek", wk)
+            .putInt("emergencyWeekUsed", used + 1)
+            .putString("emergencyDay", today)
+            .putLong("dailyEmergencyUntilMs", now + 15 * 60000L)
+            .putLong("emergencyBoundStartMs", getLong(c, "sessionStartMs"))
+            .commit()
+    }
     @Synchronized fun useSleepEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
     /** Weekly all-open key left (1/week). Function names keep the
@@ -499,15 +536,19 @@ object Prefs {
     fun dailyEmergencyLeft(c: Context): Int = emergencyKeysLeft(c)
     fun dailyEmergencyUntil(c: Context) = getLong(c, "dailyEmergencyUntilMs")
     fun dailyEmergencyUnlocked(c: Context): Boolean {
-        // Emergency key DELETED (user order): purge any stored
-        // window so it can never unlock anything again.
-        if (getLong(c, "dailyEmergencyUntilMs") != 0L ||
-            getLong(c, "sleepEmergencyUntilMs") != 0L ||
-            getLong(c, "emergencyUntilMs") != 0L)
-            p(c).edit().remove("dailyEmergencyUntilMs")
-                .remove("sleepEmergencyUntilMs").remove("emergencyUntilMs")
-                .remove("emergencyBoundEndMs").apply()
-        return false
+        // Session-bound: window lives only inside the Focus
+        // session that spent the key. Legacy/other-session
+        // windows are purged and never unlock anything.
+        val until = getLong(c, "dailyEmergencyUntilMs")
+        if (until <= System.currentTimeMillis()) return false
+        val bound = getLong(c, "emergencyBoundStartMs")
+        val ok = bound != 0L && bound == getLong(c, "sessionStartMs") &&
+            sessionEnd(c) > System.currentTimeMillis()
+        if (!ok) p(c).edit().remove("dailyEmergencyUntilMs")
+            .remove("emergencyBoundStartMs")
+            .remove("sleepEmergencyUntilMs").remove("emergencyUntilMs")
+            .remove("emergencyBoundEndMs").apply()
+        return ok
     }
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean =
         useUnifiedKey(c)
@@ -2225,7 +2266,16 @@ object Apps {
      * for a web app. Sleep never uses this exemption.
      */
     fun isBagExempt(c: Context, pkg: String, bag: Set<String> = Prefs.bag(c)): Boolean {
-        if (pkg in bag) return true
+        // User design: during a strict lock a Bag app is exempt
+        // ONLY when launched from the block/focus page (token).
+        // Same app tapped on Home/Recents -> not exempt -> focus
+        // page. Emergency window frees the session, token not
+        // needed there.
+        val strict = (Prefs.sessionBlockingNow(c) ||
+            Prefs.studyFocusBlocking(c) ||
+            Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }) &&
+            !Prefs.dailyEmergencyUnlocked(c)
+        if (pkg in bag) return !strict || Prefs.bagLaunchAllowed(c, pkg)
         // A browser in the Bag exempts ONLY itself (exact match
         // above); a TWA/PWA in the Bag exempts only the browser
         // that hosts it. Any-browser-exempts-all was a bypass.
@@ -2236,7 +2286,8 @@ object Apps {
                 android.net.Uri.parse("https://example.com"))
             c.packageManager.resolveActivity(i, 0)?.activityInfo?.packageName
         } catch (_: Exception) { null }
-        return pkg == def
+        return pkg == def && (!strict ||
+            bag.any { isTwaLike(it) && Prefs.bagLaunchAllowed(c, it) })
     }
     /**
      * A blocked host that belongs to a Bag web app is never

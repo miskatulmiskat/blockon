@@ -61,7 +61,7 @@ import kotlin.math.sin
         var phoneMod = Modifier.requiredSize(slot.dp).clip(RoundedCornerShape(Ocean.RadiusChip))
             .semantics { contentDescription = "Phone, always allowed" }
         if (launch || onEdit != null) phoneMod = phoneMod.clickable {
-            if (launch) try { ctx.startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {}
+            if (launch) try { Prefs.markBagLaunch(ctx, "phone"); ctx.startActivity(Intent(Intent.ACTION_DIAL)) } catch (_: Exception) {}
             else onEdit?.invoke()
         }
         Box(phoneMod, contentAlignment = Alignment.Center) {
@@ -71,7 +71,7 @@ import kotlin.math.sin
             var appMod = Modifier.requiredSize(slot.dp).clip(RoundedCornerShape(Ocean.RadiusChip)).background(Ocean.Bg)
                 .semantics { contentDescription = Apps.label(ctx, pkg) }
             if (launch || onEdit != null) appMod = appMod.clickable {
-                if (launch) ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it) }
+                if (launch) { Prefs.markBagLaunch(ctx, pkg); ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it) } }
                 else onEdit?.invoke()
             }
             Box(appMod, contentAlignment = Alignment.Center) { AppIcon(pkg, slot - 6) }

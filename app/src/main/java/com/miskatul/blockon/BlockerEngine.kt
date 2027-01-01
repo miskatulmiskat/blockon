@@ -61,7 +61,8 @@ object BlockerEngine {
      *  limits are candidate-reason blockers, not strict: other
      *  apps stay legitimately usable there. */
     fun strictLock(c: Context): Boolean =
-        Prefs.sessionBlockingNow(c) || Prefs.sleepLocked(c) ||
+        (Prefs.sessionBlockingNow(c) && !Prefs.dailyEmergencyUnlocked(c)) ||
+            Prefs.sleepLocked(c) ||
             Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
             Prefs.urgeLockActive(c) || Prayer.locked(c) ||
             SmartBreak.restActive(c) ||
@@ -71,6 +72,22 @@ object BlockerEngine {
      *  A verified-safe stamp from BEFORE that show must never hide
      *  the cover after it (v4.56 video: own BlockActivity event
      *  marked safe, cover hid, Home/YouTube underneath ran). */
+    /** Home/Recents grace (user design): Home may stay 1 second,
+     *  then the focus page returns. Any app click during that
+     *  second blocks instantly (launcher click guard), and Bag
+     *  apps open only from the block page, so the second cannot
+     *  be used to escape. */
+    @Volatile var homeSinceAt: Long = 0L
+    fun noteForeground(c: Context, fg: String) {
+        val home = fg.startsWith("com.android.systemui") ||
+            (fg.isNotEmpty() && Apps.isLauncher(c, fg))
+        if (home) { if (homeSinceAt == 0L) homeSinceAt = System.currentTimeMillis() }
+        else homeSinceAt = 0L
+    }
+    fun homeGrace(): Boolean = homeSinceAt > 0 &&
+        System.currentTimeMillis() - homeSinceAt < 1000L
+    fun homeExpired(): Boolean = homeSinceAt > 0 &&
+        System.currentTimeMillis() - homeSinceAt >= 1000L
     @Volatile var lastShowAt: Long = 0L
     @Volatile var verifiedPkg: String = ""
     fun noteShow() { lastShowAt = System.currentTimeMillis() }
@@ -81,6 +98,7 @@ object BlockerEngine {
      *  AFTER the last offender show and is still fresh. */
     fun mayHide(c: Context): Boolean {
         if (!strictLock(c)) return true
+        if (homeGrace()) return true // Home/Recents: 1s, then focus page
         // Own resumed counts ONLY if no offender foreground is
         // known: a stale ownForeground flag must never drop the
         // cover over Home/YouTube (hard block, no unlock path).

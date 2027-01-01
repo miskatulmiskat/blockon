@@ -190,6 +190,22 @@ object BlockerHeartbeat {
             }
         }
         if (fg.isEmpty()) return
+        BlockerEngine.noteForeground(c, fg)
+        if (session && !emergency && !sleep &&
+            (Apps.isLauncher(c, fg) || fg.startsWith("com.android.systemui"))) {
+            Prefs.clearBagLaunch(c)
+            if (BlockerEngine.homeExpired()) {
+                LockCover.show(c)
+                try { c.startActivity(Intent(c, BlockActivity::class.java)
+                    .putExtra("reason", if (Prefs.sessionEnd(c) > 0) "session" else "study")
+                    .putExtra("key", fg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION)) } catch (_: Exception) {}
+            }
+            return
+        }
         if (CallGuard.isCallScreen(c, fg)) {
             BlockerEngine.markVerifiedSafe(c, fg); LockCover.hide(c); return
         }
@@ -302,8 +318,8 @@ object BlockerHeartbeat {
             sleep -> "routine" // no Bag, no Home (sleepFree makes sleep false)
             routines.any { it.apps.isEmpty() || fg in it.apps } -> "routine"
             routines.isNotEmpty() && Apps.isLauncher(c, fg) -> "routine"
-            emergency -> null // frees ONLY this Focus session
-            session && !bagExempt ->
+            emergency && limits[fg] == null -> null // frees ONLY this Focus session
+            session && !emergency && !bagExempt ->
                 if (Prefs.sessionEnd(c) > 0) "session" else "study"
             // Sleeping key: apps open (Reels/Website scan needs the
             // accessibility service; package blocking stops here).
@@ -525,7 +541,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
     private var homeGraceUntil = 0L
     private val homeReturnRunnable = Runnable {
         homeGraceUntil = 0L
-        if (sessionBlocking() && !sleepLocked() && Apps.isLauncher(this, foreground)) {
+        if (sessionBlocking() && !Prefs.dailyEmergencyUnlocked(this) &&
+            !sleepLocked() && (Apps.isLauncher(this, foreground) ||
+                foreground.startsWith("com.android.systemui"))) {
             showLockOverlay(); relaunchSession()
         }
     }
@@ -533,13 +551,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
      *  focus page returns. Any app click/long-press or escape surface
      *  during the grace supersedes it instantly (see event handler). */
     private fun scheduleHomeReturn() {
-        // HARD: no Home stay at all. The old 1s delay was the bypass:
-        // Home -> tap Proton VPN/other app before the return fired.
-        homeGraceUntil = 0L
+        // User design: Home/Recents may stay 1 second, then the
+        // focus page returns. Safe now because any app click in
+        // that second (Bag included) blocks instantly, and Bag
+        // apps open only from the block page (launch token).
+        if (homeGraceUntil > System.currentTimeMillis()) return
+        homeGraceUntil = System.currentTimeMillis() + 1000L
         handler.removeCallbacks(homeReturnRunnable)
-        if (sessionBlocking() && !sleepLocked()) {
-            showLockOverlay(); relaunchSession()
-        }
+        handler.postDelayed(homeReturnRunnable, 1000L)
         FloatingTimerService.sync(this)
     }
     private fun cancelHomeGrace() {
@@ -931,6 +950,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             BlockerHeartbeat.lastForeground = pkg
             BlockerHeartbeat.lastForegroundAt = System.currentTimeMillis()
+            BlockerEngine.noteForeground(this, pkg)
+            if (pkg == packageName || Apps.isLauncher(this, pkg) ||
+                pkg.startsWith("com.android.systemui"))
+                Prefs.clearBagLaunch(this)
             BlockerEngine.markVerifiedSafe(this, pkg)
             // Leaving an app/Reels surface: stop its cycle period
             // clock so away time is never billed on return.
@@ -983,8 +1006,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             .ifEmpty { src?.contentDescription?.toString()?.trim().orEmpty() })
                     } catch (_: Exception) { "" }
                 }).lowercase()
-            val allowedLabel = label.isNotEmpty() &&
-                (label == "blockon" || bag.any { Apps.label(this, it).lowercase() == label })
+            // Bag apps open ONLY from the block page: tapping a
+            // Bag icon on Home blocks like any other app click.
+            val allowedLabel = label == "blockon"
             val uninstallLabel = label.contains("uninstall") ||
                 label.contains("app info") || label == "remove"
             val emergencyOnly = !sessionBlocking() && !sleepLocked() &&
@@ -1145,9 +1169,10 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     Prefs.routineActiveNow(this) != null) &&
                 (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)
-            ) { foreground = pkg; showLockOverlay()
-                if (sleepLocked() || Prefs.routineActiveNow(this) != null)
-                    showBlock("routine", pkg, force = true) else relaunchSession() }
+            ) { foreground = pkg
+                if (sleepLocked() || Prefs.routineActiveNow(this) != null) {
+                    showLockOverlay(); showBlock("routine", pkg, force = true)
+                } else if (!Prefs.dailyEmergencyUnlocked(this)) scheduleHomeReturn() }
             return
         }
         // Notification shade / quick settings / volume / keyguard stay
@@ -1170,7 +1195,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     sleepLocked() -> { foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true) }
                     sessionBlocking() && !Prefs.dailyEmergencyUnlocked(this) ->
-                        { foreground = pkg; showLockOverlay(); relaunchSession() }
+                        { foreground = pkg; scheduleHomeReturn() }
                     Prefs.routineActiveNow(this) != null -> {
                         foreground = pkg; showLockOverlay()
                         showBlock("routine", pkg, force = true)
@@ -1492,7 +1517,9 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     // Home/recents visible with no bag/session above it.
                     if (frac > 0.12) {
                         foreground = wpkg
+                        BlockerEngine.noteForeground(this, wpkg)
                         if (sleepLocked() || routineNow) { showLockOverlay(); showBlock("routine", wpkg, force = true) }
+                        else if (BlockerEngine.homeGrace()) scheduleHomeReturn()
                         else { showLockOverlay(); relaunchSession() }
                         return
                     }
@@ -2148,8 +2175,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
         val usageFg = Apps.foregroundByUsage(this)
         val fg = if (usageFg.isNotEmpty()) usageFg else foreground
         if (fg.isEmpty()) return
+        BlockerEngine.noteForeground(this, fg)
+        if ((Apps.isLauncher(this, fg) ||
+                fg.startsWith("com.android.systemui")) && !sleepLocked()) {
+            if (BlockerEngine.homeGrace()) { scheduleHomeReturn(); return }
+            foreground = fg; showLockOverlay(); relaunchSession(); return
+        }
         val allowed = fg == packageName || CallGuard.isCallScreen(this, fg) ||
-            Apps.isKeyboard(this, fg) || fg.startsWith("com.android.systemui") ||
+            Apps.isKeyboard(this, fg) ||
             Apps.isSessionTransientSafe(fg) ||
             (Apps.isBagExempt(this, fg) && !sleepLocked())
         if (allowed) {
