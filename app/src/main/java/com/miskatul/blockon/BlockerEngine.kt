@@ -57,16 +57,15 @@ object BlockerEngine {
         return Cover.SHOW to "offender:${i.fg}"
     }
 
-    /** Strict = cover-default-ON locks. App-list routines and
-     *  limits are candidate-reason blockers, not strict: other
-     *  apps stay legitimately usable there. */
+    /** Strict = cover-default-ON HARD blockers only (clean model):
+     *  Focus and Routine. App limit and Reels are candidate-reason
+     *  hard blocks. Namaz/Task/Habit/Break/Website/Adult are
+     *  full-screen reminders (Reminder), never strict — their
+     *  enforcer branches were what tangled the cover show/hide. */
     fun strictLock(c: Context): Boolean =
         (Prefs.sessionBlockingNow(c) && !Prefs.dailyEmergencyUnlocked(c)) ||
             Prefs.sleepLocked(c) ||
-            Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
-            Prefs.urgeLockActive(c) || Prayer.locked(c) ||
-            SmartBreak.restActive(c) ||
-            Prefs.routinesActiveNow(c).any { it.apps.isEmpty() }
+            Prefs.routinesActiveNow(c).isNotEmpty()
 
     /** Offender latch: last time the cover was shown for a block.
      *  A verified-safe stamp from BEFORE that show must never hide

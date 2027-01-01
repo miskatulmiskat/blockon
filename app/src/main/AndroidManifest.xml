@@ -66,5 +66,7 @@
  <provider android:name="androidx.core.content.FileProvider" android:authorities="com.miskatul.blockon.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/></provider>
   <receiver android:name=".PrayerReceiver" android:exported="false"/>
  <receiver android:name=".HabitCheckInReceiver" android:exported="false"/>
+ <activity android:name=".ReminderActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+ <receiver android:name=".ReminderReceiver" android:exported="false"/>
 </application>
 </manifest>

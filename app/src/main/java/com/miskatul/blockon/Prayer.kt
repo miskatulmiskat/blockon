@@ -190,12 +190,8 @@ object Prayer {
         scheduleAll(c)
     }
     fun showLock(c: Context) {
-        try {
-            c.startActivity(Intent(c, PrayerLockActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        } catch (_: Exception) {}
+        // Clean model: Namaz is a repeating full-screen reminder.
+        Reminder.maybeShow(c, "Namaz time")
     }
     fun confirmDone(c: Context) {
         Prefs.setStr(c, "prayerDoneKey", Prefs.getStr(c, "prayerLockKey"))

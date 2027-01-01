@@ -880,13 +880,33 @@ object Prefs {
     /** 6-hourly self-rearming alarm: routines/tasks/prayer/water
      *  stay armed for weeks without opening the app, even if an
      *  OEM killer dropped an edge alarm. Each fire re-arms all. */
+    /** Guard heartbeat alarm: while a lock/routine is active, an exact
+     *  alarm every 60s revives the guard even if EMUI killed the process
+     *  (recents swipe / cache clear / battery killer). Receiver re-arms. */
+    fun scheduleGuardHeartbeat(c: Context, delayMs: Long = 60000L) {
+        try {
+            if (!protectionActive(c) && !sessionRunning(c)) return
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(c, 9101,
+                Intent(c, BlockOnReceiver::class.java).setAction("guard_restart"),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val at = System.currentTimeMillis() + delayMs
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: Exception) {}
+    }
     fun scheduleRearm(c: Context) {
         try {
             val am = c.getSystemService(AlarmManager::class.java) ?: return
             val pi = PendingIntent.getBroadcast(c, 9100,
                 Intent(c, BlockOnReceiver::class.java).setAction("rearm"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val at = System.currentTimeMillis() + 6 * 3600000L
+            // Active lock: rearm in 15 min, not 6h, so a killed guard
+            // comes back quickly even if heartbeat alarms were dropped.
+            val at = System.currentTimeMillis() +
+                if (protectionActive(c) || sessionRunning(c)) 15 * 60000L
+                else 6 * 3600000L
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms())
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

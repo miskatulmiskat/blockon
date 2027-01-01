@@ -139,10 +139,9 @@ object BlockerHeartbeat {
         // Bag app must never mask a real offender (Proton VPN over
         // a remembered YouTube). Show the shared cover — overlay
         // needs no background-activity launch, which EMUI blocks.
-        val strictLock = session || sleep || Prefs.taskLockActive(c) ||
-            Prefs.showerLockActive(c) || Prefs.urgeLockActive(c) ||
-            Prayer.locked(c) || SmartBreak.on(c) || SmartBreak.restActive(c) || SmartBreak.restActive(c) ||
-            routines.any { it.apps.isEmpty() }
+        // Clean model: hard = Focus/Routine only here.
+        val strictLock = (session && !emergency) || sleep ||
+            routines.isNotEmpty()
         if (strictLock && !emergency && eventsDead() &&
             System.currentTimeMillis() - lastVerifiedSafeAt > BlockerEngine.EVENTS_DEAD_MS &&
             !CallGuard.phoneCallActive(c)) {
@@ -219,54 +218,28 @@ object BlockerHeartbeat {
             return
         }
         if (fg.startsWith("com.android.systemui")) { if (strictLock && !emergency) LockCover.show(c); return }
-        // Namaz lock holds even with accessibility dead.
-        if (Prayer.locked(c) && !CallGuard.isCallScreen(c, fg) &&
-            !fg.startsWith("com.android.systemui")) {
-            if (now - lastBackupAt >= 700) {
-                lastBackupAt = now; LockCover.show(c); Prayer.showLock(c)
-            }
-            return
-        }
+        // Namaz is a reminder now, not a hard lock.
+        if (Prayer.locked(c)) Reminder.maybeShow(c, "Namaz time")
         // Short home locks first: Task 30s / Shower / 10s pause.
         // Home, recents, split panes and other apps relaunch the
         // lock screen; calls/keyboard/shade stay exempt. This is
         // the backup path when the accessibility service is dead.
         val pausePkg = Prefs.pauseGuardPkg(c)
-        if (Prefs.taskLockActive(c) || Prefs.showerLockActive(c) ||
-            Prefs.urgeLockActive(c) || pausePkg.isNotEmpty()) {
-            val bagOk = Prefs.showerLockActive(c) &&
-                !Prefs.taskLockActive(c) && !Prefs.urgeLockActive(c) &&
-                pausePkg.isEmpty() &&
-                !Prefs.sleepLocked(c) && Apps.isBagExempt(c, fg)
+        // Task/Habit/Shower/Break: reminder only, never hard.
+        Reminder.active(c)?.let { Reminder.maybeShow(c, it) }
+        if (pausePkg.isNotEmpty() && fg == pausePkg) {
             if (CallGuard.isCallScreen(c, fg) || Apps.isKeyboard(c, fg) ||
-                fg.startsWith("com.android.systemui") || bagOk) return
-            val key = "shortlock:$fg"
+                fg.startsWith("com.android.systemui")) return
+            val key = "pause:$fg"
             if (key == lastBackupKey && now - lastBackupAt < 700) return
             lastBackupAt = now; lastBackupKey = key
             LockCover.show(c)
-            try {
-                val intent = when {
-                    Prefs.taskLockActive(c) ->
-                        Intent(c, TaskAlertActivity::class.java)
-                            .putExtra("taskId",
-                                Prefs.getStr(c, "taskLockTaskId"))
-                            .putExtra("dateKey",
-                                Prefs.getStr(c, "taskLockDateKey"))
-                            .putExtra("firedAtMs",
-                                Prefs.taskLockFiredAtMs(c).takeIf { it > 0 } ?: System.currentTimeMillis())
-                    pausePkg.isNotEmpty() ->
-                        Intent(c, PauseActivity::class.java)
-                            .putExtra("pkg", pausePkg)
-                    Prefs.urgeLockActive(c) ->
-                        Intent(c, HabitUrgeActivity::class.java)
-                    else -> Intent(c, ShowerLockActivity::class.java)
-                }
-                c.startActivity(intent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION))
-            } catch (_: Exception) {}
+            try { c.startActivity(Intent(c, PauseActivity::class.java)
+                .putExtra("pkg", pausePkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION)) } catch (_: Exception) {}
             return
         }
         val bag = Prefs.bag(c)
@@ -288,7 +261,12 @@ object BlockerHeartbeat {
                     Prefs.websites(c).isNotEmpty() -> "website"
                 else -> null
             }
-            if (scanReason != null && !session && !sleep &&
+            if (scanReason != null && scanReason != "reels" &&
+                !session && !sleep && routines.isEmpty()) {
+                Reminder.maybeShow(c, if (scanReason == "adult")
+                    "Adult site" else "Website reminder")
+            }
+            if (scanReason == "reels" && !session && !sleep &&
                 routines.isEmpty()) {
                 LockCover.show(c)
                 val key = "$scanReason:$fg"
@@ -867,22 +845,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
     }
     /** UsageStats backstop for the short locks (missed events). */
     private fun enforceShortLockForeground() {
+        Reminder.active(this)?.let { Reminder.maybeShow(this, it) }
         val pausePkg = Prefs.pauseGuardPkg(this)
-        if (!Prefs.taskLockActive(this) && !Prefs.showerLockActive(this) &&
-            !Prefs.urgeLockActive(this) && pausePkg.isEmpty()) return
+        if (pausePkg.isEmpty()) return
         val fg = Apps.foregroundByUsage(this).ifEmpty { foreground }
-        if (fg.isEmpty() || fg == packageName) return
-        if (CallGuard.isCallScreen(this, fg)) return // call only
-        if (!Prefs.taskLockActive(this) && (Apps.isKeyboard(this, fg) ||
-            fg.startsWith("com.android.systemui"))) return
-        when {
-            Prefs.taskLockActive(this) -> relaunchTaskLock()
-            pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
-            Prefs.urgeLockActive(this) -> Habit.showUrge(this)
-            Prefs.showerLockActive(this) &&
-                (sleepLocked() || !Apps.isBagExempt(this, fg)) ->
-                Pinned.showShowerLock(this)
-        }
+        if (fg == pausePkg) relaunchPause(pausePkg)
     }
     /**
      * Short home locks: Task 30s (no Bag), Shower (Bag per session/
@@ -892,48 +859,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
      * event was consumed by a short lock.
      */
     private fun shortLockGuard(pkg: String, cls: String, type: Int): Boolean {
+        // Clean model: Task/Habit/Shower are reminders; only the
+        // 10s pause (app-limit family) hard-blocks here.
+        Reminder.active(this)?.let { Reminder.maybeShow(this, it) }
         val pausePkg = Prefs.pauseGuardPkg(this)
-        if (!Prefs.taskLockActive(this) && !Prefs.showerLockActive(this) &&
-            !Prefs.urgeLockActive(this) && pausePkg.isEmpty()) return false
-        if (pkg == packageName) {
-            // Own lock screens are fine; Main/Table via a shade
-            // notification tap is an escape during a short lock.
-            if (!cls.contains("MainActivity") &&
-                !cls.contains("TableTimerActivity")) return false
-            when {
-                Prefs.taskLockActive(this) -> relaunchTaskLock()
-                pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
-                Prefs.urgeLockActive(this) -> Habit.showUrge(this)
-                else -> Pinned.showShowerLock(this)
-            }
-            return true
-        }
-        if (CallGuard.isCallScreen(this, pkg)) return false // call only
-        // Task lock: keyboard/shade are NOT exempt (QS = escape).
-        if (!Prefs.taskLockActive(this) &&
-            (Apps.isKeyboard(this, pkg) || isKeyboardClass(cls))) return false
-        val recents = isRecents(pkg, cls)
-        if (!Prefs.taskLockActive(this) && isShade(pkg, cls) && !recents)
-            return false // shade/QS usable except Task lock
-        val visible = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-            type == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ||
-            pkg == foreground
-        if (!visible) return false
-        cancelHomeGrace(); foreground = pkg
-        when {
-            Prefs.taskLockActive(this) -> relaunchTaskLock()
-            pausePkg.isNotEmpty() -> relaunchPause(pausePkg)
-            Prefs.urgeLockActive(this) -> {
-                showLockOverlay(); Habit.showUrge(this) }
-            else -> { // shower
-                if (!sleepLocked() && Apps.isBagExempt(this, pkg)) {
-                    hideLockOverlay(); return false
-                }
-                showLockOverlay(); Pinned.showShowerLock(this)
-            }
-        }
+        if (pausePkg.isEmpty() || pkg != pausePkg) return false
+        if (CallGuard.isCallScreen(this, pkg)) return false
+        foreground = pkg
+        showLockOverlay(); relaunchPause(pausePkg)
         scheduleWindowCheck(250)
         return true
     }
@@ -1307,8 +1240,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
      */
     private fun checkWindows() {
         val pausePkgW = Prefs.pauseGuardPkg(this)
-        if (Prayer.locked(this) && foreground != packageName &&
-            !CallGuard.isCallScreen(this, foreground)) Prayer.showLock(this)
+        if (Prayer.locked(this)) Reminder.maybeShow(this, "Namaz time")
         val anyBlocker = Prefs.protectionActive(this) ||
             Prefs.limits(this).isNotEmpty() ||
             Prefs.openLimits(this).isNotEmpty() ||
@@ -1322,8 +1254,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         // floating, Home/recents, other app) relaunches the lock
         // screen. Split divider exits split first, since a pane
         // floats above the overlay.
-        if (Prefs.taskLockActive(this) || Prefs.showerLockActive(this) ||
-            Prefs.urgeLockActive(this) || pausePkgW.isNotEmpty()) {
+        if (pausePkgW.isNotEmpty()) {
             try {
                 val wins0 = windows ?: return
                 val split = wins0.any {
@@ -1350,11 +1281,6 @@ class BlockOnAccessibilityService : AccessibilityService() {
                         }
                         continue
                     }
-                    if (Prefs.showerLockActive(this) &&
-                        !Prefs.taskLockActive(this) &&
-                        !Prefs.urgeLockActive(this) && pausePkgW.isEmpty() &&
-                        !sleepLocked() && Apps.isBagExempt(this, wpkg))
-                        continue
                     try { w.getBoundsInScreen(bounds0) }
                     catch (_: Exception) { continue }
                     val frac0 = if (screenArea0 > 0)
@@ -1373,22 +1299,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
                             inter.width().toLong() * inter.height() * 50 >=
                                 area0 * 49) continue
                     }
+                    if (wpkg != pausePkgW) continue
                     foreground = wpkg
                     if (split) exitSplitAndBlock(wpkg) {
-                        when {
-                            Prefs.taskLockActive(this) -> relaunchTaskLock()
-                            pausePkgW.isNotEmpty() -> relaunchPause(pausePkgW)
-                            Prefs.urgeLockActive(this) -> Habit.showUrge(this)
-                            else -> Pinned.showShowerLock(this)
-                        }
-                    } else when {
-                        Prefs.taskLockActive(this) -> relaunchTaskLock()
-                        pausePkgW.isNotEmpty() -> relaunchPause(pausePkgW)
-                        Prefs.urgeLockActive(this) -> { showLockOverlay()
-                            Habit.showUrge(this) }
-                        else -> { showLockOverlay()
-                            Pinned.showShowerLock(this) }
-                    }
+                        relaunchPause(pausePkgW)
+                    } else { showLockOverlay(); relaunchPause(pausePkgW) }
                     scheduleWindowCheck(300)
                     return
                 }
@@ -2091,11 +2006,11 @@ class BlockOnAccessibilityService : AccessibilityService() {
             obtained.forEach { try { it.recycle() } catch (_: Exception) {} }
         }
         when {
-            adultHit != null -> showBlock("adult", adultHit!!)
+            adultHit != null -> Reminder.maybeShow(this, "Adult site")
             !reelsHit && wantReels -> {
                 // Left the Reels surface: stop its cycle clock.
                 Prefs.cycleAnchor(this, "reels")
-                if (siteHit != null) showBlock("website", siteHit)
+                if (siteHit != null) Reminder.maybeShow(this, "Website reminder")
             }
             reelsHit -> {
                 // Reels cycle: allowed X min, blocked Y min, daily
@@ -2110,7 +2025,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
                     if (cycle != 0L) showBlock("cycle", "reels")
                 }
             }
-            siteHit != null -> showBlock("website", siteHit)
+            siteHit != null -> Reminder.maybeShow(this, "Website reminder")
         }
     }
 
@@ -2365,14 +2280,36 @@ class FocusService : Service() {
             }
         } catch (_: Exception) {}
         if (hasSession) Prefs.scheduleSessionEnd(this)
+        Prefs.scheduleGuardHeartbeat(this)
+        Prefs.scheduleRearm(this)
         handler.removeCallbacks(tick)
         handler.post(tick)
         return START_STICKY
     }
 
+    /** Recents swipe / cache clear: EMUI kills the process despite
+     *  stopWithTask=false. Schedule a 1s restart alarm + try immediate
+     *  restart so the session/guard survives the swipe. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        try {
+            if (BlockerHeartbeat.guardNeeded(this) || Prefs.sessionRunning(this)) {
+                Prefs.scheduleGuardHeartbeat(this, 1000L)
+                Prefs.scheduleRearm(this)
+                running = false; lastTickAt = 0L; lastStartAttemptAt = 0L
+                start(this)
+            }
+        } catch (_: Exception) {}
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         running = false
         handler.removeCallbacks(tick)
+        // Killed while a lock is active: alarm revives us in 5s.
+        try {
+            if (BlockerHeartbeat.guardNeeded(this) || Prefs.sessionRunning(this))
+                Prefs.scheduleGuardHeartbeat(this, 5000L)
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -2415,6 +2352,14 @@ class BlockOnReceiver : BroadcastReceiver() {
                     FocusService.start(c); Prefs.scheduleSessionEnd(c)
                 } else FocusService.syncGuard(c)
                 FloatingTimerService.sync(c)
+            }
+            "guard_restart" -> {
+                // Revived after recents swipe/cache clear/EMUI kill:
+                // restart guard, enforce at once, re-arm heartbeat.
+                FocusService.syncGuard(c)
+                BlockerHeartbeat.backupEnforce(c, force = true)
+                Prefs.scheduleGuardHeartbeat(c)
+                Prefs.scheduleRearm(c)
             }
             "rearm" -> {
                 Prefs.scheduleRoutines(c); TaskScheduler.scheduleAll(c)
@@ -2460,7 +2405,7 @@ class BlockOnReceiver : BroadcastReceiver() {
                 Prefs.scheduleRoutines(c)
                 TaskScheduler.scheduleAll(c)
                 Prayer.scheduleAll(c)
-                if (Prayer.locked(c)) Prayer.showLock(c)
+                if (Prayer.locked(c)) Reminder.maybeShow(c, "Namaz time")
                 Pinned.onBoot(c) // Shower/Water survive reboot/tz/import
                 Features433.onBoot(c)
                 // Clock/timezone changes also land here: reconcile finishes
