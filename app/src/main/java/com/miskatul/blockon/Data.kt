@@ -455,7 +455,6 @@ object Prefs {
         dailyEmergencyUntil(c) > System.currentTimeMillis()
     @Synchronized fun useDailyEmergencyKey(c: Context): Boolean {
         if (dailyEmergencyUnlocked(c)) return true
-        if (dailyEmergencyLeft(c) <= 0) return false
         val left = dailyEmergencyLeft(c)
         if (left <= 0) return false
         return p(c).edit()
