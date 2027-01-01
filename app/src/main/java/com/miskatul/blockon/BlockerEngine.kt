@@ -97,18 +97,27 @@ object BlockerEngine {
      *  AFTER the last offender show and is still fresh. */
     fun mayHide(c: Context): Boolean {
         if (!strictLock(c)) return true
-        if (homeGrace()) return true // Home/Recents: 1s, then focus page
-        // Own resumed counts ONLY if no offender foreground is
-        // known: a stale ownForeground flag must never drop the
-        // cover over Home/YouTube (hard block, no unlock path).
+        // NO Home grace hide (v4.62): the 1s Home window was the
+        // escape hatch — cover hid, app tap raced the return, and
+        // on EMUI the click/window events that were supposed to
+        // re-block often never arrived. Cover stays over Home;
+        // tap returns to the focus page.
         val fg = BlockerHeartbeat.lastForeground
-        if (Prefs.ownForeground(c) && (fg.isEmpty() || fg == c.packageName)) return true
+        val fgAge = System.currentTimeMillis() - BlockerHeartbeat.lastForegroundAt
+        // Own resumed counts ONLY when the CURRENT foreground is
+        // positively own and fresh. fg empty/stale = unknown =
+        // cover ON (a stale ownForeground flag hid the cover over
+        // YouTube in the screen recordings).
+        if (Prefs.ownForeground(c) && fg == c.packageName) return true
         if (CallGuard.phoneCallActive(c)) return true
         val at = BlockerHeartbeat.lastVerifiedSafeAt
         val age = System.currentTimeMillis() - at
-        val ok = verifiedPkg.isNotEmpty() && at > lastShowAt &&
-            age in 0..VERIFIED_MS
-        if (!ok) log(c, "HIDE-REFUSED strict age=${age}ms verified=$verifiedPkg fg=${BlockerHeartbeat.lastForeground}")
+        // Verified Bag/call must BE the current foreground, fresh.
+        // Before, any Bag verified within 2.5s hid the cover over
+        // whatever app was actually in front.
+        val ok = verifiedPkg.isNotEmpty() && verifiedPkg == fg &&
+            at > lastShowAt && age in 0..VERIFIED_MS
+        if (!ok) log(c, "HIDE-REFUSED fg=$fg fgAge=${age}ms verified=$verifiedPkg")
         return ok
     }
 
@@ -118,9 +127,19 @@ object BlockerEngine {
      *  stale-foreground / swallowed-launch hole: even if no
      *  detector fires, the cover comes back within one tick and
      *  STAYS. Home is never visible beyond that tick. */
+    @Volatile private var lastTickDecision = ""
     fun tick(c: Context) {
         if (!strictLock(c)) return
-        if (mayHide(c)) LockCover.hide(c) else LockCover.show(c)
+        val hide = mayHide(c)
+        val decision = if (hide) "HIDE" else "SHOW"
+        if (decision != lastTickDecision) {
+            lastTickDecision = decision
+            log(c, "TICK $decision fg=${BlockerHeartbeat.lastForeground} " +
+                "overlay=${android.provider.Settings.canDrawOverlays(c)} " +
+                "cover=${LockCover.state()} " +
+                "eventsAge=${System.currentTimeMillis() - BlockerHeartbeat.lastEventAt}ms")
+        }
+        if (hide) LockCover.hide(c) else LockCover.show(c)
     }
 
     /** Mark Bag/call verified-safe. Own package and keyboard do

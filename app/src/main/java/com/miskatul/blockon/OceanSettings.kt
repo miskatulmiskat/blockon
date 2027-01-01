@@ -758,7 +758,7 @@ import java.util.*
     if (showDiag) AlertDialog(
         onDismissRequest = { showDiag = false }, containerColor = Ocean.Card,
         title = { T("Blocker diagnostics", 20, Ocean.Text, true) },
-        text = { T(BlockerEngine.diagnostics(ctx).ifEmpty { "No decisions logged yet." }, 12, Ocean.Muted) },
+        text = { T("strict=${BlockerEngine.strictLock(ctx)} fg=${BlockerHeartbeat.lastForeground} cover=${LockCover.state()} overlay=${android.provider.Settings.canDrawOverlays(ctx)}\n\n" + BlockerEngine.diagnostics(ctx).ifEmpty { "No decisions logged yet." }, 12, Ocean.Muted) },
         confirmButton = { PrimaryBtn("Done") { showDiag = false } })
     if (showPin != null) PinSheet(showPin!!, onDone = { showPin = null; bump() })
 }

@@ -384,16 +384,37 @@ object LockCover {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var view: TextView? = null
     @Volatile private var lastFsiAt = 0L
+    /** Live accessibility service: its TYPE_ACCESSIBILITY_OVERLAY
+     *  window needs NO "Display over other apps" permission and
+     *  sits above every app — the old TYPE_APPLICATION_OVERLAY
+     *  cover silently did not exist when overlay permission was
+     *  off/revoked, leaving only BAL-blocked activity launches. */
+    @Volatile var a11y: BlockOnAccessibilityService? = null
+    fun state(): String {
+        val tv = view ?: return "none"
+        return "attached=${tv.isAttachedToWindow} visible=${tv.visibility == View.VISIBLE} a11y=${a11y != null}"
+    }
+    private fun detach(c: Context) {
+        val tv = view ?: return
+        view = null
+        try { c.applicationContext.getSystemService(WindowManager::class.java)
+            ?.removeView(tv) } catch (_: Exception) {}
+    }
     fun prepare(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { prepare(c.applicationContext) }; return
+            handler.post { prepare(c) }; return
         }
-        if (view != null) {
-            if (!Settings.canDrawOverlays(c)) remove(c)
-            return
+        val existing = view
+        if (existing != null) {
+            // EMUI can detach the window (cache clear, permission
+            // flip) while our reference lives on: visibility flips
+            // then do nothing and every blocker looks dead.
+            if (existing.isAttachedToWindow) return
+            detach(c)
         }
         if (!BlockerHeartbeat.guardNeeded(c)) return
-        if (!Settings.canDrawOverlays(c)) return
+        val svc = a11y
+        if (svc == null && !Settings.canDrawOverlays(c)) return
         try {
             val app = c.applicationContext
             val tv = TextView(app).apply {
@@ -410,7 +431,9 @@ object LockCover {
                     true
                 }
             }
-            val type = if (Build.VERSION.SDK_INT >= 26)
+            val type = if (svc != null)
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            else if (Build.VERSION.SDK_INT >= 26)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
             val lp = WindowManager.LayoutParams(
@@ -421,39 +444,40 @@ object LockCover {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.OPAQUE)
             lp.gravity = Gravity.CENTER
-            app.getSystemService(WindowManager::class.java)?.addView(tv, lp)
+            val wmCtx: Context = svc ?: app
+            wmCtx.getSystemService(WindowManager::class.java)?.addView(tv, lp)
             view = tv
-        } catch (_: Exception) { view = null }
+            BlockerEngine.log(c, "COVER-ADDED type=$type attached=${tv.isAttachedToWindow}")
+        } catch (e: Exception) {
+            view = null
+            BlockerEngine.log(c, "COVER-ADD-FAILED ${e.javaClass.simpleName}")
+        }
     }
     fun show(c: Context) {
-        // Caller already decided this surface blocks; never veto here
-        // (limits/reels/prayer/smart-break are not in protectionActive).
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { show(c.applicationContext) }; return
+            handler.post { show(c) }; return
         }
         BlockerEngine.noteShow()
-        BlockerEngine.log(c, "SHOW fg=${BlockerHeartbeat.lastForeground} strict=${BlockerEngine.strictLock(c)}")
         prepare(c)
         val tv = view
-        if (tv != null) { tv.visibility = View.VISIBLE; return }
-        // No overlay permission: HARD fallback — relaunch the
-        // lock activity itself (throttle 700ms) + FSI. The old
-        // 15s FSI-only path left Home/YouTube open between
-        // notifications; that was the intermittent-cover bug.
+        if (tv != null && tv.isAttachedToWindow) {
+            tv.visibility = View.VISIBLE; tv.bringToFront(); return
+        }
+        if (tv != null) { detach(c); prepare(c)
+            view?.let { it.visibility = View.VISIBLE; return } }
+        // No cover window at all (no a11y, no overlay permission):
+        // relaunch lock activity (700ms throttle) + FSI fallback.
         val now = System.currentTimeMillis()
         if (now - lastFsiAt < 700) return
         lastFsiAt = now
+        BlockerEngine.log(c, "COVER-MISSING overlay=${Settings.canDrawOverlays(c)} a11y=${a11y != null}")
         returnToLock(c)
         try { Notify.fullScreenBlock(c) } catch (_: Exception) {}
     }
     fun hide(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { hide(c.applicationContext) }; return
+            handler.post { hide(c) }; return
         }
-        // SINGLE GATE (BlockerEngine): during a strict lock the
-        // cover hides only for a recently verified Bag/call/own
-        // foreground. Stale guesses and SystemUI can no longer
-        // drop the cover and open the jail (the v4.55 video bug).
         if (!BlockerEngine.mayHide(c)) return
         val tv = view ?: return
         if (BlockerHeartbeat.guardNeeded(c)) tv.visibility = View.GONE
@@ -461,13 +485,10 @@ object LockCover {
     }
     fun remove(c: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { remove(c.applicationContext) }; return
+            handler.post { remove(c) }; return
         }
         if (!BlockerEngine.mayHide(c)) return
-        val tv = view ?: return
-        view = null
-        try { c.applicationContext.getSystemService(WindowManager::class.java)
-            ?.removeView(tv) } catch (_: Exception) {}
+        detach(c)
     }
     private fun returnToLock(c: Context) {
         try {
@@ -555,6 +576,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        LockCover.a11y = this
         BlockerHeartbeat.at = System.currentTimeMillis()
         // A session may have expired (or a Pomodoro phase ended) while the
         // service / phone was off. Timestamps in prefs decide, not uptime.
@@ -586,6 +608,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!Prefs.protectionActive(this) && !Prayer.locked(this))
             removeLockOverlay()
         watchdogOn = false
+        if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         // Guard service takes over enforcement while we are gone.
         try { FocusService.syncGuard(this) } catch (_: Exception) {}
@@ -599,6 +622,7 @@ class BlockOnAccessibilityService : AccessibilityService() {
         if (!Prefs.protectionActive(this) && !Prayer.locked(this))
             removeLockOverlay()
         watchdogOn = false
+        if (LockCover.a11y === this) LockCover.a11y = null
         handler.removeCallbacksAndMessages(null)
         try { FocusService.syncGuard(this) } catch (_: Exception) {}
         warnAccessibilityOff()
@@ -652,7 +676,14 @@ class BlockOnAccessibilityService : AccessibilityService() {
                 try {
                     val rootPkg = rootInActiveWindow?.packageName?.toString() ?: ""
                     if (rootPkg.isNotEmpty()) {
-                        if (Apps.isBagExempt(this, rootPkg) ||
+                        // Root is ground truth: refresh foreground so
+                        // sitting in own/Bag app never goes stale and
+                        // the cover never drops over the wrong app.
+                        BlockerHeartbeat.lastForeground = rootPkg
+                        BlockerHeartbeat.lastForegroundAt = System.currentTimeMillis()
+                        if (rootPkg == packageName) {
+                            foreground = rootPkg
+                        } else if (Apps.isBagExempt(this, rootPkg) ||
                             CallGuard.isCallScreen(this, rootPkg)) {
                             BlockerEngine.markVerifiedSafe(this, rootPkg)
                             foreground = rootPkg
@@ -2223,7 +2254,8 @@ class FocusService : Service() {
                     } catch (_: Exception) {}
                 }
                 handler.postDelayed(this,
-                    if (Prefs.protectionActive(this@FocusService) ||
+                    if (BlockerEngine.strictLock(this@FocusService)) 250L
+                    else if (Prefs.protectionActive(this@FocusService) ||
                         Prayer.locked(this@FocusService) ||
                         SmartBreak.restActive(this@FocusService)) 500L else 1000L)
                 return
