@@ -11,9 +11,8 @@ android {
    // Minified + shrunk: the extended icon set is mostly unused.
    minifyEnabled true; shrinkResources true
    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-   // Real key when CI provides it; debug key fallback so the
-   // published APK is always signed and installable, never unsigned.
-   signingConfig hasSigning ? signingConfigs.release : signingConfigs.debug
+   // CI signs the unsigned release APK with apksigner using the
+   // BLOCKON_KEYSTORE_* secrets (see .github/workflows/build-apk.yml).
   }
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
