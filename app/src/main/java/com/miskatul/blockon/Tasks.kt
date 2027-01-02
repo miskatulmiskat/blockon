@@ -145,9 +145,11 @@ class TaskReceiver : BroadcastReceiver() {
 }
 
 @Composable private fun MiniCard(title: String, sub: String, dot: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val icon = when (title) { "Namaz" -> "☾"; "Habit" -> "🛡"; "Water" -> "💧"; else -> "✓" }
     Column(modifier.clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
         .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp))
-        .clickable { onClick() }.padding(14.dp)) {
+        .clickable { onClick() }.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        T(icon, 22, Ocean.Orange, true); Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(title, 15, Ocean.Text, true)
             if (dot) { Spacer(Modifier.width(6.dp))
@@ -162,7 +164,9 @@ class TaskReceiver : BroadcastReceiver() {
     val p = remember { TaskStore.prefs(ctx) }
     var tick by remember(refresh) { mutableStateOf(0) }
     var tasks by remember(refresh, tick) { mutableStateOf(TaskStore.load(ctx)) }
-    var panel by remember { mutableStateOf("") } // habit | water | report | namaz
+    var panel by remember { mutableStateOf("") }
+    var showForm by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("Today") } // habit | water | report | namaz
     var name by remember { mutableStateOf("") }
     var hour by remember { mutableStateOf(20) }
     var repeat by remember { mutableStateOf("Once") }
@@ -182,6 +186,7 @@ class TaskReceiver : BroadcastReceiver() {
     val prayed = (p.getString("prayed_$today", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
     fun update(next: List<SimpleTask>) { tasks = next; TaskStore.save(ctx, next) }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Tasks", 26, Ocean.Text, true); Spacer(Modifier.weight(1f))
@@ -197,6 +202,10 @@ class TaskReceiver : BroadcastReceiver() {
             MiniCard("Water", "%.2f/%.1fL".format(waterMl / 1000f, waterTarget / 1000f),
                 waterMl > 0, Modifier.weight(1f)) {
                 panel = if (panel == "water") "" else "water" }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Today", "Upcoming", "Done").forEach { t -> Chip(t, tab == t) { tab = t } }
         }
         Spacer(Modifier.height(14.dp))
         when (panel) {
@@ -224,10 +233,10 @@ class TaskReceiver : BroadcastReceiver() {
         if (tasks.isEmpty()) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp)).padding(22.dp),
-                contentAlignment = Alignment.Center) { T("No tasks yet", 15, Ocean.Muted) }
+                contentAlignment = Alignment.Center) { T("No tasks yet — tap Add task", 15, Ocean.Muted) }
             Spacer(Modifier.height(16.dp))
         }
-        tasks.forEach { t ->
+        tasks.filter { when (tab) { "Done" -> it.done; "Upcoming" -> !it.done && it.atMs > System.currentTimeMillis() + 86400000L; else -> !it.done } }.forEach { t ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp)).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +256,7 @@ class TaskReceiver : BroadcastReceiver() {
             }
             Spacer(Modifier.height(10.dp))
         }
+        if (showForm) {
         Spacer(Modifier.height(8.dp))
         TextFieldOcean("New task", name) { name = it }
         Spacer(Modifier.height(12.dp))
@@ -281,9 +291,16 @@ class TaskReceiver : BroadcastReceiver() {
             }
             update(tasks + SimpleTask(System.currentTimeMillis(), name.trim(),
                 cal.timeInMillis, false, repeat, lock, days.joinToString(",")))
-            name = ""
+            name = ""; showForm = false
         }
-        Spacer(Modifier.height(24.dp))
+        }
+        Spacer(Modifier.height(90.dp))
+    }
+    Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp)
+        .clip(RoundedCornerShape(999.dp)).background(Ocean.Orange)
+        .clickable { showForm = !showForm }.padding(horizontal = 20.dp, vertical = 14.dp)) {
+        T(if (showForm) "✕ Close" else "+ Add task", 15, Ocean.OnOrange, true)
+    }
     }
 }
 

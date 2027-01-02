@@ -1060,10 +1060,19 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 if (level > 0f) drawPath(water, Ocean.DeepOrange.copy(alpha = .28f))
             }
             drawCircle(Ocean.Border, r, style = Stroke(ring))
+            for (i in 0 until 12) { val a = Math.toRadians(i * 30.0 - 90)
+                val r1 = r + ring * 0.9f; val r2 = r + ring * 1.5f
+                drawLine(Ocean.Muted, Offset(center.x + (r1 * kotlin.math.cos(a)).toFloat(), center.y + (r1 * kotlin.math.sin(a)).toFloat()),
+                    Offset(center.x + (r2 * kotlin.math.cos(a)).toFloat(), center.y + (r2 * kotlin.math.sin(a)).toFloat()), 2f) }
             val sweep = arcFrac.coerceIn(0f, 1f) * 360f
             if (sweep > 0f) drawArc(Ocean.DeepOrange, -90f, sweep, false,
                 topLeft = Offset(center.x - r, center.y - r),
                 size = Size(2 * r, 2 * r), style = Stroke(ring, cap = StrokeCap.Round))
+            val ka = Math.toRadians(-90.0 + sweep)
+            val kx = center.x + (r * kotlin.math.cos(ka)).toFloat()
+            val ky = center.y + (r * kotlin.math.sin(ka)).toFloat()
+            drawCircle(Ocean.Orange, ring * 1.1f, Offset(kx, ky))
+            drawCircle(Ocean.Bg, ring * 0.55f, Offset(kx, ky))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             T(phase, 15, Ocean.Orange, true)
