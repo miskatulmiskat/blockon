@@ -25,11 +25,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.miskatul.blockon.ui.SpaceGrotesk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import com.miskatul.blockon.ui.Ocean
 
@@ -199,12 +206,19 @@ object SmartBreak {
 }
 
 @Composable
-fun SmartBreakCard(guardedOff: (String, String, () -> Unit) -> Unit = { _, _, f -> f() }) {
+fun SmartBreakCard(guardedOff: (String, String, () -> Unit) -> Unit = { _, _, f -> f() },
+                   controlledOn: Boolean? = null,
+                   onControlledChange: ((Boolean) -> Unit)? = null) {
     val ctx = LocalContext.current
-    var on by remember { mutableStateOf(SmartBreak.on(ctx)) }
+    var internalOn by remember { mutableStateOf(SmartBreak.on(ctx)) }
+    val on = controlledOn ?: internalOn
+    fun setOn(v: Boolean) {
+        if (controlledOn == null) internalOn = v
+        onControlledChange?.invoke(v)
+    }
     var mins by remember { mutableStateOf(SmartBreak.minutes(ctx)) }
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (controlledOn == null) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape)
                 .background(Ocean.Orange.copy(alpha = .14f)),
                 contentAlignment = Alignment.Center) {
@@ -219,9 +233,9 @@ fun SmartBreakCard(guardedOff: (String, String, () -> Unit) -> Unit = { _, _, f 
                 T("Rest 30 min screen-off", 12, Ocean.Muted)
             }
             Switch(checked = on, onCheckedChange = { v ->
-                if (v) { Prefs.cancelTurnOff(ctx, "smartBreak"); on = true; SmartBreak.setOn(ctx, true) }
+                if (v) { Prefs.cancelTurnOff(ctx, "smartBreak"); setOn(true); SmartBreak.setOn(ctx, true) }
                 else guardedOff("smartBreak", "Smart Break") {
-                    on = false; SmartBreak.setOn(ctx, false) }
+                    setOn(false); SmartBreak.setOn(ctx, false) }
             }, colors = SwitchDefaults.colors(
                 checkedThumbColor = Ocean.OnOrange,
                 checkedTrackColor = Ocean.Orange,
@@ -326,44 +340,75 @@ class SmartBreakActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center) {
+                        // Slow breathing glow behind a gradient icon.
                         val pulse = rememberInfiniteTransition(label = "sb")
-                        val scale by pulse.animateFloat(1f, 1.08f,
-                            infiniteRepeatable(tween(1400,
+                        val scale by pulse.animateFloat(1f, 1.06f,
+                            infiniteRepeatable(tween(2200,
                                 easing = FastOutSlowInEasing),
                                 RepeatMode.Reverse), label = "sbs")
-                        Box(Modifier.size(84.dp).scale(scale).clip(CircleShape)
-                            .background(Ocean.Orange.copy(alpha = .14f))
-                            .border(1.dp, Ocean.Orange.copy(alpha = .5f),
-                                CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.SelfImprovement, null,
-                                tint = Ocean.Orange,
-                                modifier = Modifier.size(40.dp))
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(150.dp).scale(scale)
+                                .clip(CircleShape)
+                                .background(Brush.radialGradient(listOf(
+                                    Ocean.Orange.copy(alpha = .38f),
+                                    Color.Transparent))))
+                            Box(Modifier.size(96.dp).scale(scale)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(
+                                    Ocean.Orange, Ocean.DeepOrange)))
+                                .border(1.dp, Color.White.copy(alpha = .28f),
+                                    CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.SelfImprovement, null,
+                                    tint = Ocean.OnOrange,
+                                    modifier = Modifier.size(48.dp))
+                            }
                         }
-                        Spacer(Modifier.height(20.dp))
-                        T("Smart Break", 26, Ocean.Text, true)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(24.dp))
+                        androidx.compose.material3.Text("Smart Break",
+                            color = Ocean.Text, fontSize = 32.sp,
+                            fontFamily = SpaceGrotesk,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(12.dp))
                         val line = SmartBreak.line(ctx)
-                        Box(Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.Text(line.first,
-                                color = Ocean.Text,
-                                textAlign = TextAlign.Center,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        // Bangla motivation line, prominent. Default
+                        // font on purpose: Space Grotesk has no
+                        // Bengali glyphs, system font renders it best.
+                        androidx.compose.material3.Text(line.first,
+                            color = Ocean.Text, fontSize = 21.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp))
+                        Spacer(Modifier.height(6.dp))
+                        androidx.compose.material3.Text(line.second,
+                            color = Ocean.Muted, fontSize = 14.sp,
+                            lineHeight = 20.sp, fontFamily = SpaceGrotesk,
+                            textAlign = TextAlign.Center)
+                        // Today's total phone usage (Stats source).
+                        val todayMs by produceState(-2L) {
+                            value = withContext(Dispatchers.IO) {
+                                Apps.screenTime(ctx, 1)?.sumOf { it.ms } ?: -1L
+                            }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Box(Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.Text(line.second,
-                                color = Ocean.Muted,
-                                textAlign = TextAlign.Center)
+                        if (todayMs >= 0) {
+                            Spacer(Modifier.height(16.dp))
+                            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(Ocean.Card)
+                                .border(1.dp, Ocean.Orange.copy(alpha = .5f),
+                                    RoundedCornerShape(999.dp))
+                                .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                T("Today \u00b7 ${fmtMs(todayMs)}", 14,
+                                    Ocean.Orange, true)
+                            }
                         }
-                        Spacer(Modifier.height(26.dp))
-                        PrimaryBtn("Take a break", Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(28.dp))
+                        PrimaryBtn("Take a break", Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             goHome()
                         }
                         Spacer(Modifier.height(10.dp))
-                        GhostBtn("Start focus", Modifier.fillMaxWidth()) {
+                        GhostBtn("Start focus", Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             SmartBreak.takeBreak(ctx)
                             startActivity(Intent(ctx,
                                 QuickFocusActivity::class.java)
