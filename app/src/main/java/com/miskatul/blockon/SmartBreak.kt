@@ -43,7 +43,7 @@ import com.miskatul.blockon.ui.Ocean
 /**
  * Smart Break: after continuous phone use (30/45/60 min) a calm
  * card appears — Take a break / Start focus / 10 more min
- * (max 2/day) / I'm studying (1h pause, max 3/day). Bag apps,
+ * (max 2/day) / I'm studying (1h pause, max 3/day) / Skip. Bag apps,
  * calls and study sessions never count. UI English; motivational
  * lines Bengali + English. Offline, no INTERNET.
  */
@@ -102,6 +102,15 @@ object SmartBreak {
         Prefs.setLong(c, "sbPauseUntilMs",
             System.currentTimeMillis() + 60 * 60000L)
         reset(c); return true
+    }
+    /** Skip this suggestion only: no rest, no focus, no snooze
+     *  counters. The continuous-use timer restarts, so the next
+     *  suggestion comes after a full interval again. Other
+     *  blockers (routines/limits/Reels) are untouched. */
+    fun skip(c: Context) {
+        Prefs.setLong(c, "sbAccumMs", 0)
+        Prefs.setLong(c, "sbShowingMs", 0)
+        Prefs.setLong(c, "sbLastTickMs", System.currentTimeMillis())
     }
     fun takeBreak(c: Context) {
         reset(c)
@@ -428,6 +437,11 @@ class SmartBreakActivity : ComponentActivity() {
                                     Modifier.weight(1f)) {
                                     if (SmartBreak.useStudying(ctx)) finish()
                                 }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        GhostBtn("Skip", Modifier.fillMaxWidth(),
+                            color = Ocean.Muted) {
+                            SmartBreak.skip(ctx); finish()
                         }
                     }
                 }
