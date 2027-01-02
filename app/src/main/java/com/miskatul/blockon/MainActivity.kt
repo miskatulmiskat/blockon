@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
         Habit.scheduleCheckIn(this)
         Pinned.scheduleAll(this) // re-arm water after an OEM kill
         Features433.onAppOpen(this)
+        UpdateChecker.checkOnLaunch(this)
         TaskStats.daySummary(this).let {
             MorningReport.setTaskSnapshot(this, it.total, it.done,
                 it.topTitles.firstOrNull() ?: it.coachingTitles.firstOrNull() ?: "")
@@ -510,6 +511,7 @@ fun openPermission(ctx: android.content.Context, index: Int) {
     }
     OceanBg {
         Column(Modifier.fillMaxSize()) {
+            if (page == null && !showSession && !sessionRunning && !studyLock) UpdateCard()
             Box(Modifier.weight(1f)) {
                 when {
                     page == "Support" -> SupportPage { page = null }
