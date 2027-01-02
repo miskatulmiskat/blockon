@@ -32,6 +32,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -43,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.miskatul.blockon.LogoImage
 import com.miskatul.blockon.Prefs
+import com.miskatul.blockon.StreakFreeze
 import com.miskatul.blockon.advanceLocalPomodoro
 import com.miskatul.blockon.autoSaveStudyKeepingRunning
 import com.miskatul.blockon.saveStudyFinal
@@ -85,11 +90,13 @@ class TableTimerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Prefs.setBool(this, "tableTimerFg", true)
         Prefs.setOwnForeground(this, true)
         hideSystemBars()
     }
 
     override fun onPause() {
+        Prefs.setBool(this, "tableTimerFg", false)
         Prefs.setOwnForeground(this, false)
         super.onPause()
     }
@@ -274,7 +281,8 @@ private fun ControlPill(text: String, highlighted: Boolean = false, filled: Bool
     Box(Modifier.height(48.dp).clip(RoundedCornerShape(999.dp))
         .background(if (filled) Ocean.Orange else ControlBg)
         .border(1.dp, if (filled) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
-        .clickable { onClick() }.padding(horizontal = 20.dp),
+        .semantics { contentDescription = text; role = Role.Button }
+        .clickable(role = Role.Button) { onClick() }.padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center) {
         Text(text, color = when {
             filled -> Ocean.OnOrange
@@ -291,6 +299,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var controls by remember { mutableStateOf(true) }
     var taps by remember { mutableStateOf(0) }
+    var lastPokeAt by remember { mutableStateOf(System.currentTimeMillis()) }
 
     // ---- local Pomodoro, timestamp-persisted so it survives leaving ----
     var pomoRunning by remember { mutableStateOf(Prefs.getBool(ctx, "tablePomoRunning")) }
@@ -315,7 +324,7 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     var congratulationsStudy by remember { mutableStateOf(0) }
     var congratulationsIsSession by remember { mutableStateOf(false) }
 
-    fun poke() { controls = true; taps++ }
+    fun poke() { controls = true; taps++; lastPokeAt = System.currentTimeMillis() }
     fun persistPomo() {
         Prefs.p(ctx).edit()
             .putBoolean("tablePomoRunning", pomoRunning)
@@ -343,7 +352,11 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     }
     /** Stop & Save: stops and saves the study time, stops the local Pomodoro. */
     fun stopAndExit() {
-        Prefs.clearSessionFinishedPending(ctx)
+        // Only THIS session's congratulations is consumed here. A
+        // pending congratulations from another session/routine must
+        // survive a Study Table exit untouched.
+        if (congratulations != null && congratulationsIsSession)
+            Prefs.clearSessionFinishedPending(ctx)
         if (congratulations == null) {
             // Only stop study that this landscape was counting; a
             // paused leftover from elsewhere is left untouched.
@@ -351,6 +364,11 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                 val saved = saveStudyFinal(ctx)
                 if (saved >= 1) Toast.makeText(ctx, "Saved $saved min study", Toast.LENGTH_SHORT).show()
             }
+            clearPomo()
+        } else if (!congratulationsIsSession) {
+            // Pomodoro complete: counting must be fully stopped
+            // (advance already saved it; this is the guarantee).
+            if (Prefs.studyTimerRunning(ctx)) saveStudyFinal(ctx)
             clearPomo()
         }
         onExit()
@@ -360,13 +378,22 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
      * (leftover seconds included). Stop & Save is the only stop.
      */
     fun backToApp() {
-        if (congratulations != null) { onExit(); return }
+        // Back on the congratulations card = Exit (same cleanup,
+        // so it cannot show again behind in the app).
+        if (congratulations != null) { stopAndExit(); return }
         val saved = autoSaveStudyKeepingRunning(ctx)
         reloadPomoState()
         if (saved >= 1) Toast.makeText(ctx, "Saved $saved min study", Toast.LENGTH_SHORT).show()
         onExit()
     }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(200) } }
+    // 1s tick aligned to the second boundary (was 200ms): the face
+    // only changes once a second, so wake/recompose once a second.
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay((1000 - now % 1000).coerceIn(50L, 1000L))
+        }
+    }
     LaunchedEffect(taps, congratulations) {
         if (congratulations == null) { delay(3500); controls = false }
     }
@@ -469,12 +496,29 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
     val onBreak = congratulations == null && ((pomoRunning && pomoPhase == "Break") || sessionOnBreak)
     val running = if (pomoRunning) !pomoPaused else studyRunning
 
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by pulse.animateFloat(.35f, 1f,
-        infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulseAlpha")
+    // Static dots: an infinite pulse recomposed the face forever
+    // (battery + OLED wear) for no information.
+    val pulseAlpha = .8f
+    // OLED burn-in: shift the whole face a few dp each minute and
+    // dim it after 2 minutes untouched; a tap restores full bright.
+    val shiftMin = (now / 60000L).toInt()
+    val shiftX = listOf(0, 2, -2, 1, -1)[shiftMin % 5].dp
+    val shiftY = listOf(0, -2, 2, -1, 1)[shiftMin % 5].dp
+    val dimmed = congratulations == null && now - lastPokeAt > 120000L
+    // Keep-screen-on only while counting / congratulating: a paused
+    // face may let the screen sleep.
+    DisposableEffect(running, congratulations) {
+        val window = (ctx as? android.app.Activity)?.window
+        if (running || congratulations != null)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()
         .background(Ocean.Black)
+        .semantics { contentDescription =
+            "Study table $hh:$mm:$ss $stateLabel. Tap to show controls." }
         .clickable(remember { MutableInteractionSource() }, null) { poke() }) {
         // Previous table face: two full-height flip cards filling
         // the screen, date/weekday pills inside the cards, huge
@@ -485,7 +529,9 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
         val cardH = (maxHeight - 52.dp).coerceAtLeast(150.dp)
         val fontSize = minOf(cardW.value * 0.76f, cardH.value * 0.80f)
             .toInt().coerceIn(64, 460)
-        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
+        Column(Modifier.fillMaxSize().offset(shiftX, shiftY)
+            .graphicsLayer { alpha = if (dimmed) .72f else 1f }
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Row(horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -574,14 +620,16 @@ fun TableTimerScreen(mode: String = "focus", subject: String = "", onExit: () ->
                             color = Ocean.DeepOrange, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     }
                     Spacer(Modifier.height(4.dp))
-                    val streakDays = Prefs.streak(ctx)
+                    val streakDays = StreakFreeze.streakWithFreeze(ctx)
                     Text("Streak: $streakDays " +
                         (if (streakDays == 1) "day" else "days"),
                         color = FaceGray, fontSize = 15.sp, fontFamily = SpaceGrotesk)
                     Spacer(Modifier.height(20.dp))
                     Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(999.dp))
                         .background(SolidColor(Ocean.Orange))
-                        .clickable { stopAndExit() }, contentAlignment = Alignment.Center) {
+                        .semantics { contentDescription = "Exit"; role = Role.Button }
+                        .clickable(role = Role.Button) { stopAndExit() },
+                        contentAlignment = Alignment.Center) {
                         Text("Exit", color = Ocean.OnOrange, fontSize = 18.sp,
                             fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk)
                     }

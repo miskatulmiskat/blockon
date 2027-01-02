@@ -145,7 +145,8 @@ class BlockActivity : ComponentActivity() {
         finish()
     }
 
-    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true) }
+    override fun onResume() { super.onResume(); Prefs.setOwnForeground(this, true)
+        BlockerEngine.log(this, "LOCK-RESUMED BlockActivity reason=${blockReason.value}") }
     override fun onPause() { Prefs.setOwnForeground(this, false); super.onPause() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -307,7 +308,7 @@ class BlockActivity : ComponentActivity() {
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    val streakDays = Prefs.streak(this@BlockActivity)
+                                    val streakDays = StreakFreeze.streakWithFreeze(this@BlockActivity)
                                     T("Streak: $streakDays " +
                                         if (streakDays == 1) "day" else "days",
                                         15, Ocean.Muted)
@@ -362,20 +363,8 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                // ONE emergency key only: Sleeping routine
-                                // shows its Sleeping key, every other
-                                // routine the weekly key. Small corner
-                                // icon, hold 3s, no big button.
-                                if (Prefs.isSleepRoutine(this@BlockActivity, r)) {
-                                    if (!Prefs.sleepEmergencyUnlocked(this@BlockActivity) &&
-                                        !Prefs.dailyEmergencyUnlocked(this@BlockActivity) &&
-                                        Prefs.emergencyKeysLeft(this@BlockActivity) > 0)
-                                        EmergencyKeyIcon {
-                                            if (Prefs.useSleepEmergencyKey(this@BlockActivity))
-                                                closeToHome()
-                                        }
-                                } else {
-                                    DailyEmergencyBtn { closeToHome() }
+                                // No emergency key outside Focus.
+                                if (!Prefs.isSleepRoutine(this@BlockActivity, r)) {
                                     GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                     Spacer(Modifier.height(8.dp))
                                 }
@@ -429,13 +418,14 @@ class BlockActivity : ComponentActivity() {
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                DailyEmergencyBtn { closeToHome() }
+
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
-                        blockReason.value == "reels" || blockReason.value == "website" -> {
+                        blockReason.value == "reels" || blockReason.value == "website" || blockReason.value == "adult" -> {
                             val isReels = blockReason.value == "reels"
+                            val isAdult = blockReason.value == "adult"
                             Column(Modifier.fillMaxSize()
                                 .padding(horizontal = 22.dp, vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -446,24 +436,35 @@ class BlockActivity : ComponentActivity() {
                                     .border(1.dp, Ocean.Border, RoundedCornerShape(32.dp))
                                     .padding(horizontal = 24.dp, vertical = 28.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AnimatedBadge(if (isReels) Icons.Filled.PlayCircle else Icons.Filled.Language)
+                                    AnimatedBadge(if (isReels) Icons.Filled.PlayCircle else Icons.Filled.Shield)
                                     Spacer(Modifier.height(12.dp))
-                                    BlockPill(if (isReels) "Reels / Shorts" else "Website")
+                                    BlockPill(if (isReels) "Reels / Shorts" else if (isAdult) "Adult Shield" else "Website")
                                     Spacer(Modifier.height(14.dp))
                                     Text(if (isReels) "Reels blocked\nfor focus"
+                                         else if (isAdult) "Blocked.\nYou are stronger."
                                          else "Website blocked",
                                         color = Ocean.Text, fontSize = 29.sp,
                                         fontWeight = FontWeight.Bold, fontFamily = SpaceGrotesk,
                                         textAlign = TextAlign.Center, lineHeight = 34.sp)
                                     Spacer(Modifier.height(10.dp))
-                                    if (!isReels && blockKey.value.isNotBlank()) {
+                                    if (isAdult) {
+                                        Text("চোখ বাঁচাও, মন বাঁচাও। তুমি এর চেয়ে বড়।",
+                                            color = Ocean.Text, fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center)
+                                        Spacer(Modifier.height(4.dp))
+                                        T("Guard your eyes, guard your heart. You are bigger than this.",
+                                            13, Ocean.Muted)
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    if (!isReels && !isAdult && blockKey.value.isNotBlank()) {
                                         BlockPill(blockKey.value)
                                         Spacer(Modifier.height(10.dp))
                                     }
                                     MyWhyText()
                                 }
                                 Spacer(Modifier.weight(1f))
-                                DailyEmergencyBtn { closeToHome() }
+
                                 GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -539,9 +540,34 @@ class BlockActivity : ComponentActivity() {
                                     }
                                     Spacer(Modifier.height(14.dp))
                                 }
-                                DailyEmergencyBtn { closeToHome() }
+                                // Emergency key: Focus only, hold 3s
+                                // feel via long-press. 2/week, 1/day,
+                                // 15 min, bound to this session.
+                                if (end > now) {
+                                    var keyMsg by remember { mutableStateOf("") }
+                                    val keysLeft = Prefs.emergencyKeysLeft(this@BlockActivity)
+                                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                                        .background(Ocean.Card)
+                                        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                                        .pointerInput(keysLeft) {
+                                            detectTapGestures(onLongPress = {
+                                                if (Prefs.useUnifiedKey(this@BlockActivity)) {
+                                                    LockCover.hide(this@BlockActivity)
+                                                    closeToHome()
+                                                } else keyMsg = "No key left"
+                                            })
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                        T("🔑 $keysLeft · hold for emergency", 13, Ocean.Muted, true)
+                                    }
+                                    if (keyMsg.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        T(keyMsg, 13, Ocean.Orange, true)
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    BagCard(launch = true, slot = 50)
+                                    BagCard(launch = true, slot = 58)
                                 }
                             }
                         }
@@ -556,7 +582,7 @@ class BlockActivity : ComponentActivity() {
         // focus page stays until the session ends or Stop studying.
         if (Prefs.sessionEnd(this) > 0 || Prefs.studyFocusBlocking(this) ||
             Prefs.routineActiveNow(this) != null) return
-        if (blockReason.value in listOf("limit", "cycle", "reels", "website")) {
+        if (blockReason.value in listOf("limit", "cycle", "reels", "website", "adult")) {
             closeToHome(); return
         }
         startActivity(Intent(this, MainActivity::class.java)
@@ -565,74 +591,57 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
-/** Small corner emergency key: hold 3s, out of sight, no big
- *  button to tempt a tap. Releasing early cancels, key not used. */
-@Composable fun EmergencyKeyIcon(onUsed: () -> Unit) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf(0f) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        Box(Modifier.height(44.dp).clip(RoundedCornerShape(999.dp))
-            .background(Ocean.Card.copy(alpha = .55f))
-            .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp)).padding(horizontal = 18.dp)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    val job = scope.launch {
-                        val start = System.currentTimeMillis()
-                        while (true) {
-                            progress = ((System.currentTimeMillis() - start) / 3000f)
-                                .coerceIn(0f, 1f)
-                            if (progress >= 1f) break
-                            delay(16)
-                        }
-                    }
-                    tryAwaitRelease(); job.cancel()
-                    if (progress >= 1f) {
-                        progress = 0f
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onUsed()
-                    } else progress = 0f
-                })
-            }, contentAlignment = Alignment.Center) {
-            if (progress > 0f) Box(Modifier.fillMaxHeight()
-                .fillMaxWidth(progress).align(Alignment.CenterStart)
-                .background(Ocean.Orange.copy(alpha = .35f)))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Key, "Emergency key", tint = Ocean.Orange,
-                    modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                T("Hold 3s · Emergency 20 min", 13, Ocean.Text, true)
-            }
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-}
-
-/** Weekly emergency key: 1/week, 15 min free, small corner icon. */
-@Composable fun DailyEmergencyBtn(onUsed: () -> Unit) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    if (Prefs.dailyEmergencyUnlocked(ctx)) return
-    if (Prefs.dailyEmergencyLeft(ctx) <= 0) return
-    EmergencyKeyIcon { if (Prefs.useDailyEmergencyKey(ctx)) onUsed() }
-}
-
 class PauseActivity : ComponentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val pkg = intent.getStringExtra("pkg") ?: ""
-        Prefs.setLong(this, "pauseCooldown_$pkg", System.currentTimeMillis() + 60000)
+        // Abandoning the pause grants NO cooldown: reopening the
+        // app pauses again (the old 60s cooldown was the bypass).
+        Prefs.clearPauseGuard(this)
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode)
+        // Split-screen during the pause: back to full screen (the
+        // accessibility split guard also exits split).
+        val pkg = Prefs.pauseGuardPkg(this)
+        if (isInMultiWindowMode && pkg.isNotEmpty()) {
+            try {
+                startActivity(Intent(this, PauseActivity::class.java)
+                    .putExtra("pkg", pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra("pkg") ?: ""
+        // Countdown runs from the persisted guard end, so Home /
+        // recents / split relaunches never restart the 10 seconds
+        // and never shorten it either.
+        if (Prefs.pauseGuardPkg(this) != pkg)
+            Prefs.setPauseGuard(this, pkg,
+                System.currentTimeMillis() + 10000L)
+        FocusService.start(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Ocean.Orange, background = Ocean.Bg)) {
                 var secondsLeft by remember { mutableStateOf(10) }
-                LaunchedEffect(Unit) { while (secondsLeft > 0) { delay(1000); secondsLeft-- } }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        val leftMs = Prefs.pauseGuardUntilMs(this@PauseActivity) -
+                            System.currentTimeMillis()
+                        secondsLeft = ((leftMs + 999) / 1000).toInt()
+                            .coerceIn(0, 10)
+                        if (leftMs <= 0) break
+                        delay(100)
+                    }
+                }
                 val scale by rememberInfiniteTransition(label = "breath").animateFloat(0.85f, 1.15f,
                     infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "b")
                 OceanBg {
@@ -655,8 +664,8 @@ class PauseActivity : ComponentActivity() {
                         Spacer(Modifier.height(28.dp))
                         if (secondsLeft <= 0) {
                             PrimaryBtn("Close", Modifier.fillMaxWidth()) {
-                                Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
-                                    System.currentTimeMillis() + 60000)
+                                // No cooldown: reopening pauses again.
+                                Prefs.clearPauseGuard(this@PauseActivity)
                                 startActivity(Intent(this@PauseActivity, MainActivity::class.java)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
                                         Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -664,6 +673,7 @@ class PauseActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(12.dp))
                             GhostBtn("Open anyway", color = Ocean.Orange) {
+                                Prefs.clearPauseGuard(this@PauseActivity)
                                 Prefs.setLong(this@PauseActivity, "pauseCooldown_$pkg",
                                     System.currentTimeMillis() + 5 * 60000)
                                 packageManager.getLaunchIntentForPackage(pkg)

@@ -30,6 +30,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,7 +67,7 @@ import kotlin.math.roundToInt
     Text(text, modifier, color = color, fontSize = size.sp, fontFamily = SpaceGrotesk, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
 }
 @Composable fun OceanCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(24.dp))
+    var m = modifier.fillMaxWidth().clip(RoundedCornerShape(Ocean.RadiusCard)).background(Ocean.Card).border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard))
     if (onClick != null) m = m.clickable { onClick() }
     Column(m.padding(18.dp), content = content)
 }
@@ -72,7 +77,11 @@ import kotlin.math.roundToInt
     val scale by animateFloatAsState(if (pressed) .96f else 1f, label = "press")
     Box(modifier.heightIn(min = 48.dp).scale(scale).clip(RoundedCornerShape(999.dp))
         .background(if (enabled) SolidColor(Ocean.Orange) else SolidColor(Ocean.Border))
-        .semantics { contentDescription = text }
+        .clearAndSetSemantics {
+            contentDescription = text; role = Role.Button
+            if (!enabled) disabled()
+            onClick(label = text) { if (enabled) click(); enabled }
+        }
         .pointerInput(enabled) { detectTapGestures(onPress = {
             pressed = true
             // A press cancelled by scrolling must not fire the click.
@@ -99,8 +108,9 @@ import kotlin.math.roundToInt
 @Composable fun Seg(options: List<String>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)).background(Ocean.Card).padding(4.dp)) {
         options.forEach { o ->
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
+                .semantics { contentDescription = o; this.selected = (o == selected) }
                 .clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 T(o, 15, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
@@ -114,14 +124,20 @@ import kotlin.math.roundToInt
         options.forEach { o ->
             Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
                 .background(if (o == selected) SolidColor(Ocean.Orange) else SolidColor(Ocean.Black.copy(alpha = 0f)))
-                .heightIn(min = 40.dp).clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = o; this.selected = (o == selected) }
+                .clickable(role = Role.Tab) { onSelect(o) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                 T(o, 14, if (o == selected) Ocean.OnOrange else Ocean.Muted, o == selected)
             }
         }
     }
 }
-@Composable fun OceanSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(checked, onChange, colors = SwitchDefaults.colors(
+@Composable fun OceanSwitch(checked: Boolean, label: String? = null,
+                             onChange: (Boolean) -> Unit) {
+    Switch(checked, onChange,
+        modifier = if (label != null)
+            Modifier.semantics { contentDescription = label } else Modifier,
+        colors = SwitchDefaults.colors(
         checkedThumbColor = Ocean.OnOrange, checkedTrackColor = Ocean.Orange,
         uncheckedThumbColor = Ocean.Muted, uncheckedTrackColor = Ocean.Card, uncheckedBorderColor = Ocean.Border))
 }
@@ -172,6 +188,11 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
         .background(if (danger) SolidColor(Ocean.Danger.copy(alpha = .25f))
                     else SolidColor(Ocean.Orange))
         .border(if (danger) 1.dp else 0.dp, Ocean.Danger.copy(alpha = .6f), RoundedCornerShape(999.dp))
+        .clearAndSetSemantics {
+            contentDescription = "$text. Hold for $seconds seconds."
+            role = Role.Button
+            onClick(label = text) { complete(); true }
+        }
         .pointerInput(seconds) {
             detectTapGestures(onPress = {
                 val job = scope.launch {
@@ -219,7 +240,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun NumField(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value, { onChange(it.filter { ch -> ch.isDigit() }) }, label = { Text(label, fontFamily = SpaceGrotesk) },
-        singleLine = true, shape = RoundedCornerShape(18.dp),
+        singleLine = true, shape = RoundedCornerShape(Ocean.RadiusChip),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
@@ -229,7 +250,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
 @Composable fun TextFieldOcean(label: String, value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value, onChange, label = { Text(label, fontFamily = SpaceGrotesk) },
-        singleLine = true, shape = RoundedCornerShape(18.dp),
+        singleLine = true, shape = RoundedCornerShape(Ocean.RadiusChip),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ocean.Text, unfocusedTextColor = Ocean.Text,
@@ -332,8 +353,8 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
             contentAlignment = Alignment.Center) {
             // highlighted pill exactly on the centre row
             Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(999.dp))
-                .background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)))
+                .background(Ocean.Bg)
+                .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(999.dp)))
             // Continuous centre position for distance-based fade/scale.
             val centerPos by remember(state, itemPx) {
                 derivedStateOf {
@@ -365,7 +386,7 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
                             }
                         }, contentAlignment = Alignment.Center) {
                         Text(values[i],
-                            color = if (dist < 0.5f) Ocean.Text else Ocean.Muted,
+                            color = if (dist < 0.5f) Ocean.Orange else Ocean.Muted,
                             fontSize = (if (dist < 0.5f)
                                 (itemH.value * 0.62f).coerceIn(16f, 28f)
                             else (itemH.value * 0.54f).coerceIn(14f, 23f)).sp,
@@ -420,6 +441,184 @@ fun copyText(c: Context, text: String, msg: String = "Number copied") {
     }
 }
 
+
+/* ---------------- Shared time-picker sheets ----------------
+ * One picker design for every time choice in the app: big selected
+ * value, quick preset chips, smooth scroll wheels (any custom value),
+ * one Save/Done button. Clock times get AM/PM + :00/:15/:30/:45
+ * minute chips; durations get minute presets. Callers keep their own
+ * storage/validation rules via [minMin] and the save callback. */
+
+private fun clockLabel(mins: Int): String {
+    val h24 = (mins / 60).coerceIn(0, 23); val m = mins % 60
+    val h = if (h24 % 12 == 0) 12 else h24 % 12
+    return "$h:${m.toString().padStart(2, '0')} ${if (h24 < 12) "AM" else "PM"}"
+}
+
+@Composable private fun PickerChips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i, label ->
+            val sel = i == selected
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+                .background(if (sel) Ocean.Orange else Ocean.Bg)
+                .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button) { onPick(i) }
+                .padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                T(label, 13, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+            }
+        }
+    }
+}
+
+
+/** Preset duration chips + Custom. Preset tap selects directly and
+ *  never opens a picker; only Custom opens the wheel sheet. */
+@Composable fun PresetDurationRow(label: String, valueMin: Int,
+                                presetsMin: List<Int>, locked: Boolean = false,
+                                maxHours: Int = 99,
+                                onLocked: () -> Unit = {},
+                                onChange: (Int) -> Unit) {
+    var customOpen by remember(label) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        presetsMin.forEach { m ->
+            val sel = valueMin == m
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+                .background(if (sel) Ocean.Orange else Ocean.Bg)
+                .border(1.dp, if (sel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+                .semantics { contentDescription = "$label ${fmtMin(m)}"; selected = sel }
+                .clickable(role = Role.Button) { if (locked) onLocked() else onChange(m) }
+                .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                T(fmtMin(m), 13, if (sel) Ocean.OnOrange else Ocean.Muted, true)
+            }
+        }
+        val customSel = valueMin !in presetsMin
+        Box(Modifier.weight(1.4f).heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+            .background(if (customSel) Ocean.Orange else Ocean.Bg)
+            .border(1.dp, if (customSel) Ocean.Orange else Ocean.Border, RoundedCornerShape(999.dp))
+            .semantics { contentDescription = "$label Custom"; selected = customSel }
+            .clickable(role = Role.Button) { if (locked) onLocked() else customOpen = true }
+            .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            T(if (customSel) fmtMin(valueMin) else "Custom", 13,
+                if (customSel) Ocean.OnOrange else Ocean.Muted, true)
+        }
+    }
+    if (customOpen) DurationPickerSheet(label, valueMin, maxHours = maxHours,
+        presetsMin = presetsMin, saveLabel = "Done",
+        onDismiss = { customOpen = false }) { onChange(it); customOpen = false }
+}
+
+/** Duration sheet: preset chips + hours/minutes wheels (custom kept).
+ *  Value is total minutes; Save refuses anything under [minMin]. */
+@Composable fun DurationPickerSheet(title: String, initialMin: Int, maxHours: Int = 99,
+                                  presetsMin: List<Int> = listOf(5, 10, 15, 30, 60),
+                                  minMin: Int = 1, saveLabel: String = "Save",
+                                  onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    var draft by remember(title, initialMin) { mutableStateOf(initialMin.coerceIn(0, maxHours * 60 + 59)) }
+    Sheet(title, onDismiss) {
+        T(fmtMin(draft), 28, Ocean.Orange, true)
+        Spacer(Modifier.height(8.dp))
+        DurationWheel(hours = (draft / 60).coerceIn(0, maxHours), minutes = draft % 60,
+            maxHours = maxHours, onChange = { h, m -> draft = h * 60 + m },
+            modifier = Modifier.fillMaxWidth(), wheelHeight = 180.dp)
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn(saveLabel, Modifier.fillMaxWidth()) {
+            if (draft < minMin) toast(ctx, "Pick at least ${fmtMin(minMin)}")
+            else onSave(draft)
+        }
+    }
+}
+
+/** Clock-time sheet: AM/PM toggle + hour/minute wheels (any custom
+ *  time) + :00/:15/:30/:45 minute chips. Value is minutes from
+ *  midnight (0–1439). */
+@Composable fun ClockTimePickerSheet(title: String, initialMin: Int,
+                                   onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var draft by remember(title, initialMin) { mutableStateOf(initialMin.coerceIn(0, 1439)) }
+    val h24 = draft / 60; val minute = draft % 60
+    val pm = h24 >= 12; val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+    fun emit(h: Int, m: Int, isPm: Boolean) { draft = ((h % 12) + if (isPm) 12 else 0) * 60 + m }
+    Sheet(title, onDismiss) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(clockLabel(draft), 28, Ocean.Orange, true, Modifier.weight(1f))
+            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Ocean.Bg)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp)).padding(3.dp)) {
+                listOf("AM", "PM").forEach { ap ->
+                    val sel = (ap == "PM") == pm
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Black.copy(alpha = 0f))
+                        .semantics { contentDescription = ap; selected = sel }
+                        .clickable(role = Role.Tab) { emit(h12, minute, ap == "PM") }
+                        .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center) {
+                        T(ap, 13, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            val hourValues = remember { (1..12).map { it.toString().padStart(2, '0') } }
+            val minuteValues = remember { (0..59).map { it.toString().padStart(2, '0') } }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("hour", 12, Ocean.Muted, true) }
+                WheelPicker(hourValues, h12 - 1, { emit(it + 1, minute, pm) },
+                    Modifier.width(112.dp).height(180.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp))
+                Box(Modifier.width(24.dp).height(180.dp), contentAlignment = Alignment.Center) {
+                    T(":", 30, Ocean.Muted, true)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { T("minutes", 12, Ocean.Muted, true) }
+                WheelPicker(minuteValues, minute, { emit(h12, it, pm) },
+                    Modifier.width(112.dp).height(180.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryBtn("Done", Modifier.fillMaxWidth()) { onSave(draft) }
+    }
+}
+
+/** Permission honesty: when a feature is set but a permission it
+ *  needs is off, say so on the card with a Fix button. Other
+ *  features keep working; nothing fails silently. */
+@Composable fun PermWarning(needed: List<String>) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    OnResumeEffect { tick++ }
+    val missing = remember(tick, needed) {
+        needed.filter { id ->
+            when (id) {
+                "accessibility" -> !Perms.accessibilityAlive(ctx)
+                "usage" -> !Perms.usage(ctx)
+                "overlay" -> !Perms.overlay(ctx)
+                "notifications" -> !Perms.notifications(ctx)
+                "alarms" -> !Perms.alarms(ctx)
+                else -> false
+            }
+        }
+    }
+    if (missing.isEmpty()) return
+    val index = mapOf("accessibility" to 0, "usage" to 1, "overlay" to 2,
+        "notifications" to 3, "alarms" to 4)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(Ocean.DeepOrange.copy(alpha = .12f))
+        .border(1.dp, Ocean.DeepOrange, RoundedCornerShape(14.dp))
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        T("⚠ Not working — permission needed", 13, Ocean.DeepOrange, true,
+            Modifier.weight(1f))
+        SmallBtn("Fix", Ocean.Orange) {
+            openPermission(ctx, index[missing.first()] ?: 0)
+        }
+    }
+}
+
 /* ---------------- Local inbox (bell) ---------------- */
 
 data class InboxItem(val id: String, val title: String, val body: String, val at: Long, val read: Boolean,
@@ -465,7 +664,6 @@ object InboxStore {
         return load(c).sortedByDescending { it.at }
     }
     fun unread(c: Context): Int = items(c).count { !it.read }
-    fun markAllRead(c: Context) { save(c, load(c).map { it.copy(read = true) }) }
     fun markRead(c: Context, id: String) { save(c, load(c).map { if (it.id == id) it.copy(read = true) else it }) }
 }
 
