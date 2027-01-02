@@ -77,25 +77,33 @@ object AdultShield {
 @Composable
 fun AdultShieldCard(shieldLocked: Boolean,
                     guardedOff: (String, String, () -> Unit) -> Unit,
+                    controlledOn: Boolean? = null,
+                    onControlledChange: ((Boolean) -> Unit)? = null,
                     waitNote: @Composable (String) -> Unit) {
     val ctx = LocalContext.current
-    var on by remember { mutableStateOf(AdultShield.on(ctx)) }
+    var internalOn by remember { mutableStateOf(AdultShield.on(ctx)) }
+    val on = controlledOn ?: internalOn
+    fun setOn(v: Boolean) {
+        if (controlledOn == null) internalOn = v
+        onControlledChange?.invoke(v)
+    }
     var guide by remember { mutableStateOf(false) }
-    SectionTitle("Adult Shield", Icons.Filled.Shield, if (on) "On" else "Off")
+    if (controlledOn == null)
+        SectionTitle("Adult Shield", Icons.Filled.Shield, if (on) "On" else "Off")
     CompactCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("Block adult sites", 17, Ocean.Text, true)
                 T("Adult domains + search keywords", 12, Ocean.Muted)
             }
-            OceanSwitch(on, "Adult Shield") {
+            if (controlledOn == null) OceanSwitch(on, "Adult Shield") {
                 if (shieldLocked)
                     toast(ctx, "Locked while routine / focus is running")
                 else if (it) {
                     Prefs.cancelTurnOff(ctx, "adult")
-                    on = true; Prefs.setBool(ctx, "adultShieldOn", true)
+                    setOn(true); Prefs.setBool(ctx, "adultShieldOn", true)
                 } else guardedOff("adult", "Adult Shield") {
-                    on = false; Prefs.setBool(ctx, "adultShieldOn", false)
+                    setOn(false); Prefs.setBool(ctx, "adultShieldOn", false)
                 }
             }
         }
