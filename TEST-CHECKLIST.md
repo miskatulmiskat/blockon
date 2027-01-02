@@ -1,0 +1,6 @@
+- Focus: Home, Recents, split-screen and floating window stay blocked
+- Routine and app limit block the chosen apps
+- Only Reels block on: opening Shorts shows the block page
+- Habit: Start, check-in button at 9 PM, claim animation, 5 wrong PINs lock for 1 minute
+- Water: add, Undo, 7-day chart, quiet hours, reminder
+- Namaz snooze locks again after 5 minutes
