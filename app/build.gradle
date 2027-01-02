@@ -4,7 +4,7 @@ def hasSigning = keystoreFile != null && !keystoreFile.isEmpty() && file(keystor
 android {
  namespace 'com.miskatul.blockon'; compileSdk 34
  defaultConfig { applicationId 'com.miskatul.blockon'; minSdk 26; targetSdk 34; versionCode 489; versionName '1.1.1' }
- signingConfigs { if (hasSigning) { release { storeType 'PKCS12'; storeFile file(keystoreFile); storePassword System.getenv('BLOCKON_KEYSTORE_PASSWORD'); keyAlias System.getenv('BLOCKON_KEY_ALIAS'); keyPassword System.getenv('BLOCKON_KEY_PASSWORD') } } }
+ signingConfigs { if (hasSigning) { release { storeType 'JKS'; storeFile file(keystoreFile); storePassword System.getenv('BLOCKON_KEYSTORE_PASSWORD'); keyAlias System.getenv('BLOCKON_KEY_ALIAS'); keyPassword System.getenv('BLOCKON_KEY_PASSWORD') } } }
  buildTypes {
   debug { if (hasSigning) signingConfig signingConfigs.release }
   release {
