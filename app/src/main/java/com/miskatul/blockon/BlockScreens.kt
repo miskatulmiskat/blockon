@@ -364,7 +364,21 @@ class BlockActivity : ComponentActivity() {
                                 }
                                 Spacer(Modifier.weight(1f))
                                 // No emergency key outside Focus.
+                                // Normal routine: Bag apps stay usable
+                                // from this page and Start Study opens
+                                // the study focus page. Sleeping
+                                // routine: no Bag, nothing usable.
                                 if (!Prefs.isSleepRoutine(this@BlockActivity, r)) {
+                                    BagCard(launch = true, slot = 54)
+                                    Spacer(Modifier.height(14.dp))
+                                    PrimaryBtn("Start Study", Modifier.fillMaxWidth()) {
+                                        if (lockReady(this@BlockActivity)) {
+                                            resumeStudyAndLocalPomodoro(this@BlockActivity)
+                                            Prefs.setStudyFocusOn(this@BlockActivity, true)
+                                            openStudyFocus(this@BlockActivity)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
                                     GhostBtn("Close", Modifier.fillMaxWidth()) { closeToHome() }
                                     Spacer(Modifier.height(8.dp))
                                 }
