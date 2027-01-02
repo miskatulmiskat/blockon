@@ -29,8 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -305,13 +303,13 @@ fun routineDurationMin(r: Routine): Int =
 }
 
 
-/** Premium collapsible Shield section: tinted container, gradient
- *  icon tile, short summary, optional shortcut master switch in the
- *  header, animated expand/collapse, staggered entrance. */
+/** Compact collapsible Shield section in the original app theme:
+ *  Ocean card surface/border, orange icon tile (same as SectionTitle),
+ *  short summary, optional shortcut master switch in the header,
+ *  animated expand/collapse, staggered entrance. */
 @Composable private fun ShieldSection(
     index: Int, title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color, accent2: Color,
     expanded: Boolean, onToggle: () -> Unit,
     switchChecked: Boolean? = null, switchLabel: String? = null,
     onSwitch: ((Boolean) -> Unit)? = null,
@@ -325,24 +323,22 @@ fun routineDurationMin(r: Routine): Int =
         val pressScale by animateFloatAsState(if (down) .985f else 1f, label = "secPress")
         val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "secChevron")
         Column(Modifier.fillMaxWidth().scale(pressScale)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(
-                accent.copy(alpha = .16f), Ocean.Card)))
-            .border(1.dp, accent.copy(alpha = .38f), RoundedCornerShape(20.dp))) {
+            .clip(RoundedCornerShape(Ocean.RadiusCard))
+            .background(Ocean.Card)
+            .border(1.dp, Ocean.Border, RoundedCornerShape(Ocean.RadiusCard))) {
             Row(Modifier.fillMaxWidth()
                 .clickable(interactionSource = press, indication = null,
                     role = Role.Button) { onToggle() }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-                    .background(Brush.linearGradient(listOf(accent, accent2)))
-                    .border(1.dp, Color.White.copy(alpha = .22f),
-                        RoundedCornerShape(13.dp)),
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
+                    .background(Ocean.Orange.copy(alpha = .14f))
+                    .border(1.dp, Ocean.Border, RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = Color.White,
-                        modifier = Modifier.size(20.dp))
+                    Icon(icon, null, tint = Ocean.Orange,
+                        modifier = Modifier.size(19.dp))
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     T(title, 16, Ocean.Text, true)
                     T(summary, 12, Ocean.Muted)
@@ -362,40 +358,6 @@ fun routineDurationMin(r: Routine): Int =
                     content = content)
             }
         }
-    }
-}
-
-/** Today's total phone usage (Stats data source: Apps.screenTime).
- *  -2 = loading, -1 = Usage access off (never fake numbers). */
-@Composable private fun ShieldUsageCard(refresh: Int) {
-    val ctx = LocalContext.current
-    val totalMs by produceState(-2L, refresh) {
-        value = withContext(Dispatchers.IO) {
-            Apps.screenTime(ctx, 1)?.sumOf { it.ms } ?: -1L
-        }
-    }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(Brush.horizontalGradient(listOf(
-            Ocean.DeepOrange.copy(alpha = .32f), Ocean.Card)))
-        .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(20.dp))
-        .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-            .background(Brush.linearGradient(listOf(Ocean.Orange, Ocean.DeepOrange))),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PhoneAndroid, null, tint = Color.White,
-                modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            T("Today", 12, Ocean.Muted, true)
-            T(when {
-                totalMs == -2L -> "—"
-                totalMs < 0 -> "Usage access off"
-                else -> fmtMs(totalMs)
-            }, if (totalMs < 0) 16 else 24, Ocean.Text, true)
-        }
-        T("Screen time", 12, Ocean.Orange, true)
     }
 }
 
@@ -482,11 +444,10 @@ fun routineDurationMin(r: Routine): Int =
         Header("Shield", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Health/fix only when actually broken; suggestion compact.
-            ShieldUsageCard(rk)
             ShieldFixCard(rk)
             SmartSuggestionCompact(rk) { limits = Prefs.limits(ctx); bump() }
             ShieldSection(0, "Routines", if (routines.isEmpty()) "None" else "${routines.count { it.on }} on",
-                Icons.Filled.Schedule, Color(0xFF7C3AED), Color(0xFF4C1D95),
+                Icons.Filled.Schedule,
                 expanded = openSection == "routines",
                 onToggle = { openSection = if (openSection == "routines") "" else "routines" }) {
             // 1) Routines first
@@ -562,7 +523,7 @@ fun routineDurationMin(r: Routine): Int =
 
             }
             ShieldSection(1, "App limits", if (limits.isEmpty()) "None" else "${limits.size} apps",
-                Icons.Filled.Apps, Color(0xFFF97316), Color(0xFFC2410C),
+                Icons.Filled.Apps,
                 expanded = openSection == "limits",
                 onToggle = { openSection = if (openSection == "limits") "" else "limits" }) {
             // 2) App limits, with its cycle joined here (no separate
@@ -643,7 +604,7 @@ fun routineDurationMin(r: Routine): Int =
             }
             }
             ShieldSection(2, "Reels / Shorts", if (!reelsBlock) "Off" else if (reelsCycleOn) "Cycle · ${fmtMin(reelsCap)}/day" else "Always block",
-                Icons.Filled.PlayCircle, Color(0xFFEC4899), Color(0xFF9D174D),
+                Icons.Filled.PlayCircle,
                 expanded = openSection == "reels",
                 onToggle = { openSection = if (openSection == "reels") "" else "reels" },
                 switchChecked = reelsBlock, switchLabel = "Block Reels Shorts",
@@ -693,7 +654,7 @@ fun routineDurationMin(r: Routine): Int =
 
             }
             ShieldSection(3, "Adult Shield", if (adultOn) "On" else "Off",
-                Icons.Filled.Shield, Color(0xFF22C55E), Color(0xFF166534),
+                Icons.Filled.Shield,
                 expanded = openSection == "adult",
                 onToggle = { openSection = if (openSection == "adult") "" else "adult" },
                 switchChecked = adultOn, switchLabel = "Adult Shield",
@@ -703,7 +664,7 @@ fun routineDurationMin(r: Routine): Int =
                 onControlledChange = { adultOn = it }) { WaitNote(it) }
             }
             ShieldSection(4, "Websites", if (!websiteBlock) "Off" else if (websites.isEmpty()) "On · no sites" else "${websites.size} sites",
-                Icons.Filled.Language, Color(0xFF06B6D4), Color(0xFF155E75),
+                Icons.Filled.Language,
                 expanded = openSection == "websites",
                 onToggle = { openSection = if (openSection == "websites") "" else "websites" },
                 switchChecked = websiteBlock, switchLabel = "Block websites",
@@ -741,7 +702,7 @@ fun routineDurationMin(r: Routine): Int =
 
             }
             ShieldSection(5, "10-second pause", if (pauseOn) "${pauseApps.size} apps" else "Off",
-                Icons.Filled.Timer, Color(0xFFA855F7), Color(0xFF6B21A8),
+                Icons.Filled.Timer,
                 expanded = openSection == "pause",
                 onToggle = { openSection = if (openSection == "pause") "" else "pause" },
                 switchChecked = pauseOn, switchLabel = "10-second pause",
@@ -757,7 +718,7 @@ fun routineDurationMin(r: Routine): Int =
             }
             }
             ShieldSection(6, "Smart Break", if (smartOn) "Every ${SmartBreak.minutes(ctx)} min" else "Off",
-                Icons.Filled.SelfImprovement, Color(0xFFEAB308), Color(0xFFA16207),
+                Icons.Filled.SelfImprovement,
                 expanded = openSection == "smartbreak",
                 onToggle = { openSection = if (openSection == "smartbreak") "" else "smartbreak" },
                 switchChecked = smartOn, switchLabel = "Smart Break on off",
