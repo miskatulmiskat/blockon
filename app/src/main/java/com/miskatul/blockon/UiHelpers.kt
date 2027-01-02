@@ -1,5 +1,6 @@
 package com.miskatul.blockon
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
 import android.net.Uri
 import android.widget.ImageView
@@ -93,8 +94,11 @@ import kotlin.math.roundToInt
     }
 }
 @Composable fun GhostBtn(text: String, modifier: Modifier = Modifier, color: Color = Ocean.Orange, onClick: () -> Unit) {
-    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp)).border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
-        .clickable(role = Role.Button) { onClick() }.padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
+    val press = remember { MutableInteractionSource() }
+    val down by press.collectIsPressedAsState()
+    val size by animateFloatAsState(if (down) .96f else 1f, label = "ghostPress")
+    Box(modifier.heightIn(min = 48.dp).scale(size).clip(RoundedCornerShape(999.dp)).border(1.dp, if (color == Ocean.Danger) Ocean.Danger else Ocean.Border, RoundedCornerShape(999.dp))
+        .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button) { onClick() }.padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) { T(text, 15, color, true) }
 }
 /** Small themed pill button (onboarding Skip / Back, header Support). */
 @Composable fun SmallBtn(text: String, color: Color = Ocean.Orange, enabled: Boolean = true, onClick: () -> Unit) {

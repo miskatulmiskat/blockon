@@ -2583,7 +2583,7 @@ object Notify {
             .setContentIntent(pi).setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .addAction(0, "I drink", drank).build()
+            .addAction(0, "I drank", drank).build()
         try { c.getSystemService(NotificationManager::class.java)
             ?.notify(9104, n) } catch (_: Exception) {}
     }

@@ -117,10 +117,13 @@ object Prayer {
                 .setAction("com.miskatul.blockon.PRAYER_SNOOZE")
                 .putExtra("idx", -1),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val at = System.currentTimeMillis() + 5 * 60000L
         try {
-            am?.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + 5 * 60000L, pi)
-        } catch (_: Exception) {}
+            am?.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (_: Exception) {
+            try { am?.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
+            catch (_: Exception) {}
+        }
         return true
     }
     fun currentName(c: Context) =

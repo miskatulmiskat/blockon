@@ -112,19 +112,6 @@ object Habit {
         Icons.Filled.Whatshot, Icons.Filled.CenterFocusStrong,
         Icons.Filled.Shield, Icons.Filled.EmojiEvents,
         Icons.Filled.WorkspacePremium)
-    // Motivational lines: Bengali + English.
-    val LINES = listOf(
-        "এই মুহূর্তটা পার হলেই তুমি জিতলে।" to
-            "Get through this moment and you have won.",
-        "ইচ্ছাটা ৫ মিনিটের, সম্মানটা সারাজীবনের।" to
-            "The urge lasts 5 minutes; the honour lasts a lifetime.",
-        "তুমি আগেও পেরেছ, এবারও পারবে।" to
-            "You have done it before; you can do it again.",
-        "শ্বাস নাও। ধীরে। তুমি নিয়ন্ত্রণে আছ।" to
-            "Breathe. Slowly. You are in control.",
-        "আগামীকালের তুমি আজকের তুমিকে ধন্যবাদ দেবে।" to
-            "Tomorrow's you will thank today's you.")
-
     fun badgeIndex(days: Long): Int =
         BADGE_DAYS.indexOfLast { days >= it }.coerceAtLeast(0)
 
@@ -234,6 +221,13 @@ object Habit {
         })
     }
 
+    /** Field updates re-read storage, so a stale UI copy never overwrites. */
+    @Synchronized fun setCelebrated(c: Context, id: String, level: Int) =
+        save(c, all(c).map { if (it.id == id) it.copy(celebrated = level) else it })
+
+    @Synchronized fun setMission(c: Context, id: String, days: Int) =
+        save(c, all(c).map { if (it.id == id) it.copy(missionDays = days) else it })
+
     @Synchronized fun urgeWon(c: Context, id: String) =
         save(c, all(c).map {
             if (it.id == id) it.copy(urgesWon = it.urgesWon + 1) else it })
@@ -255,6 +249,7 @@ object Habit {
 
     // ---- daily check-in notification (9 PM) ----
     const val CHECKIN_ACTION = "com.miskatul.blockon.HABIT_CHECKIN"
+    const val CONFIRM_ACTION = "com.miskatul.blockon.HABIT_CONFIRM"
     fun scheduleCheckIn(c: Context) {
         val pi = android.app.PendingIntent.getBroadcast(c, 9106,
             Intent(c, HabitCheckInReceiver::class.java)
@@ -294,6 +289,18 @@ object Habit {
         Prefs.setStr(c, "habitPinHash", if (pin.isEmpty()) "" else hash(pin))
     fun pinOk(c: Context, pin: String) =
         pinOn(c) && Prefs.getStr(c, "habitPinHash") == hash(pin)
+
+    fun pinLockLeftMs(c: Context, now: Long = System.currentTimeMillis()): Long =
+        (Prefs.getLong(c, "habitPinLockUntil") - now).coerceIn(0L, 60000L)
+    fun tryPin(c: Context, pin: String): Boolean {
+        if (pinLockLeftMs(c) > 0) return false
+        if (pinOk(c, pin)) { Prefs.setInt(c, "habitPinFails", 0); return true }
+        val fails = Prefs.getInt(c, "habitPinFails") + 1
+        if (fails >= 5) Prefs.setLong(c, "habitPinLockUntil",
+            System.currentTimeMillis() + 60000L)
+        Prefs.setInt(c, "habitPinFails", if (fails >= 5) 0 else fails)
+        return false
+    }
 
     // ---- urge lock ----
     fun startUrge(c: Context, habitId: String) {
@@ -379,8 +386,8 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
     val h = habits.firstOrNull { it.id == selectedId }
         ?: if (habits.size == 1) habits[0] else null
     // Auto check-in on enter (no button).
-    LaunchedEffect(h?.id, unlocked) {
-        if (unlocked && h != null &&
+    LaunchedEffect(h?.id, h?.running, unlocked) {
+        if (unlocked && h != null && h.running &&
             TaskDates.todayKey() !in h.checkIns) {
             Habit.checkIn(ctx, h.id); tick++
         }
@@ -389,9 +396,14 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         if (!unlocked) {
             T("PIN", 15, Ocean.Muted)
             Spacer(Modifier.height(8.dp))
-            NumField("PIN", pinInput) {
-                pinInput = it.take(8)
-                if (Habit.pinOk(ctx, pinInput)) { unlocked = true; pinInput = "" }
+            NumField("PIN", pinInput) { pinInput = it.take(8) }
+            Spacer(Modifier.height(10.dp))
+            val wait = (Habit.pinLockLeftMs(ctx, now) + 999) / 1000
+            if (wait > 0) T("Too many tries. Wait ${wait}s", 13, Ocean.Danger)
+            PrimaryBtn("Unlock", Modifier.fillMaxWidth(),
+                enabled = pinInput.length >= 4 && wait == 0L) {
+                unlocked = Habit.tryPin(ctx, pinInput); pinInput = ""
+                now = System.currentTimeMillis()
             }
             return@Sheet
         }
@@ -480,22 +492,26 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         val sec = (ms % 60000) / 1000
         // Level-up celebration once per level.
         var celebrate by remember(h.id) { mutableStateOf(false) }
+        LaunchedEffect(celebrate) { if (celebrate) { delay(3500); celebrate = false } }
         LaunchedEffect(h.id, idx) {
             if (idx > 0 && h.celebrated < idx) {
                 celebrate = true
-                Habit.update(ctx, h.copy(celebrated = idx))
+                Habit.setCelebrated(ctx, h.id, idx)
                 delay(3500); celebrate = false
             }
         }
         Column(Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            WarriorArt(idx, celebrate)
+            WarriorArt(idx, celebrate,
+                (ms.toFloat() / (h.missionDays * 86400000f)).coerceIn(0f, 1f))
             if (celebrate)
                 T("🎉 Level up — ${Habit.BADGE_NAMES[idx]}!",
                     16, Ocean.Orange, true)
             T(Habit.BADGE_NAMES[idx], 28, Ocean.Orange, true)
             Spacer(Modifier.height(2.dp))
-            T("Day $days", 32, Ocean.Text, true)
+            val count = remember(h.id) { Animatable(0f) }
+            LaunchedEffect(h.id, days) { count.animateTo(days.toFloat(), tween(800)) }
+            T("Day ${count.value.toInt()}", 32, Ocean.Text, true)
             T("${hr}h ${min}m ${sec}s", 18, Ocean.Orange, true)
             if (h.running) T("Started " +
                 SimpleDateFormat("d MMM yyyy · h:mm a", Locale.US)
@@ -510,12 +526,13 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         Spacer(Modifier.height(18.dp))
         // ---- Mission card: pick a target, claim it, armor upgrades ----
         val canClaim = Habit.claimable(h, now)
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
         LaunchedEffect(h.id, h.missionDays, h.achievedMissions) {
             val open = Habit.MISSION_DAYS.firstOrNull {
                 it !in h.achievedMissions }
             if (open != null && h.missionDays != open &&
                 !Habit.claimable(h)) {
-                Habit.update(ctx, h.copy(missionDays = open)); tick++
+                Habit.setMission(ctx, h.id, open); tick++
             }
         }
         val missionTarget = (ms.toFloat() / (h.missionDays * 86400000f))
@@ -573,7 +590,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                             else -> Ocean.Border
                         }, RoundedCornerShape(999.dp))
                         .clickable(role = Role.Button, enabled = !locked && !got) {
-                            Habit.update(ctx, h.copy(missionDays = m)); tick++
+                            Habit.setMission(ctx, h.id, m); tick++
                         }
                         .semantics { contentDescription = "Mission $m days" },
                         contentAlignment = Alignment.Center) {
@@ -602,6 +619,8 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
                     .border(2.dp, Color(0xFFFFD24D).copy(alpha = glow),
                         RoundedCornerShape(999.dp))
                     .clickable(role = Role.Button) {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         Habit.claimMission(ctx, h.id); celebrate = true; tick++
                     }
                     .semantics { contentDescription = "Claim reward" },
@@ -612,7 +631,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GhostBtn("I slipped", Modifier.weight(1f), Ocean.Danger) {
+            if (h.running) GhostBtn("I slipped", Modifier.weight(1f), Ocean.Danger) {
                 relapseFor = h; reason = ""
             }
             GhostBtn("History", Modifier.weight(1f)) {
@@ -667,8 +686,7 @@ private fun streakLabel(h: HabitEntry, now: Long): String {
     }
     relapseFor?.let { x ->
         Sheet("I slipped — ${x.name}", { relapseFor = null }) {
-            T("পড়ে যাওয়া শেষ না, আবার ওঠাই জয়।\n" +
-              "Falling is not the end. Rising again is the victory.",
+            T("Falling is not the end. Rising again is the victory.",
                 14, Ocean.Muted)
             Spacer(Modifier.height(10.dp))
             TextFieldOcean("Why did it happen? (must write)", reason) {
@@ -726,6 +744,13 @@ private fun HabitCalendar(h: HabitEntry) {
     val todayKey = TaskDates.todayKey()
     val slipped = h.history.map {
         TaskDates.keyOf(it.atMs) }.toSet()
+    // Clean days of earlier streaks, rebuilt from slip history.
+    val pastClean = h.history.flatMap { p ->
+        (1..p.days.coerceIn(0L, 400L).toInt()).map { back ->
+            TaskDates.keyOf(Calendar.getInstance().apply {
+                timeInMillis = p.atMs; add(Calendar.DATE, -back) }.timeInMillis)
+        }
+    }.toSet()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.ChevronLeft, "Previous month", tint = Ocean.Muted,
             modifier = Modifier.size(24.dp).clickable { monthOffset-- })
@@ -747,7 +772,7 @@ private fun HabitCalendar(h: HabitEntry) {
                     Spacer(Modifier.weight(1f).aspectRatio(1f))
                 } else {
                     val key = "%04d-%02d-%02d".format(year, month + 1, dayNum)
-                    val clean = key in h.checkIns ||
+                    val clean = key in h.checkIns || key in pastClean ||
                         (h.running && key >= TaskDates.keyOf(h.startMs) &&
                             key <= todayKey && key !in slipped)
                     val bad = key in slipped
@@ -773,13 +798,14 @@ private fun HabitCalendar(h: HabitEntry) {
     }
 }
 
-/** Real warrior artwork per level: Weak -> Legend, glow grows. */
+/** Warrior art inside the mission progress ring; confetti on level up. */
 @Composable
-private fun WarriorArt(level: Int, celebrate: Boolean = false) {
-    val pulse = rememberInfiniteTransition(label = "warrior")
-    val glow by pulse.animateFloat(0.75f, 1f,
-        infiniteRepeatable(tween(2200, easing = EaseInOutSine),
-            RepeatMode.Reverse), label = "glow")
+private fun WarriorArt(level: Int, celebrate: Boolean = false, progress: Float = 0f) {
+    val ring by animateFloatAsState(progress, tween(1200, easing = EaseOutCubic), label = "ring")
+    val burst = remember { Animatable(0f) }
+    LaunchedEffect(celebrate) {
+        if (celebrate) { burst.snapTo(0f); burst.animateTo(1f, tween(1600, easing = EaseOutCubic)) }
+    }
     val bounce by animateFloatAsState(
         if (celebrate) 1.06f else 1f, tween(600), label = "celebrate")
     val ctx = LocalContext.current
@@ -789,8 +815,18 @@ private fun WarriorArt(level: Int, celebrate: Boolean = false) {
         2, 3 -> "warrior_warrior.b64"
         else -> "warrior_legend.b64"
     }
-    val bmp = remember(asset) {
-        try {
+    val extra = when (level) {
+        3 -> "warrior_knight.png"
+        4 -> "warrior_champion.png"
+        5 -> "warrior_guardian.png"
+        else -> null
+    }
+    val bmp = remember(level) {
+        val own = extra?.let { name ->
+            runCatching { ctx.assets.open(name).use {
+                android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+        }
+        own?.asImageBitmap() ?: try {
             val bytes = android.util.Base64.decode(
                 ctx.assets.open(asset).bufferedReader().readText(),
                 android.util.Base64.DEFAULT)
@@ -799,17 +835,36 @@ private fun WarriorArt(level: Int, celebrate: Boolean = false) {
         } catch (_: Exception) { null }
     }
     Box(Modifier.height(248.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(240.dp)) {
-            drawCircle(Brush.radialGradient(listOf(
-                Ocean.Orange.copy(alpha = (.10f + level * .05f) * glow),
-                Color.Transparent)), radius = size.minDimension / 2,
-                center = Offset(size.width / 2, size.height / 2))
+        Canvas(Modifier.size(232.dp)) {
+            val w = 7.dp.toPx()
+            drawCircle(Ocean.Border, size.minDimension / 2 - w / 2, style = Stroke(w))
+            drawArc(Ocean.Orange, -90f, 360f * ring, false,
+                topLeft = Offset(w / 2, w / 2),
+                size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                style = Stroke(w, cap = StrokeCap.Round))
         }
         if (bmp != null) Image(bmp, contentDescription = "Knight",
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(208.dp).scale(bounce)
                 .clip(CircleShape)
                 .border(2.dp, Ocean.Orange.copy(alpha = .45f + level * .08f), CircleShape))
+        Box(Modifier.align(Alignment.BottomCenter).size(44.dp).clip(CircleShape)
+            .background(Ocean.Card).border(2.dp, Ocean.Orange, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(Habit.BADGE_ICONS[level.coerceIn(0, 6)], null, tint = Ocean.Orange,
+                modifier = Modifier.size(24.dp))
+        }
+        if (celebrate) Canvas(Modifier.size(248.dp)) {
+            val t = burst.value
+            val colors = listOf(Ocean.Orange, Color(0xFFFFD24D), Ocean.Text)
+            for (n in 0 until 36) {
+                val angle = n * 0.1745f
+                val far = size.minDimension / 2 * t * (.6f + (n % 4) * .13f)
+                drawCircle(colors[n % 3].copy(alpha = 1f - t), (2 + n % 3).dp.toPx(),
+                    Offset(center.x + far * kotlin.math.cos(angle),
+                        center.y + far * kotlin.math.sin(angle) + 40.dp.toPx() * t * t))
+            }
+        }
     }
 }
 
@@ -821,15 +876,37 @@ class HabitUrgeActivity : ComponentActivity() {
     }
 }
 
-/** Daily 9 PM: "আজও clean?" for running habits not checked in. */
+/** Daily 9 PM check-in. The button records it; names stay hidden with PIN. */
 class HabitCheckInReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent?) {
         val today = TaskDates.todayKey()
         val due = Habit.all(c).filter { it.running && today !in it.checkIns }
-        if (due.isNotEmpty())
-            Notify.show(c, 9106, "আজও clean?",
-                due.joinToString(", ") { it.name } +
-                    " · Still clean today? Tap to check in.", high = true)
+        val nm = c.getSystemService(android.app.NotificationManager::class.java)
+        if (intent?.action == Habit.CONFIRM_ACTION) {
+            due.forEach { Habit.checkIn(c, it.id) }
+            nm?.cancel(9106)
+            return
+        }
+        if (due.isNotEmpty()) {
+            Notify.channel(c)
+            val open = android.app.PendingIntent.getActivity(c, 9106,
+                Intent(c, MainActivity::class.java),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    android.app.PendingIntent.FLAG_IMMUTABLE)
+            val yes = android.app.PendingIntent.getBroadcast(c, 9107,
+                Intent(c, HabitCheckInReceiver::class.java)
+                    .setAction(Habit.CONFIRM_ACTION),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    android.app.PendingIntent.FLAG_IMMUTABLE)
+            val text = if (Habit.pinOn(c)) "Open BlockOn to see your habits"
+                else due.joinToString(", ") { it.name }
+            val n = androidx.core.app.NotificationCompat.Builder(c, "blockon_alerts")
+                .setSmallIcon(R.drawable.ic_stat_blockon)
+                .setContentTitle("Still clean today?").setContentText(text)
+                .setContentIntent(open).setAutoCancel(true)
+                .addAction(0, "Yes, still clean", yes).build()
+            try { nm?.notify(9106, n) } catch (_: Exception) {}
+        }
         Habit.scheduleCheckIn(c)
     }
 }

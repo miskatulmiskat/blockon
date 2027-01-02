@@ -79,7 +79,12 @@ object Pinned {
         val o = try { org.json.JSONObject(
             Prefs.getStr(c, "pinWaterMlJson", "{}")) }
             catch (_: Exception) { org.json.JSONObject() }
-        o.put(day, (o.optInt(day) + ml).coerceAtMost(10000))
+        val before = o.optInt(day)
+        val after = (before + ml).coerceAtMost(10000)
+        o.put(day, after)
+        if (after > before) Prefs.setStr(c, "pinWaterLog",
+            (drinksToday(c) + (after - before)).takeLast(40)
+                .joinToString(",", prefix = "$day|"))
         // Keep last ~400 days only.
         val keys = o.keys().asSequence().sorted().toList()
         if (keys.size > 400) keys.dropLast(400).forEach { o.remove(it) }
@@ -89,6 +94,27 @@ object Pinned {
         if (waterOn(c)) scheduleAll(c, resetWater = true)
     }
     fun addWater(c: Context) = addWaterMl(c, 250)
+
+    /** Today's drinks in order, for undo. */
+    private fun drinksToday(c: Context): List<Int> {
+        val raw = Prefs.getStr(c, "pinWaterLog")
+        val day = Prefs.dayKey(System.currentTimeMillis())
+        return if (raw.substringBefore('|') != day) emptyList()
+            else raw.substringAfter('|').split(',').mapNotNull { it.toIntOrNull() }
+    }
+    fun lastDrinkMl(c: Context): Int = drinksToday(c).lastOrNull() ?: 0
+    fun undoWater(c: Context) {
+        val list = drinksToday(c)
+        val last = list.lastOrNull() ?: return
+        val day = Prefs.dayKey(System.currentTimeMillis())
+        val o = try { org.json.JSONObject(Prefs.getStr(c, "pinWaterMlJson", "{}")) }
+            catch (_: Exception) { return }
+        o.put(day, (o.optInt(day) - last).coerceAtLeast(0))
+        Prefs.setStr(c, "pinWaterMlJson", o.toString())
+        Prefs.setStr(c, "pinWaterLog",
+            list.dropLast(1).joinToString(",", prefix = "$day|"))
+        Prefs.setInt(c, "pinWaterCount", waterCount(c))
+    }
 
     private fun weekKey(): String {
         val cal = Calendar.getInstance()
@@ -140,20 +166,27 @@ object Pinned {
         } catch (_: Exception) {}
     }
 
-    /** Water quiet hours 23:00-07:00: defer to 07:00, never wake. */
-    fun waterQuietDefer(atMs: Long): Long {
+    /** Quiet hours presets: 0 = 22-06, 1 = 23-07, 2 = 00-08. */
+    fun quietMode(c: Context) = Prefs.getInt(c, "pinWaterQuiet", 1).coerceIn(0, 2)
+    fun setQuietMode(c: Context, mode: Int) {
+        Prefs.setInt(c, "pinWaterQuiet", mode)
+        scheduleAll(c, resetWater = true)
+    }
+    private fun awakeRange(c: Context): IntRange =
+        (6 + quietMode(c)) * 60 until (22 + quietMode(c)) * 60
+    fun waterQuietDefer(c: Context, atMs: Long): Long {
         val cal = Calendar.getInstance().apply { timeInMillis = atMs }
         val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        if (mins in 7 * 60 until 23 * 60) return atMs
-        cal.set(Calendar.HOUR_OF_DAY, 7); cal.set(Calendar.MINUTE, 0)
+        if (mins in awakeRange(c)) return atMs
+        cal.set(Calendar.HOUR_OF_DAY, 6 + quietMode(c)); cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
         if (cal.timeInMillis <= atMs) cal.add(Calendar.DATE, 1)
         return cal.timeInMillis
     }
-    fun inWaterQuietHours(atMs: Long = System.currentTimeMillis()): Boolean {
+    fun inWaterQuietHours(c: Context, atMs: Long = System.currentTimeMillis()): Boolean {
         val cal = Calendar.getInstance().apply { timeInMillis = atMs }
         val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return mins !in 7 * 60 until 23 * 60
+        return mins !in awakeRange(c)
     }
 
     /**
@@ -190,10 +223,10 @@ object Pinned {
             // due recently and outside quiet hours, else restart
             // the interval instead of firing stale alarms.
             next = if (now - next < waterIntervalMin(c) * 60000L &&
-                !inWaterQuietHours(now)) now + 10000L
+                !inWaterQuietHours(c, now)) now + 10000L
             else now + waterIntervalMin(c) * 60000L
         }
-        next = waterQuietDefer(next)
+        next = waterQuietDefer(c, next)
         Prefs.setLong(c, "pinWaterNextMs", next)
         alarm(c, 9102, "com.miskatul.blockon.PIN_WATER", next)
     }
@@ -273,11 +306,11 @@ class PinnedReceiver : BroadcastReceiver() {
                 if (Pinned.showerOn(c)) Pinned.startShowerLock(c)
             "com.miskatul.blockon.PIN_WATER" -> {
                 if (!Pinned.waterOn(c)) { Pinned.scheduleAll(c); return }
-                if (Pinned.inWaterQuietHours()) {
+                if (Pinned.inWaterQuietHours(c)) {
                     // Old/timezone-shifted alarm in quiet hours:
                     // defer to 07:00, no notification.
                     Prefs.setLong(c, "pinWaterNextMs",
-                        Pinned.waterQuietDefer(System.currentTimeMillis()))
+                        Pinned.waterQuietDefer(c, System.currentTimeMillis()))
                     Pinned.scheduleAll(c); return
                 }
                 Notify.showWater(c,
@@ -343,114 +376,3 @@ class ShowerLockActivity : ComponentActivity() {
     }
 }
 
-/** Two compact pinned pills at the top of Task: Shower · Water. */
-@Composable fun PinnedRow() {
-    val ctx = LocalContext.current
-    var tick by remember { mutableStateOf(0) }
-    OnResumeEffect { tick++; Pinned.scheduleAll(ctx); Prayer.scheduleAll(ctx) }
-    var setup by remember { mutableStateOf<String?>(null) }
-    if (tick < 0) T("", 1)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        PrayerPill()
-        Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-            .clickable { setup = "shower" }
-            .semantics { contentDescription = "Shower reminder" }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Shower, null, tint = Ocean.Orange,
-                modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            T(if (Pinned.showerOn(ctx)) fmtClockMin(Pinned.showerTimeMin(ctx))
-              else "Shower", 13, Ocean.Text, true)
-        }
-        Row(Modifier.weight(1f).heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(999.dp)).background(Ocean.Card)
-            .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
-            .clickable { setup = "water" }
-            .semantics { contentDescription = "Water reminder" }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.LocalDrink, null, tint = Ocean.Orange,
-                modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            T(if (Pinned.waterOn(ctx))
-                "Water ${Pinned.waterCount(ctx)} of ${Pinned.waterGoal(ctx)}"
-              else "Water", 13, Ocean.Text, true, Modifier.weight(1f))
-            if (Pinned.waterOn(ctx)) T("+", 20, Ocean.Orange, true,
-                Modifier.clickable { Pinned.addWater(ctx); tick++ }
-                    .semantics { contentDescription = "Add water" }
-                    .padding(horizontal = 8.dp))
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-
-    }
-    if (setup == "shower") {
-        var pickTime by remember { mutableStateOf(false) }
-        Sheet("Shower", { setup = null }) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                T("Reminder", 16, Ocean.Text, true, Modifier.weight(1f))
-                Switch(checked = Pinned.showerOn(ctx), onCheckedChange = {
-                    Prefs.setBool(ctx, "pinShowerOn", it)
-                    Pinned.scheduleAll(ctx); tick++
-                }, colors = SwitchDefaults.colors(
-                    checkedThumbColor = Ocean.OnOrange,
-                    checkedTrackColor = Ocean.Orange))
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().clickable { pickTime = true }
-                .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("Time", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T(fmtClockMin(Pinned.showerTimeMin(ctx)), 16, Ocean.Orange, true)
-            }
-            T("Phone lock", 15, Ocean.Muted, false)
-            Spacer(Modifier.height(6.dp))
-            PresetDurationRow("Phone lock", Pinned.showerLockMin(ctx),
-                listOf(5, 10, 15, 20, 30), maxHours = 2) {
-                Prefs.setInt(ctx, "pinShowerLockMin", it); tick++
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-        if (pickTime) ClockTimePickerSheet("Shower time",
-            Pinned.showerTimeMin(ctx), { pickTime = false }) {
-            Prefs.setInt(ctx, "pinShowerTimeMin", it)
-            Prefs.setBool(ctx, "pinShowerOn", true)
-            Pinned.scheduleAll(ctx); pickTime = false; tick++
-        }
-    }
-    if (setup == "water") {
-        Sheet("Water", { setup = null }) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                T("Reminder", 16, Ocean.Text, true, Modifier.weight(1f))
-                Switch(checked = Pinned.waterOn(ctx), onCheckedChange = {
-                    Prefs.setBool(ctx, "pinWaterOn", it)
-                    Pinned.scheduleAll(ctx, resetWater = it); tick++
-                }, colors = SwitchDefaults.colors(
-                    checkedThumbColor = Ocean.OnOrange,
-                    checkedTrackColor = Ocean.Orange))
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                T("Today", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T("${Pinned.waterCount(ctx)} of ${Pinned.waterGoal(ctx)}",
-                    16, Ocean.Orange, true)
-                Spacer(Modifier.width(12.dp))
-                T("+", 24, Ocean.Orange, true,
-                    Modifier.clickable { Pinned.addWater(ctx); tick++ }
-                        .padding(horizontal = 10.dp))
-            }
-            Row(Modifier.fillMaxWidth()
-                .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                T("Every", 15, Ocean.Muted, false, Modifier.weight(1f))
-                T("4 hours", 16, Ocean.Orange, true)
-            }
-        }
-    }
-}

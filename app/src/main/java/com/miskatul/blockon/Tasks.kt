@@ -1442,6 +1442,13 @@ private fun WaterGlass(frac: Float) {
     val phase by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
         infiniteRepeatable(tween(2400, easing = LinearEasing)),
         label = "waterPhase")
+    val splash = remember { Animatable(0f) }
+    var before by remember { mutableStateOf(frac) }
+    LaunchedEffect(frac) {
+        val more = frac > before
+        before = frac
+        if (more) { splash.snapTo(1f); splash.animateTo(0f, tween(1300)) }
+    }
     val water = Color(0xFF2E9BD6)
     val waterLight = Color(0xFF6FC7EE)
     Box(contentAlignment = Alignment.Center) {
@@ -1463,14 +1470,11 @@ private fun WaterGlass(frac: Float) {
                 quadraticBezierTo(cx + botHalf, botY, cx + botHalf, botY - r)
                 lineTo(cx + topHalf, topY)
             }
-            // soft glow behind the glass
-            drawCircle(Ocean.Orange.copy(alpha = .10f), 62.dp.toPx(),
-                Offset(cx, size.height / 2f))
             clipPath(glassPath()) {
                 drawRect(Ocean.Bg)
                 if (level > 0.005f) {
                     val waterTop = botY - level * (botY - topY - 6.dp.toPx())
-                    val amp = (if (level > .97f) 1.5f else 4.5f).dp.toPx()
+                    val amp = (if (level > .97f) 1.5f else 4.5f).dp.toPx() * (1f + 2f * splash.value)
                     fun wave(phaseShift: Float, ampScale: Float): Path =
                         Path().apply {
                             var x = cx - topHalf - 4f
@@ -1527,6 +1531,7 @@ private fun WaterSheet(onClose: () -> Unit) {
     if (tick < 0) T("", 1)
     val todayMl = Pinned.waterMlToday(ctx)
     val targetMl = Pinned.waterTargetMl(ctx)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Sheet("Water", onClose) {
         val frac = (todayMl.toFloat() / targetMl.coerceAtLeast(1))
             .coerceIn(0f, 1f)
@@ -1545,7 +1550,11 @@ private fun WaterSheet(onClose: () -> Unit) {
                     .border(1.dp, Ocean.Border, RoundedCornerShape(14.dp))
                     .clickable {
                         if (ml == 0) drinkCustom = true
-                        else { Pinned.addWaterMl(ctx, ml); tick++ }
+                        else {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            Pinned.addWaterMl(ctx, ml); tick++
+                        }
                     }
                     .semantics { contentDescription =
                         if (ml == 0) "Custom amount" else "Add ${ml}ml water" }
@@ -1553,6 +1562,38 @@ private fun WaterSheet(onClose: () -> Unit) {
                     contentAlignment = Alignment.Center) {
                     T(when (ml) { 0 -> "Custom"; 1000 -> "+1L"
                         else -> "+${ml}ml" }, 15, Ocean.Text, true)
+                }
+            }
+        }
+        val last = Pinned.lastDrinkMl(ctx)
+        if (last > 0) {
+            Spacer(Modifier.height(8.dp))
+            GhostBtn("Undo +${last}ml", Modifier.fillMaxWidth()) {
+                Pinned.undoWater(ctx); tick++
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val week = remember(todayMl) {
+            (6 downTo 0).map { back ->
+                val key = TaskDates.addDays(TaskDates.todayKey(), -back)
+                key to Pinned.waterMlOn(ctx, key)
+            }
+        }
+        T("Last 7 days", 13, Ocean.Muted, true)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            week.forEach { (key, ml) ->
+                val part by animateFloatAsState(
+                    (ml.toFloat() / targetMl).coerceIn(0f, 1f), tween(700), label = "day")
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().height(64.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(Ocean.Bg),
+                        contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(part)
+                            .background(if (ml >= targetMl) Ocean.Orange else Ocean.DeepOrange.copy(alpha = .6f)))
+                    }
+                    T(SimpleDateFormat("EEE", Locale.US).format(TaskDates.parse(key).time),
+                        11, Ocean.Muted)
                 }
             }
         }
@@ -1587,7 +1628,7 @@ private fun WaterSheet(onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("Reminder", 15, Ocean.Text, true)
-                T("Tap I drink on the notification", 12, Ocean.Muted)
+                T("Tap I drank on the notification", 12, Ocean.Muted)
             }
             OceanSwitch(Pinned.waterOn(ctx), "Water reminder") {
                 Prefs.setBool(ctx, "pinWaterOn", it)
@@ -1608,6 +1649,20 @@ private fun WaterSheet(onClose: () -> Unit) {
                         contentAlignment = Alignment.Center) {
                         T("Every ${hr}h", 13,
                             if (sel) Ocean.OnOrange else Ocean.Muted, sel)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            T("Quiet hours", 13, Ocean.Muted, true)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("10PM–6AM", "11PM–7AM", "12AM–8AM").forEachIndexed { i, label ->
+                    val sel = Pinned.quietMode(ctx) == i
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) Ocean.Orange else Ocean.Bg)
+                        .clickable { Pinned.setQuietMode(ctx, i); tick++ }
+                        .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        T(label, 12, if (sel) Ocean.OnOrange else Ocean.Muted, sel)
                     }
                 }
             }
@@ -1703,7 +1758,7 @@ private fun ReportSheet(onClose: () -> Unit) {
             ReportCard(Icons.Filled.Shield,
                 if (habits.isEmpty()) "—"
                 else "Day ${habits.maxOf { Habit.daysOf(it) }}",
-                "Habit streak", Modifier.weight(1f))
+                "Current streak", Modifier.weight(1f))
             ReportCard(Icons.Filled.LocalDrink,
                 if (tab == "Daily")
                     "${Pinned.fmtLiters(Pinned.waterMlToday(ctx))} / " +

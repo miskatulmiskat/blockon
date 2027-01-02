@@ -99,7 +99,9 @@ object BlockerEngine {
             LockCover.hide(ctx); home.update(false, now); return false
         }
         val s = state(ctx)
-        if (!hasRules(ctx, s)) { release(ctx); return false }
+        // A Reels / website / adult block waits in [pending] with no other
+        // rule on: do not drop its cover before the block page is up.
+        if (!hasRules(ctx, s) && pending == null) { release(ctx); return false }
 
         val pageResumed = Prefs.ownForeground(ctx)
         val wins = visibleWindows()

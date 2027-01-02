@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         Prefs.scheduleRearm(this)
         TaskScheduler.scheduleAll(this)
         Habit.scheduleCheckIn(this)
+        Pinned.scheduleAll(this) // re-arm water after an OEM kill
         Features433.onAppOpen(this)
         TaskStats.daySummary(this).let {
             MorningReport.setTaskSnapshot(this, it.total, it.done,
