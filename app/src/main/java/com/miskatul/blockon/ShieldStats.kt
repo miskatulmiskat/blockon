@@ -286,7 +286,6 @@ fun routineDurationMin(r: Routine): Int =
             // 1) Routines first
             SectionTitle("Routines", Icons.Filled.Schedule,
                 if (routines.isEmpty()) "" else "${routines.count { it.on }} on")
-            if (routines.isEmpty()) EmptyState("No routines yet")
             routines.forEach { r ->
                 val activeNow = activeRoutineId == r.id
                 CompactCard {
@@ -338,7 +337,7 @@ fun routineDurationMin(r: Routine): Int =
             // Cycle section): Use typed /30, Pause typed /10, each
             // app's own limit (default 1h) = fully off for the day.
             SectionTitle("App limits", Icons.Filled.Apps, if (limits.isEmpty()) "" else "${limits.size}")
-            CompactCard {
+            if (limits.isNotEmpty()) CompactCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         T("Cycle · Apps", 17, Ocean.Text, true)
@@ -354,7 +353,6 @@ fun routineDurationMin(r: Routine): Int =
                     onUse = { appUse = it; Prefs.setInt(ctx, "appCycleUseMin", it) },
                     onPause = { appPause = it; Prefs.setInt(ctx, "appCyclePauseMin", it) })
             }
-            if (limits.isEmpty()) EmptyState("No limits yet")
             limits.forEach { (pkg, limitMin) ->
                 val usageMs = Apps.usageTodayMs(ctx, pkg) // -1 = Usage access off
                 val usedMin = if (usageMs < 0) 0 else (usageMs / 60000).toInt()
@@ -428,7 +426,7 @@ fun routineDurationMin(r: Routine): Int =
                     }
                 }
                 WaitNote("website")
-                if (websites.isEmpty()) T("No websites yet", 12, Ocean.Muted)
+                if (websiteBlock && websites.isEmpty()) T("No websites yet", 12, Ocean.Muted)
                 websites.forEach { site ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Language, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
@@ -440,6 +438,7 @@ fun routineDurationMin(r: Routine): Int =
                         }
                     }
                 }
+                if (websiteBlock) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundedField("example.com", newSite, Modifier.weight(1f), enabled = !shieldLocked) { newSite = it }
@@ -449,6 +448,7 @@ fun routineDurationMin(r: Routine): Int =
                         if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
                         else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
                     }
+                }
                 }
             }
 
@@ -569,13 +569,22 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
         if (pkg == null) {
             RoundedField("Search apps", query) { query = it }; Spacer(Modifier.height(8.dp))
             val debounced = rememberDebounced(query)
-            val shown = remember(debounced, apps) { apps.filter { it.label.contains(debounced, true) }.take(20) }
-            shown.forEach { app ->
+            val shown = remember(debounced, apps) {
+                apps.filter { it.label.contains(debounced, true) }
+                    .map { it to Apps.usageTodayMs(ctx, it.pkg) }
+                    .sortedByDescending { it.second }.take(20)
+            }
+            shown.forEach { (app, usageMs) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ocean.Bg)
                     .clickable { pkg = app.pkg }.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(app.pkg, 32); Spacer(Modifier.width(10.dp))
-                    T(app.label, 14, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        T(app.label, 14)
+                        T(if (usageMs < 0) "Opens ${Prefs.opensToday(ctx, app.pkg)} today"
+                          else "Used ${fmtMin((usageMs / 60000).toInt())} · Opens ${Prefs.opensToday(ctx, app.pkg)} today",
+                          12, Ocean.Muted)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -660,10 +669,33 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
             T(if (existing == null) "New routine" else "Edit routine", 20, Ocean.Text, true)
             Spacer(Modifier.height(12.dp))
             RoundedField("Routine name", name) { name = it }
-            Spacer(Modifier.height(10.dp))
-            WaveTimeRow("Start", start) { start = it }
             Spacer(Modifier.height(8.dp))
-            WaveTimeRow("End", end) { end = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Study", "Sleep", "Coaching").forEach { n ->
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (name == n) Ocean.Orange else Ocean.Bg)
+                        .border(1.dp, Ocean.Border, RoundedCornerShape(999.dp))
+                        .clickable { name = n; if (n == "Sleep") sleep = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        T(n, 13, if (name == n) Ocean.OnOrange else Ocean.Muted, name == n)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            var editingTime by remember { mutableStateOf("") }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Start" to start, "End" to end).forEach { (label, value) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Ocean.Bg)
+                        .border(1.dp, if (editingTime == label) Ocean.Orange else Ocean.Border, RoundedCornerShape(18.dp))
+                        .clickable { editingTime = if (editingTime == label) "" else label }
+                        .padding(14.dp)) {
+                        T(label, 12, Ocean.Muted, true)
+                        T(fmtClockMin(value), 20, Ocean.Orange, true)
+                    }
+                }
+            }
+            if (editingTime == "Start") { Spacer(Modifier.height(8.dp)); WaveTimeRow("Start", start) { start = it } }
+            if (editingTime == "End") { Spacer(Modifier.height(8.dp)); WaveTimeRow("End", end) { end = it } }
             Spacer(Modifier.height(10.dp))
             T("Total ${fmtMin(totalMin)}" + if (end <= start) " · ends next day" else "",
                 13, Ocean.Orange, true)
@@ -686,7 +718,7 @@ fun dayName(dow: Int) = listOf("", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sa
                 }
             }
             Spacer(Modifier.height(6.dp))
-            T(if (sleep) "No Bag, no Home — fully blocked. Key: 1h, 2/week (Reels/Website stay blocked)."
+            T(if (sleep) "Sleeping: no Bag apps — nothing usable."
               else "Bag apps stay usable. Home blocks within 1 second.",
                 12, Ocean.Muted)
             Spacer(Modifier.height(10.dp))

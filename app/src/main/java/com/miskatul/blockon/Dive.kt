@@ -697,13 +697,13 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
             val goalMinStudy = Prefs.getInt(ctx, "dailyGoalMin", 0)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
-                    val ringSize = minOf(maxWidth, maxHeight - 76.dp, 340.dp).coerceAtLeast(200.dp)
+                    val ringSize = minOf(maxWidth, maxHeight - 76.dp, 300.dp).coerceAtLeast(200.dp)
                     StudyRing(
                         phase = if (pomoPaused) "Paused" else if (pomoRunning) pomoPhase else "Focus",
                         time = "%02d:%02d".format(leftSec / 60, leftSec % 60),
                         sub = "Cycle ${if (pomoRunning) minOf(pomoCycle, cycles) else 1} of $cycles",
-                        arcFrac = if (pomoRunning) 1f - leftMs.toFloat() / phaseTotalMs.coerceAtLeast(1)
-                                  else 0f,
+                        arcFrac = if (pomoRunning) leftMs.toFloat() / phaseTotalMs.coerceAtLeast(1)
+                                  else 1f,
                         waterFrac = if (goalMinStudy > 0)
                             todayMsStudy.toFloat() / (goalMinStudy * 60000f) else 0f,
                         size = ringSize)
@@ -722,6 +722,12 @@ internal fun advanceLocalPomodoro(ctx: Context, at: Long = System.currentTimeMil
                 }
             }
             Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                T("Total focus ", 13, Ocean.Muted)
+                T(fmtMin(totalFocus), 13, Ocean.Orange, true)
+                T(" · Ends ${clock(now + totalElapsed * 60000L)}", 13, Ocean.Muted)
+            }
+            Spacer(Modifier.height(8.dp))
             StudyGoalBar(todayMsStudy, goalMinStudy)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

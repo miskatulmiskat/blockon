@@ -230,13 +230,18 @@ class TaskReceiver : BroadcastReceiver() {
             "report" -> ReportPanel(tasks, waterMl, waterTarget, habitDay, prayed.size)
         }
         if (panel.isNotEmpty()) Spacer(Modifier.height(14.dp))
-        if (tasks.isEmpty()) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ocean.Card)
-                .border(1.dp, Ocean.Border, RoundedCornerShape(24.dp)).padding(22.dp),
-                contentAlignment = Alignment.Center) { T("No tasks yet — tap Add task", 15, Ocean.Muted) }
-            Spacer(Modifier.height(16.dp))
+        val shownTasks = tasks.filter { when (tab) { "Done" -> it.done; "Upcoming" -> !it.done && it.atMs > System.currentTimeMillis() + 86400000L; else -> !it.done } }
+        if (shownTasks.isEmpty() && panel.isEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
+                .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp)).padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                T("No tasks yet", 16, Ocean.Text, true)
+                Spacer(Modifier.height(4.dp))
+                T("Put the phone down. Do the work.", 13, Ocean.Muted)
+            }
+            Spacer(Modifier.height(14.dp))
         }
-        tasks.filter { when (tab) { "Done" -> it.done; "Upcoming" -> !it.done && it.atMs > System.currentTimeMillis() + 86400000L; else -> !it.done } }.forEach { t ->
+        shownTasks.forEach { t ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ocean.Card)
                 .border(1.dp, Ocean.Border, RoundedCornerShape(20.dp)).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -248,8 +253,8 @@ class TaskReceiver : BroadcastReceiver() {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     T(t.name, 16, if (t.done) Ocean.Muted else Ocean.Text, true)
-                    T(fmt.format(t.atMs) + if (t.repeat != "Once") " · ${t.repeat}" else "" +
-                        if (t.lock) " · Lock" else "", 13, Ocean.Orange)
+                    T(fmt.format(t.atMs) + (if (t.repeat != "Once") " · ${t.repeat}" else "") +
+                        (if (t.lock) " · Lock" else ""), 13, Ocean.Orange)
                 }
                 Icon(Icons.Filled.Close, "Delete", tint = Ocean.Muted,
                     modifier = Modifier.size(22.dp).clickable { update(tasks.filter { it.id != t.id }) })
