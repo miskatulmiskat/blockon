@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -28,8 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -304,88 +304,98 @@ fun routineDurationMin(r: Routine): Int =
     }
 }
 
-// ---------- Shield Home (premium list + sub-pages) ----------
 
-/** Back row for Shield sub-pages. English, minimal. */
-@Composable private fun ShieldBackRow(onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
-        .clickable(role = Role.Button) { onBack() }
-        .semantics { contentDescription = "Back to Shield" }
-        .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.ArrowBack, null, tint = Ocean.Orange,
-            modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        T("Shield", 15, Ocean.Orange, true)
-    }
-}
-
-/** "Active now" banner: orange gradient, pulsing dot, terse text. */
-@Composable private fun ShieldActiveBanner(title: String, summary: String) {
-    val pulse = rememberInfiniteTransition(label = "shieldPulse")
-    val dotAlpha by pulse.animateFloat(0.35f, 1f,
-        infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "dot")
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(Brush.horizontalGradient(
-            listOf(Ocean.DeepOrange, Ocean.Orange, Ocean.DeepOrange)))
-        .border(1.dp, Ocean.Orange.copy(alpha = .55f), RoundedCornerShape(20.dp))
-        .padding(horizontal = 16.dp, vertical = 13.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).graphicsLayer(alpha = dotAlpha)
-                .clip(CircleShape).background(Ocean.OnOrange))
-            Spacer(Modifier.width(8.dp))
-            T(title, 15, Ocean.OnOrange, true)
-        }
-        if (summary.isNotBlank()) T(summary, 12, Ocean.OnOrange)
-    }
-}
-
-/** One premium feature row: gradient icon tile, title, short
- *  summary, master switch first, then chevron. Row tap opens the
- *  feature page; the switch toggles without opening it. Rows rise
- *  in one by one. */
-@Composable private fun ShieldFeatureRow(
-    index: Int,
+/** Premium collapsible Shield section: tinted container, gradient
+ *  icon tile, short summary, optional shortcut master switch in the
+ *  header, animated expand/collapse, staggered entrance. */
+@Composable private fun ShieldSection(
+    index: Int, title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tileColors: List<Color>,
-    title: String,
-    summary: String,
-    checked: Boolean,
-    onChecked: (Boolean) -> Unit,
-    onOpen: () -> Unit
-) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(index * 70L); visible = true }
-    val press = remember { MutableInteractionSource() }
-    val down by press.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) .98f else 1f, label = "rowPress")
-    AnimatedVisibility(visible,
-        enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { it / 3 }) {
-        Row(Modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Ocean.Card.copy(alpha = .82f))
-            .border(1.dp, Ocean.Orange.copy(alpha = .18f), RoundedCornerShape(18.dp))
-            .clickable(interactionSource = press,
-                indication = LocalIndication.current, role = Role.Button) { onOpen() }
-            .semantics { contentDescription = "Open $title" }
-            .padding(horizontal = 13.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
-                .background(Brush.linearGradient(tileColors))
-                .border(1.dp, Ocean.Text.copy(alpha = .20f), RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Ocean.Text, modifier = Modifier.size(22.dp))
+    accent: Color, accent2: Color,
+    expanded: Boolean, onToggle: () -> Unit,
+    switchChecked: Boolean? = null, switchLabel: String? = null,
+    onSwitch: ((Boolean) -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(index * 70L); shown = true }
+    AnimatedVisibility(shown,
+        enter = fadeIn(tween(350)) + expandVertically(tween(350))) {
+        val press = remember { MutableInteractionSource() }
+        val down by press.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(if (down) .985f else 1f, label = "secPress")
+        val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "secChevron")
+        Column(Modifier.fillMaxWidth().scale(pressScale)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.verticalGradient(listOf(
+                accent.copy(alpha = .16f), Ocean.Card)))
+            .border(1.dp, accent.copy(alpha = .38f), RoundedCornerShape(20.dp))) {
+            Row(Modifier.fillMaxWidth()
+                .clickable(interactionSource = press, indication = null,
+                    role = Role.Button) { onToggle() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                    .background(Brush.linearGradient(listOf(accent, accent2)))
+                    .border(1.dp, Color.White.copy(alpha = .22f),
+                        RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = Color.White,
+                        modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    T(title, 16, Ocean.Text, true)
+                    T(summary, 12, Ocean.Muted)
+                }
+                if (switchChecked != null && onSwitch != null)
+                    OceanSwitch(switchChecked, switchLabel, onSwitch)
+                Icon(Icons.Filled.KeyboardArrowDown, null,
+                    tint = Ocean.Muted,
+                    modifier = Modifier.size(22.dp).rotate(chevron))
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                T(title, 15, Ocean.Text, true)
-                T(summary, 12, Ocean.Muted)
+            AnimatedVisibility(expanded,
+                enter = expandVertically(tween(300)) + fadeIn(tween(300)),
+                exit = shrinkVertically(tween(250)) + fadeOut(tween(200))) {
+                Column(Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content)
             }
-            OceanSwitch(checked, "$title on off", onChecked)
-            Spacer(Modifier.width(2.dp))
-            Icon(Icons.Filled.ChevronRight, null, tint = Ocean.Muted,
+        }
+    }
+}
+
+/** Today's total phone usage (Stats data source: Apps.screenTime).
+ *  -2 = loading, -1 = Usage access off (never fake numbers). */
+@Composable private fun ShieldUsageCard(refresh: Int) {
+    val ctx = LocalContext.current
+    val totalMs by produceState(-2L, refresh) {
+        value = withContext(Dispatchers.IO) {
+            Apps.screenTime(ctx, 1)?.sumOf { it.ms } ?: -1L
+        }
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(Brush.horizontalGradient(listOf(
+            Ocean.DeepOrange.copy(alpha = .32f), Ocean.Card)))
+        .border(1.dp, Ocean.Orange.copy(alpha = .45f), RoundedCornerShape(20.dp))
+        .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+            .background(Brush.linearGradient(listOf(Ocean.Orange, Ocean.DeepOrange))),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PhoneAndroid, null, tint = Color.White,
                 modifier = Modifier.size(20.dp))
         }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            T("Today", 12, Ocean.Muted, true)
+            T(when {
+                totalMs == -2L -> "—"
+                totalMs < 0 -> "Usage access off"
+                else -> fmtMs(totalMs)
+            }, if (totalMs < 0) 16 else 24, Ocean.Text, true)
+        }
+        T("Screen time", 12, Ocean.Orange, true)
     }
 }
 
@@ -437,6 +447,9 @@ fun routineDurationMin(r: Routine): Int =
     var reelsBlock by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "reelsBlock")) }
     var pauseOn by remember(rk) { mutableStateOf(Prefs.getBool(ctx, "pauseOn")) }
     var pauseApps by remember(rk) { mutableStateOf(Prefs.getSet(ctx, "pauseApps")) }
+    var adultOn by remember(rk) { mutableStateOf(AdultShield.on(ctx)) }
+    var smartOn by remember(rk) { mutableStateOf(SmartBreak.on(ctx)) }
+    var openSection by rememberSaveable { mutableStateOf("routines") }
     val activeRoutineId = remember(routines, rk) { Prefs.routineActiveNow(ctx)?.id }
     // While a routine / focus / study session is running, Shield
     // cannot be edited or deleted out from under it.
@@ -446,22 +459,6 @@ fun routineDurationMin(r: Routine): Int =
     var reelsPause by remember(rk) { mutableStateOf(Prefs.reelsCyclePauseMin(ctx)) }
     var reelsCap by remember(rk) { mutableStateOf(Prefs.reelsCycleCapMin(ctx)) }
     var waitTick by remember { mutableStateOf(0) }
-    // Shield Home navigation: "Home" or one feature page name.
-    var shieldPage by rememberSaveable { mutableStateOf("Home") }
-    val shieldScroll = remember(shieldPage) { ScrollState(0) }
-    BackHandler(shieldPage != "Home") { shieldPage = "Home" }
-    // Master-switch state for features whose card owns its switch;
-    // refreshed whenever Home is shown again.
-    var adultOn by remember(rk) { mutableStateOf(AdultShield.on(ctx)) }
-    var smartOn by remember(rk) { mutableStateOf(SmartBreak.on(ctx)) }
-    var smartMins by remember(rk) { mutableStateOf(SmartBreak.minutes(ctx)) }
-    LaunchedEffect(shieldPage) {
-        if (shieldPage == "Home") {
-            adultOn = AdultShield.on(ctx)
-            smartOn = SmartBreak.on(ctx)
-            smartMins = SmartBreak.minutes(ctx)
-        }
-    }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); waitTick++ } }
     // Turning a blocker OFF needs a 5-minute wait (not Routine).
     fun guardedOff(key: String, label: String, turnOff: () -> Unit) {
@@ -481,106 +478,18 @@ fun routineDurationMin(r: Routine): Int =
         if (left > 0) T("Turning off in ${left / 60000}:${(left / 1000 % 60).toString().padStart(2, '0')}",
             12, Ocean.DeepOrange, true)
     }
-    Column(Modifier.fillMaxSize().verticalScroll(shieldScroll)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Shield", onPage)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // Health/fix only when actually broken; suggestion compact.
+            ShieldUsageCard(rk)
             ShieldFixCard(rk)
             SmartSuggestionCompact(rk) { limits = Prefs.limits(ctx); bump() }
-            when (shieldPage) {
-            "Home" -> {
-                T("All protections", 13, Ocean.Muted, true)
-                val activeRoutine = routines.firstOrNull { it.id == activeRoutineId }
-                val onCount = listOf(routines.any { it.on }, limits.isNotEmpty(),
-                    adultOn, smartOn, websiteBlock, reelsBlock, pauseOn).count { it }
-                ShieldActiveBanner(
-                    if (activeRoutine != null) "Active now: ${activeRoutine.name}"
-                    else "$onCount of 7 protections on",
-                    listOfNotNull(
-                        if (limits.isNotEmpty()) "${limits.size} app limits" else null,
-                        if (reelsBlock) "Reels on" else null,
-                        if (pauseOn) "Pause on" else null,
-                        if (adultOn) "Adult Shield on" else null
-                    ).joinToString(" · "))
-                ShieldFeatureRow(0, Icons.Filled.Schedule,
-                    listOf(Color(0xFF7C3AED), Color(0xFF4C1D95)),
-                    "Routines",
-                    if (routines.isEmpty()) "None" else "${routines.count { it.on }} on",
-                    routines.any { it.on },
-                    onChecked = { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (routines.isEmpty()) { toast(ctx, "Add a routine first"); shieldPage = "Routines" }
-                        else {
-                            routines = routines.map { it.copy(on = v) }.toMutableList()
-                            Prefs.setRoutines(ctx, routines)
-                        }
-                    },
-                    onOpen = { shieldPage = "Routines" })
-                ShieldFeatureRow(1, Icons.Filled.Apps,
-                    listOf(Ocean.Orange, Ocean.DeepOrange),
-                    "App limits",
-                    if (limits.isEmpty()) "None" else "${limits.size} apps",
-                    limits.isNotEmpty(),
-                    onChecked = { v ->
-                        if (v && limits.isEmpty()) shieldPage = "Limits"
-                        else if (!v) toast(ctx, "Delete limits inside")
-                    },
-                    onOpen = { shieldPage = "Limits" })
-                ShieldFeatureRow(2, Icons.Filled.Shield,
-                    listOf(Color(0xFF22C55E), Color(0xFF166534)),
-                    "Adult Shield", if (adultOn) "On" else "Off", adultOn,
-                    onChecked = { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (v) { Prefs.cancelTurnOff(ctx, "adult"); adultOn = true; Prefs.setBool(ctx, "adultShieldOn", true) }
-                        else guardedOff("adult", "Adult Shield") { adultOn = false; Prefs.setBool(ctx, "adultShieldOn", false) }
-                    },
-                    onOpen = { shieldPage = "Adult" })
-                ShieldFeatureRow(3, Icons.Filled.SelfImprovement,
-                    listOf(Color(0xFFEAB308), Color(0xFFA16207)),
-                    "Smart Break", if (smartOn) "Every $smartMins min" else "Off", smartOn,
-                    onChecked = { v ->
-                        if (v) { Prefs.cancelTurnOff(ctx, "smartBreak"); smartOn = true; SmartBreak.setOn(ctx, true) }
-                        else guardedOff("smartBreak", "Smart Break") { smartOn = false; SmartBreak.setOn(ctx, false) }
-                    },
-                    onOpen = { shieldPage = "SmartBreak" })
-                ShieldFeatureRow(4, Icons.Filled.Language,
-                    listOf(Color(0xFF06B6D4), Color(0xFF155E75)),
-                    "Websites",
-                    if (!websiteBlock) "Off" else "${websites.size} sites",
-                    websiteBlock,
-                    onChecked = { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (v) { Prefs.cancelTurnOff(ctx, "website"); websiteBlock = true; Prefs.setBool(ctx, "websiteBlock", true) }
-                        else guardedOff("website", "Websites") { websiteBlock = false; Prefs.setBool(ctx, "websiteBlock", false) }
-                    },
-                    onOpen = { shieldPage = "Websites" })
-                ShieldFeatureRow(5, Icons.Filled.PlayCircle,
-                    listOf(Color(0xFFEC4899), Color(0xFF9D174D)),
-                    "Reels / Shorts",
-                    if (!reelsBlock) "Off"
-                    else if (reelsCycleOn) "Cycle · ${fmtMin(reelsCap)}/day" else "Always",
-                    reelsBlock,
-                    onChecked = { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (v) { Prefs.cancelTurnOff(ctx, "reels"); reelsBlock = true; Prefs.setBool(ctx, "reelsBlock", true) }
-                        else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) }
-                    },
-                    onOpen = { shieldPage = "Reels" })
-                ShieldFeatureRow(6, Icons.Filled.Timer,
-                    listOf(Color(0xFFA855F7), Color(0xFF6B21A8)),
-                    "10-second pause",
-                    if (pauseOn) "${pauseApps.size} apps" else "Off", pauseOn,
-                    onChecked = { v ->
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else { pauseOn = v; Prefs.setBool(ctx, "pauseOn", v) }
-                    },
-                    onOpen = { shieldPage = "Pause" })
-            }
-            "Routines" -> {
-                ShieldBackRow { shieldPage = "Home" }
+            ShieldSection(0, "Routines", if (routines.isEmpty()) "None" else "${routines.count { it.on }} on",
+                Icons.Filled.Schedule, Color(0xFF7C3AED), Color(0xFF4C1D95),
+                expanded = openSection == "routines",
+                onToggle = { openSection = if (openSection == "routines") "" else "routines" }) {
             // 1) Routines first
-            SectionTitle("Routines", Icons.Filled.Schedule,
-                if (routines.isEmpty()) "" else "${routines.count { it.on }} on")
             routines.forEach { r ->
                 val activeNow = activeRoutineId == r.id
                 CompactCard {
@@ -652,12 +561,13 @@ fun routineDurationMin(r: Routine): Int =
                 PermWarning(listOf("accessibility", "alarms", "overlay"))
 
             }
-            "Limits" -> {
-                ShieldBackRow { shieldPage = "Home" }
+            ShieldSection(1, "App limits", if (limits.isEmpty()) "None" else "${limits.size} apps",
+                Icons.Filled.Apps, Color(0xFFF97316), Color(0xFFC2410C),
+                expanded = openSection == "limits",
+                onToggle = { openSection = if (openSection == "limits") "" else "limits" }) {
             // 2) App limits, with its cycle joined here (no separate
             // Cycle section): Use typed /30, Pause typed /10, each
             // app's own limit (default 1h) = fully off for the day.
-            SectionTitle("App limits", Icons.Filled.Apps, if (limits.isEmpty()) "" else "${limits.size}")
             if (limits.isNotEmpty())
                 PermWarning(listOf("accessibility", "usage", "overlay"))
             limits.forEach { (pkg, limitMin) ->
@@ -732,77 +642,15 @@ fun routineDurationMin(r: Routine): Int =
                 else showAddLimit = true
             }
             }
-            "Adult" -> {
-                ShieldBackRow { shieldPage = "Home" }
-            AdultShieldCard(shieldLocked, ::guardedOff) { WaitNote(it) }
-            }
-            "SmartBreak" -> {
-                ShieldBackRow { shieldPage = "Home" }
-            // Smart Break (moved from Task): continuous-use rest guard.
-            SectionTitle("Smart Break", Icons.Filled.SelfImprovement,
-                if (SmartBreak.on(ctx)) "${SmartBreak.minutes(ctx)} min" else "Off")
-            if (SmartBreak.on(ctx)) PermWarning(listOf("accessibility", "overlay"))
-            CompactCard { SmartBreakCard(::guardedOff) }
-            }
-            "Websites" -> {
-                ShieldBackRow { shieldPage = "Home" }
-            // 3) Websites / Reels / 10-second pause — all directly
-            // visible on Shield, nothing hidden behind "More".
-            SectionTitle("Websites", Icons.Filled.Language, if (websites.isEmpty()) "" else "${websites.size}")
-            if (websiteBlock && websites.isNotEmpty()) PermWarning(listOf("accessibility", "overlay"))
-            CompactCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("Block websites", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(websiteBlock, "Block websites") {
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (it) { Prefs.cancelTurnOff(ctx, "website"); websiteBlock = true; Prefs.setBool(ctx, "websiteBlock", true) }
-                        else guardedOff("website", "Websites") { websiteBlock = false; Prefs.setBool(ctx, "websiteBlock", false) }
-                    }
-                }
-                WaitNote("website")
-                if (websites.isEmpty()) T(
-                    if (websiteBlock) "On, but no sites added — nothing is blocked yet"
-                    else "Off · no sites added", 12, Ocean.DeepOrange, true)
-                if (websiteBlock) websites.forEach { site ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Language, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        T(site, 14, modifier = Modifier.weight(1f))
-                        SmallBtn("Delete", Ocean.Danger) {
-                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                            else guardedOff("site:$site", site) { websites = websites - site; Prefs.setSet(ctx, "websites", websites) }
-                        }
-                    }
-                }
-                if (websiteBlock) Spacer(Modifier.height(8.dp))
-                if (websiteBlock) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoundedField("example.com", newSite, Modifier.weight(1f), enabled = !shieldLocked) { newSite = it }
-                    SmallBtn("Add", Ocean.Orange) {
-                        if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
-                        val s = Prefs.normalizeSite(newSite)
-                        if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
-                        else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
-                    }
-                }
-            }
-
-            }
-            "Reels" -> {
-                ShieldBackRow { shieldPage = "Home" }
+            ShieldSection(2, "Reels / Shorts", if (!reelsBlock) "Off" else if (reelsCycleOn) "Cycle · ${fmtMin(reelsCap)}/day" else "Always block",
+                Icons.Filled.PlayCircle, Color(0xFFEC4899), Color(0xFF9D174D),
+                expanded = openSection == "reels",
+                onToggle = { openSection = if (openSection == "reels") "" else "reels" },
+                switchChecked = reelsBlock, switchLabel = "Block Reels Shorts",
+                onSwitch = { v -> if (shieldLocked) toast(ctx, "Locked while routine / focus is running") else if (v) { Prefs.cancelTurnOff(ctx, "reels"); reelsBlock = true; Prefs.setBool(ctx, "reelsBlock", true) } else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) } }) {
             // 4) Reels / Shorts
-            SectionTitle("Reels / Shorts", Icons.Filled.PlayCircle, if (reelsBlock) "On" else "Off")
             if (reelsBlock) PermWarning(listOf("accessibility", "overlay"))
             CompactCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T("Block Reels / Shorts", 17, Ocean.Text, true)
-                    }
-                    OceanSwitch(reelsBlock, "Block Reels Shorts") {
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else if (it) { Prefs.cancelTurnOff(ctx, "reels"); reelsBlock = true; Prefs.setBool(ctx, "reelsBlock", true) }
-                        else guardedOff("reels", "Reels / Shorts") { reelsBlock = false; Prefs.setBool(ctx, "reelsBlock", false) }
-                    }
-                }
                 WaitNote("reels")
                 if (reelsBlock) {
                     Spacer(Modifier.height(8.dp))
@@ -844,18 +692,62 @@ fun routineDurationMin(r: Routine): Int =
             }
 
             }
-            "Pause" -> {
-                ShieldBackRow { shieldPage = "Home" }
-            // 5) 10-second pause (app list collapsed by default, tap to expand)
-            SectionTitle("10-second pause", Icons.Filled.Timer, if (pauseOn) "On" else "Off")
+            ShieldSection(3, "Adult Shield", if (adultOn) "On" else "Off",
+                Icons.Filled.Shield, Color(0xFF22C55E), Color(0xFF166534),
+                expanded = openSection == "adult",
+                onToggle = { openSection = if (openSection == "adult") "" else "adult" },
+                switchChecked = adultOn, switchLabel = "Adult Shield",
+                onSwitch = { v -> if (shieldLocked) toast(ctx, "Locked while routine / focus is running") else if (v) { Prefs.cancelTurnOff(ctx, "adult"); adultOn = true; Prefs.setBool(ctx, "adultShieldOn", true) } else guardedOff("adult", "Adult Shield") { adultOn = false; Prefs.setBool(ctx, "adultShieldOn", false) } }) {
+            AdultShieldCard(shieldLocked, ::guardedOff,
+                controlledOn = adultOn,
+                onControlledChange = { adultOn = it }) { WaitNote(it) }
+            }
+            ShieldSection(4, "Websites", if (!websiteBlock) "Off" else if (websites.isEmpty()) "On · no sites" else "${websites.size} sites",
+                Icons.Filled.Language, Color(0xFF06B6D4), Color(0xFF155E75),
+                expanded = openSection == "websites",
+                onToggle = { openSection = if (openSection == "websites") "" else "websites" },
+                switchChecked = websiteBlock, switchLabel = "Block websites",
+                onSwitch = { v -> if (shieldLocked) toast(ctx, "Locked while routine / focus is running") else if (v) { Prefs.cancelTurnOff(ctx, "website"); websiteBlock = true; Prefs.setBool(ctx, "websiteBlock", true) } else guardedOff("website", "Websites") { websiteBlock = false; Prefs.setBool(ctx, "websiteBlock", false) } }) {
+            // 3) Websites / Reels / 10-second pause — all directly
+            // visible on Shield, nothing hidden behind "More".
+            if (websiteBlock && websites.isNotEmpty()) PermWarning(listOf("accessibility", "overlay"))
             CompactCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("10-second pause", 17, modifier = Modifier.weight(1f))
-                    OceanSwitch(pauseOn, "10-second pause") {
-                        if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
-                        else { pauseOn = it; Prefs.setBool(ctx, "pauseOn", it) }
+                WaitNote("website")
+                if (websites.isEmpty()) T(
+                    if (websiteBlock) "On, but no sites added — nothing is blocked yet"
+                    else "Off · no sites added", 12, Ocean.DeepOrange, true)
+                if (websiteBlock) websites.forEach { site ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Language, null, tint = Ocean.Orange, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        T(site, 14, modifier = Modifier.weight(1f))
+                        SmallBtn("Delete", Ocean.Danger) {
+                            if (shieldLocked) toast(ctx, "Locked while routine / focus is running")
+                            else guardedOff("site:$site", site) { websites = websites - site; Prefs.setSet(ctx, "websites", websites) }
+                        }
                     }
                 }
+                if (websiteBlock) Spacer(Modifier.height(8.dp))
+                if (websiteBlock) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoundedField("example.com", newSite, Modifier.weight(1f), enabled = !shieldLocked) { newSite = it }
+                    SmallBtn("Add", Ocean.Orange) {
+                        if (shieldLocked) { toast(ctx, "Locked while routine / focus is running"); return@SmallBtn }
+                        val s = Prefs.normalizeSite(newSite)
+                        if (!s.contains(".") || s.contains(" ")) toast(ctx, "Enter a valid website like facebook.com")
+                        else { websites = (websites + s).distinct().sorted(); Prefs.setSet(ctx, "websites", websites); newSite = "" }
+                    }
+                }
+            }
+
+            }
+            ShieldSection(5, "10-second pause", if (pauseOn) "${pauseApps.size} apps" else "Off",
+                Icons.Filled.Timer, Color(0xFFA855F7), Color(0xFF6B21A8),
+                expanded = openSection == "pause",
+                onToggle = { openSection = if (openSection == "pause") "" else "pause" },
+                switchChecked = pauseOn, switchLabel = "10-second pause",
+                onSwitch = { v -> if (shieldLocked) toast(ctx, "Locked while routine / focus is running") else { pauseOn = v; Prefs.setBool(ctx, "pauseOn", v) } }) {
+            // 5) 10-second pause (app list collapsed by default, tap to expand)
+            CompactCard {
                 if (pauseOn) {
                     Spacer(Modifier.height(8.dp))
                     T("Apps · ${pauseApps.size} selected", 13, Ocean.Orange, true)
@@ -864,6 +756,16 @@ fun routineDurationMin(r: Routine): Int =
                 }
             }
             }
+            ShieldSection(6, "Smart Break", if (smartOn) "Every ${SmartBreak.minutes(ctx)} min" else "Off",
+                Icons.Filled.SelfImprovement, Color(0xFFEAB308), Color(0xFFA16207),
+                expanded = openSection == "smartbreak",
+                onToggle = { openSection = if (openSection == "smartbreak") "" else "smartbreak" },
+                switchChecked = smartOn, switchLabel = "Smart Break on off",
+                onSwitch = { v -> if (v) { Prefs.cancelTurnOff(ctx, "smartBreak"); smartOn = true; SmartBreak.setOn(ctx, true) } else guardedOff("smartBreak", "Smart Break") { smartOn = false; SmartBreak.setOn(ctx, false) } }) {
+            if (smartOn) PermWarning(listOf("accessibility", "overlay"))
+            CompactCard { SmartBreakCard(::guardedOff,
+                controlledOn = smartOn,
+                onControlledChange = { smartOn = it }) }
             }
             Spacer(Modifier.height(16.dp))
         }
